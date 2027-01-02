@@ -232,7 +232,7 @@ namespace CombatBuildBalance
             if (!Test.TestTrue(Directory, IFileManager::Get().MakeDirectory(*Directory, true))) return false;
             Output = Directory / (TEXT("Builds_") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".csv"));
             const FString Header = TEXT("번호,상태,빌드,기본가격합계,시드,직업,몬스터,편성,적수,결과,첫처치초,전멸초,종료초,남은HP,최대HP,남은적HP,상태피해,탈진피해,")
-                TEXT("예산,구매비,리롤수,리롤비,중반지출,경로,전략,시작장비,핵심미획득,목표착용,목표수,착용장비,중반마을,후반마을,화상소모,중독소모,출혈소모,감전소모,냉각소모\n");
+                TEXT("예산,구매비,리롤수,리롤비,중반지출,경로,전략,시작장비,핵심미획득,목표착용,목표수,착용장비,중반마을,후반마을,화상소모,중독소모,출혈소모,감전소모,냉각소모,파쇄표식소모\n");
             UE_LOG(LogTemp, Display, TEXT("BuildBalance %d-%d %s"), First, Last, *FPaths::ConvertRelativePathToFull(Output));
             return Test.TestTrue(Output, FFileHelper::SaveStringToFile(Header, *Output, FFileHelper::EEncodingOptions::ForceUTF8));
         }
@@ -362,7 +362,7 @@ namespace CombatBuildBalance
             Quote(Trial.Route), Strategy, Quote(Receipt.Opening), Quote(Receipt.Missing), LexToString(bShop ? Receipt.Matched : Definition.Items.Num()), LexToString(Definition.Items.Num()),
             Quote(Receipt.Worn), bShop ? Market.Visits[0].Town.ToString() : FString(), bShop ? Market.Visits[1].Town.ToString() : FString(),
             Spent(ProjectACombatTags::Status_Burning), Spent(ProjectACombatTags::Status_Poisoned), Spent(ProjectACombatTags::Status_Bleeding),
-            Spent(ProjectACombatTags::Status_Shocked), Spent(ProjectACombatTags::Status_Chilled)
+            Spent(ProjectACombatTags::Status_Shocked), Spent(ProjectACombatTags::Status_Chilled), Spent(ProjectACombatTags::Mark_Shatter)
         };
         OutRows += FString::Join(Cells, TEXT(",")) + TEXT("\n");
         return true;

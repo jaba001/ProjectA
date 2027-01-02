@@ -11,8 +11,10 @@ ROOT = Path(__file__).resolve().parents[3]
 OUTPUT = ROOT / "Saved" / "BalanceProbes"
 BASE = "번호,상태,빌드,기본가격합계,시드,직업,몬스터,편성,적수,결과,첫처치초,전멸초,종료초,남은HP,최대HP,남은적HP,상태피해,탈진피해".split(",")
 SHOP = "예산,구매비,리롤수,리롤비,중반지출,경로,전략,시작장비,핵심미획득,목표착용,목표수,착용장비,중반마을,후반마을".split(",")
-SPENT = "화상소모,중독소모,출혈소모,감전소모,냉각소모".split(",")
+STATUS_SPENT = "화상소모,중독소모,출혈소모,감전소모,냉각소모".split(",")
+SPENT = STATUS_SPENT + ["파쇄표식소모"]
 COLUMNS = BASE + SHOP + SPENT
+FORMATS = (BASE, BASE + SHOP + STATUS_SPENT, COLUMNS)
 FORMATIONS = {"단독": 1, "밀집": 2, "분산": 2, "삼각": 3}
 
 
@@ -27,6 +29,9 @@ def purchase(row):
         row.update(예산=0, 경로="", 전략="완성")
         return
     for field in SHOP[:5] + ["목표착용", "목표수"] + SPENT:
+        if field not in row:
+            row[field] = None
+            continue
         row[field] = int(row[field])
         if row[field] < 0:
             raise ValueError(f"{field}에 음수를 쓸 수 없습니다.")
@@ -57,7 +62,7 @@ def read_inputs(paths):
         before = len(trials)
         for index, row in enumerate(csv_rows(path), 2):
             try:
-                if list(row) not in (COLUMNS, BASE) or None in row.values():
+                if list(row) not in FORMATS or None in row.values():
                     raise ValueError("전투 결과 열 구성이 다릅니다.")
                 purchase(row)
                 for field in ("번호", "시드", "기본가격합계", "적수"):
@@ -171,23 +176,32 @@ def comparison(first, second, difference, precision, unit="", count=None):
     return f'<td{order}>{first} → {second}<small class="change">{display}</small></td>'
 
 
-def kill_comparison(pairs, field):
+def measured_comparison(pairs, field):
+    is_time = field in ("첫처치초", "전멸초")
+    precision = 2 if is_time else 1
+
     def value(row):
         if field == "전멸초" and row["결과"] != "승리":
             return None
         return row[field]
 
-    def average(times):
-        valid = [time for time in times if time is not None]
-        return f"{fmean(valid):.2f} ({len(valid)})" if valid else "—"
+    def average(values):
+        valid = [entry for entry in values if entry is not None]
+        if not valid:
+            return "—"
+        count = f" ({len(valid)})" if is_time or len(valid) < len(values) else ""
+        return f"{fmean(valid):.{precision}f}{count}"
 
-    # Compare the same trials only. A missing kill time is never a zero-second kill.
-    # 두 빌드가 같은 조건에서 모두 처치한 경우만 시간 차이를 냅니다. 처치 실패를 0초로 계산하지 않습니다.
+    # Use only paired measurements for the difference. Missing records are not zeros.
+    # 양쪽에서 모두 측정한 전투 쌍으로만 차이를 계산합니다. 미측정은 0으로 세지 않습니다.
     first = [value(a) for a, _ in pairs]
     second = [value(b) for _, b in pairs]
+    if all(entry is None for entry in first + second):
+        return cell("—")
     differences = [b - a for a, b in zip(first, second) if a is not None and b is not None]
     delta = fmean(differences) if differences else None
-    return comparison(average(first), average(second), delta, 2, "초", len(differences))
+    count = len(differences) if is_time or len(differences) < len(pairs) else None
+    return comparison(average(first), average(second), delta, precision, "초" if is_time else "", count)
 
 
 def route_row(route, pairs):
@@ -198,15 +212,16 @@ def route_row(route, pairs):
     metrics = []
     if first[0]["예산"]:
         metrics.append(cell(f'{sum(row["시작장비"] == "미획득" for row in first) / len(first):.1%}'))
-        for field in ("지출", "리롤수", "리롤비", "착용률", "미획득률", *SPENT):
+        for field in ("지출", "리롤수", "리롤비", "착용률", "미획득률"):
             x, y = (fmean(row[field] for row in group) for group in (first, second))
             metrics.append(comparison(f"{x:.1f}", f"{y:.1f}", y - x, 1, "%p" if field.endswith("률") else ""))
     else:
         price_a, price_b = first[0]["기본가격합계"], second[0]["기본가격합계"]
         metrics.append(comparison(price_a, price_b, price_b - price_a, 0))
+    metrics.extend(measured_comparison(pairs, field) for field in SPENT)
     return "".join((
         "<tr>", cell(route["운용 축"]), cell(route["첫 빌드"]), cell(route["둘째 빌드"]), cell(len(pairs), len(pairs)),
-        comparison(f"{a:.1f}%", f"{b:.1f}%", b - a, 1, "%p"), kill_comparison(pairs, "첫처치초"), kill_comparison(pairs, "전멸초"),
+        comparison(f"{a:.1f}%", f"{b:.1f}%", b - a, 1, "%p"), measured_comparison(pairs, "첫처치초"), measured_comparison(pairs, "전멸초"),
         comparison(f"{hp_a:.1f}", f"{hp_b:.1f}", hp_b - hp_a, 1), comparison(f"{foe_a:.1f}", f"{foe_b:.1f}", foe_b - foe_a, 1), *metrics, "</tr>"
     ))
 
@@ -245,11 +260,12 @@ def route_tables(rows, routes):
         return f"<h3>전환 경로</h3><p>{len(routes)}개 경로 중 두 빌드의 시드와 적 편성이 일치하는 기록이 없습니다.</p>"
     columns = ["운용 축", "첫 빌드", "둘째 빌드", "비교 쌍", "승률", "첫 처치 초", "승리 전멸 초", "잔여 HP", "잔여 적 HP"]
     if shopping:
-        columns += ["시작 미획득률", "지출", "리롤 수", "리롤비", "목표 착용률(%)", "핵심 미획득률(%)", *SPENT]
+        columns += ["시작 미획득률", "지출", "리롤 수", "리롤비", "목표 착용률(%)", "핵심 미획득률(%)"]
         note = "중반에 경로의 두 시작 장비와 대체품을 우선해 첫 빌드를 준비합니다. 같은 구매분과 잔액으로 후반에도 첫 빌드를 유지하거나 둘째 빌드로 전환합니다. 기존 장비는 팔지 않습니다."
     else:
         columns.append("장비 기본 가격 합계")
         note = "두 완성 빌드를 각각 장착해 측정했습니다. 가격은 장비의 기본 가격 합계이며 구매와 전환은 모의하지 않았습니다."
+    columns.extend(SPENT)
     all_rows = table("전환 경로별 비교", columns, body, 3)
     details = "".join(table(f"전환 경로 · {name} {count}마리", columns, layouts[name], 3) for name, count in FORMATIONS.items() if layouts[name])
     return f"""<h2>전환 경로 {len(routes)}개 중 {len(body)}개 비교</h2>
@@ -257,7 +273,7 @@ def route_tables(rows, routes):
 <p>같은 조건에서 두 빌드가 모두 이긴 적이 있는 경로는 {cleared}개입니다. 같은 빌드가 여러 경로에 쓰이므로 경로 수는 독립적인 전투 횟수와 다릅니다.</p>
 <ul>
 <li>직업·몬스터·배치 시드·편성이 같은 두 전투를 한 쌍으로 묶었습니다. 화살표는 첫 빌드에서 둘째 빌드 순서이며 아래 줄은 둘째 값에서 첫 값을 뺀 차이입니다. 지표 열은 차이로 정렬됩니다.</li>
-<li>처치 시간은 각 빌드에서 기록이 있는 전투의 평균입니다. 시간 차이는 한 쌍의 두 기록이 모두 있을 때만 계산합니다. 괄호에는 해당 전투 수 또는 쌍 수를 적었습니다.</li>
+<li>처치 시간과 소모량은 각 빌드에서 기록이 있는 전투의 평균입니다. 차이는 두 기록이 모두 있는 쌍으로만 계산합니다. 괄호에는 해당 전투 수 또는 쌍 수를 적었습니다.</li>
 <li>{note}</li>
 </ul>{all_rows}<details><summary>적 편성별 전환 경로 비교</summary>{details}</details>"""
 
@@ -494,6 +510,7 @@ def render(rows, sources):
 <li>종료 초는 승패를 모두 포함한 평균 전투 시간입니다. 승리 종료 초는 이긴 전투의 종료 시각, 승리 전멸 초는 이긴 전투에서 마지막 적을 처치한 시각의 평균입니다.</li>
 <li>잔여 HP는 쓰러졌을 때의 0을 포함합니다. 잔여율은 전투별 남은 HP를 최대 HP로 나눈 비율의 평균입니다. 적 HP는 살아남은 적의 체력 합계입니다.</li>
 <li>상태 피해는 영웅이 적에게 준 상태이상 피해입니다. 상태 소모는 적에게서 스킬과 장비로 소모한 수치이며 감전 방전과 냉각 파쇄를 포함합니다. 자연 감소와 정화는 제외합니다. 탈진 피해는 영웅이 받은 환경 피해입니다.</li>
+<li>냉각소모는 파쇄로 없앤 냉각 중첩 수이며 파쇄표식소모는 적별로 소모한 표식 수입니다. 감속이 끝난 뒤 남은 표식만 소모하면 냉각소모는 0입니다. 표식을 측정하지 않은 기록은 —로 표시합니다.</li>
 <li>직행 집계에는 유지·전환 실험을 포함하지 않습니다. —는 기록이 없다는 뜻이며 괄호 안 숫자는 유효 표본 수입니다.</li>
 </ul></details>
 {profiles}<footer><details><summary>원본 파일과 표본 수</summary><ul>{originals}</ul></details></footer>

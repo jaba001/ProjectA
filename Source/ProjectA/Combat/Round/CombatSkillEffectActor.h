@@ -31,7 +31,7 @@ public:
     virtual void AdvanceEffect(float DeltaSeconds, double PresentationTime = -1.0);
     bool HasResolved() const { return bResolved; }
     bool TestedPosition(AUnitBase* Target, FVector Position) const;
-    AUnitBase* PredictAreaHit(AUnitBase* Target, const FVector& Position, float Horizon, float& OutTime, bool bLineOnly) const;
+    AUnitBase* PredictAreaHit(AUnitBase* Target, const FVector& Position, float Horizon, float& OutTime, bool bLineOnly, bool bInsideOnly = false) const;
 
     FOnCombatSkillEffectImpact OnImpact;
     FOnCombatSkillEffectResolved OnResolved;

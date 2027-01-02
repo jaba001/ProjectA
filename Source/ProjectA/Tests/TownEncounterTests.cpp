@@ -223,10 +223,10 @@ bool FTownEffectRulesTest::RunTest(const FString& Parameters)
     float Intelligence = 0.f;
     RunTownEffects::ApplyFinalStats(FGameplayTagContainer(Effect(TEXT("Constraint.Giant"))), HP, Strength, Agility, Intelligence);
     TestEqual(TEXT("거인화 최대 HP 1.5배"), HP, 152.f);
-    TestEqual(TEXT("거인화 민첩 -10"), Agility, 2.f);
+    TestEqual(TEXT("거인화 민첩 -3"), Agility, 9.f);
     TestEqual(TEXT("원래 0인 지능은 오르지 않는다"), Intelligence, 0.f);
-    Agility = 6.f;
-    Intelligence = 6.f;
+    Agility = 3.f;
+    Intelligence = 3.f;
     RunTownEffects::ApplyFinalStats(FGameplayTagContainer(Effect(TEXT("Constraint.Giant"))), HP, Strength, Agility, Intelligence);
     TestTrue(TEXT("민첩과 지능은 1에서 멈춘다"), Agility == 1.f && Intelligence == 1.f);
 
@@ -290,7 +290,7 @@ bool FTownEffectRulesTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("전직한 상대 구성"), SnapshotLoadout::Resolve(Wolf, {}, Cursed, OutError))) return false;
     TestTrue(TEXT("상대의 발톱 스킬"), Cursed.Skills.ContainsByPredicate([](const USkillDefinitionDataAsset* Skill) { return Skill->GetFName() == TEXT("DA_TownClaw"); }));
     TestTrue(TEXT("상대의 해골 몸과 늑대 모습"), Cursed.bHasLoadout && Cursed.Visuals.ContainsByPredicate([](const FRunEquipmentVisual& Visual) { return Visual.Role == ERunVisualRole::KeepGear; }) && Cursed.Visuals.ContainsByPredicate([](const FRunEquipmentVisual& Visual) { return Visual.Role == ERunVisualRole::Beast; }));
-    TestEqual(TEXT("상대도 최대 HP 절반"), Cursed.Stats.MaxHP, 50.f);
+    TestEqual(TEXT("언데드 상대도 최대 HP 75%"), Cursed.Stats.MaxHP, 75.f);
 
     FPartySnapshotMember Opponent;
     Opponent.Stats.MaxHP = 200.f;
@@ -302,8 +302,9 @@ bool FTownEffectRulesTest::RunTest(const FString& Parameters)
     Opponent.TownEffects.AddTag(Effect(TEXT("Constraint.Giant")));
     FSnapshotResolvedBuild Build;
     if (!TestTrue(TEXT("거인 상대 능력치 계산"), SnapshotLoadout::Resolve(Opponent, {}, Build, OutError))) return false;
-    TestTrue(TEXT("PvP 상대도 거인화의 능력과 대가를 적용"), Build.Stats.MaxHP == 300.f && Build.Stats.CurrentHP == 150.f && Build.Stats.Speed == 10.f && Build.Stats.Intelligence == 5.f);
-    TestTrue(TEXT("줄어든 지능만큼 MP도 감소"), Build.Stats.MaxMP == RunRecoveryRules::GetMaxMPValue(5.f) && Build.Stats.CurrentMP == Build.Stats.MaxMP);
+    TestTrue(TEXT("PvP 상대도 거인화의 능력과 대가를 적용"), Build.Stats.MaxHP == 300.f && Build.Stats.CurrentHP == 150.f
+        && Build.Stats.Speed == 17.f && Build.Stats.Intelligence == 12.f);
+    TestTrue(TEXT("줄어든 지능만큼 MP도 감소"), Build.Stats.MaxMP == RunRecoveryRules::GetMaxMPValue(12.f) && Build.Stats.CurrentMP == Build.Stats.MaxMP);
     return true;
 }
 
@@ -548,7 +549,8 @@ bool FTownGiantTest::RunTest(const FString& Parameters)
     const FProfessionDefinition After = Fixture.Stats(Companion);
     TestEqual(TEXT("최대 HP 1.5배"), After.MaxHP, FMath::RoundToFloat(Before.MaxHP * 1.5f));
     TestEqual(TEXT("현재 HP 비율 유지"), Fixture.Member(Companion).CurrentHP / After.MaxHP, 0.5f, 0.001f);
-    TestEqual(TEXT("민첩 -10"), After.Speed, FMath::Max(1.f, Before.Speed - 10.f));
+    TestEqual(TEXT("민첩 -3"), After.Speed, FMath::Max(1.f, Before.Speed - 3.f));
+    TestEqual(TEXT("지능 -3"), After.Intelligence, FMath::Max(FMath::Min(1.f, Before.Intelligence), Before.Intelligence - 3.f));
     TestTrue(TEXT("넘치는 MP 소멸"), Fixture.Member(Companion).CurrentMP <= After.MaxMP);
     TestFalse(TEXT("방문당 파티 한 명"), Fixture.Use(TEXT("Giant_Barrel"), 0, 0));
     // The next PvP mirrors this party, so its validation covers the giant's stats and tags.

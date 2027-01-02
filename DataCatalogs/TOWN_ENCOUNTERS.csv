@@ -9,7 +9,7 @@ Treasure_Blessing,Town.Encounter.Kind.Fixed,Town.Theme.TreasureChest,,,,황금�
 Circus_Dice,Town.Encounter.Kind.Fixed,Town.Theme.Circus,,,,주사위 홀짝,내기,5,0,본인,,,,,,주사위를 던진다,가진 골드를 전부 걸까요?,맞히면 건 골드의 2배를 받고 틀리면 모두 잃습니다. 여섯 면의 확률은 언제나 같습니다.
 WorldTree_Treant,Town.Encounter.Kind.Fixed,Town.Theme.WorldTree,,,,나무정령의 몸,선택,1,0,파티,,,,,,뿌리와 하나가 된다,정말 나무정령이 될까요? 되돌릴 수 없습니다,파티에서 한 명만 나무정령이 됩니다. 방어구는 보이지 않지만 효과는 그대로입니다.
 Bamboo_Monk,Town.Encounter.Kind.Fixed,Town.Theme.Bamboo,,,,맨손 권법가,선택,1,0,파티,,,,,,권법을 배운다,정말 권법가가 될까요? 되돌릴 수 없습니다,주먹 피해는 일반 피해 10에서 시작해 다음 구간마다 2씩 오릅니다. 다른 장비의 일반 피해와 힘도 더합니다.
-Skeleton_Undead,Town.Encounter.Kind.Fixed,Town.Theme.Skeleton,,,,언데드의 몸,선택,1,0,파티,,,,,,언데드가 된다,정말 언데드가 될까요? 되돌릴 수 없습니다,최대 HP는 장비와 성장을 모두 더한 값의 절반이 됩니다. 수상한 버섯의 중독도 받지 않습니다.
+Skeleton_Undead,Town.Encounter.Kind.Fixed,Town.Theme.Skeleton,,,,언데드의 몸,선택,1,0,파티,,,,,,언데드가 된다,정말 언데드가 될까요? 되돌릴 수 없습니다,최대 HP는 장비와 성장을 모두 더한 값의 75%가 됩니다. 수상한 버섯의 중독도 받지 않습니다.
 Moonlight_Werewolf,Town.Encounter.Kind.Fixed,Town.Theme.Moonlight,,,,늑대인간의 저주,선택,1,0,파티,,,,,,저주를 받는다,정말 저주를 받을까요? 되돌릴 수 없습니다,한 번 변하면 전투가 끝날 때까지 풀리지 않습니다. 발톱은 MP 없이 1초마다 쓰며 장비의 일반·마법 피해 중 큰 값을 씁니다.
 Vampire_Blood,Town.Encounter.Kind.Fixed,Town.Theme.Vampire,,,,뱀파이어,선택,1,0,파티,,,,,,피를 받는다,정말 뱀파이어가 될까요? 되돌릴 수 없습니다,여관·온천·휴식과 회복 스킬로는 HP를 회복할 수 없습니다. MP 회복과 보호막은 그대로 받습니다.
 Spider_Cocoon,Town.Encounter.Kind.Fixed,Town.Theme.Spider,,,,거미 고치,선택,1,0,파티,,,,,,고치의 힘을 받는다,정말 고치의 힘을 받을까요? 되돌릴 수 없습니다,갇힌 동안에도 공격 대상이 되고 피해와 회복을 그대로 받습니다. 아군이 모두 쓰러져도 일찍 풀리지 않습니다.

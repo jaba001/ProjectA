@@ -110,8 +110,13 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
     };
     SpawnShot(true);
     TestFalse(TEXT("유도탄에는 옆걸음 미발동"), Coordinator->TryEquipmentMove(0, nullptr));
+    ACombatRoundProjectile* Late = SpawnShot(false);
+    Late->SetActorLocation(Origin + FVector(50.f, 0.f, 0.f));
+    TestFalse(TEXT("지금 출발해도 맞을 투사체에는 옆걸음 보존"), Coordinator->TryEquipmentMove(0, nullptr));
+    TestEqual(TEXT("늦은 투사체 회피 점수 보존"), State.EvadePoints, 2);
     ACombatRoundProjectile* Shot = SpawnShot(false);
-    TestTrue(TEXT("곧 맞을 직선 투사체에 옆걸음 발동"), Coordinator->TryEquipmentMove(0, nullptr));
+    TestTrue(TEXT("피할 수 있는 다음 직선 투사체에 옆걸음 발동"), Coordinator->TryEquipmentMove(0, nullptr));
+    Late->Destroy();
     for (int32 Step = 0; Step < 42; ++Step)
     {
         if (IsValid(Shot) && !Shot->HasResolved()) Shot->AdvanceProjectile(0.01f);
@@ -194,6 +199,30 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("실제 발동할 범위 공격에 점멸"), Coordinator->TryEquipmentMove(0, nullptr));
     Effect->AdvanceEffect(1.f);
     TestTrue(TEXT("범위 판정 종료 후에만 반격"), State.EvadedCasterId == 2 && !State.bEvadedProjectile);
+
+    if (!Equip(TEXT("Common_Feet_Thread"))) return false;
+    Effect = World->SpawnActor<ACombatSkillEffectActor>();
+    Effect->InitializeEffect(Enemy, Hero, Origin + FVector(100.f, 0.f, 0.f), Area, Coordinator->View.Units);
+    Coordinator->ActiveEffects.Add(Effect);
+    TestFalse(TEXT("빈 공간 없는 원형 공격에는 파고들기 보존"), Coordinator->TryEquipmentMove(0, nullptr));
+    Effect->Destroy();
+    if (!Equip(TEXT("Common_Feet_Gale"))) return false;
+    FCombatRoundSkill Beam = Area;
+    Beam.bEffectSphere = false;
+    Beam.EffectHalfExtent = FVector(300.f, 70.f, 100.f);
+    Effect = World->SpawnActor<ACombatSkillEffectActor>();
+    Effect->InitializeEffect(Enemy, Hero, Origin, Beam, Coordinator->View.Units);
+    Coordinator->ActiveEffects.Add(Effect);
+    Effect->AdvanceEffect(0.45f);
+    TestFalse(TEXT("착지점만 안전하고 피격 순간에는 닿는 질주 거절"), Coordinator->TryEquipmentMove(0, nullptr));
+    TestEqual(TEXT("피하지 못할 예고는 회피 점수를 쓰지 않음"), State.EvadePoints, 2);
+    Effect->Destroy();
+    Effect = World->SpawnActor<ACombatSkillEffectActor>();
+    Effect->InitializeEffect(Enemy, Hero, Origin, Beam, Coordinator->View.Units);
+    Coordinator->ActiveEffects.Add(Effect);
+    TestTrue(TEXT("0.5초 남은 직선 예고에서는 질주 가능"), Coordinator->TryEquipmentMove(0, nullptr));
+    TestEqual(TEXT("안전한 질주에만 1점 사용"), State.EvadePoints, 1);
+    Effect->Destroy();
 
     // Exercise actual catalog IDs through the same hit and movement callbacks used by auto battle.
     // 자동 전투와 같은 적중·이동 경로에 실제 카탈로그 ID를 전달합니다.

@@ -378,6 +378,7 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
         if (CombatStatusRules::ConsumeShatter(Target.Statuses))
         {
 #if WITH_DEV_AUTOMATION_TESTS
+            ++Target.ConsumedStatuses.FindOrAdd(Mark_Shatter);
             Target.ConsumedStatuses.FindOrAdd(Status_Chilled) += Before - CombatStatusRules::GetValue(Target.Statuses, Status_Chilled);
 #endif
             CombatStatusRules::SyncOwnedTags(Target.Unit, Target.Statuses);

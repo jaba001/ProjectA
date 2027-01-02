@@ -34,6 +34,28 @@ AUnitBase* ACombatRoundProjectile::PredictStraightHit(AUnitBase* Target, float H
     return SourceUnit.Get();
 }
 
+bool ACombatRoundProjectile::CanSidestep(const AUnitBase* Target, FVector Destination, float Duration) const
+{
+    const FVector Start = GetActorLocation();
+    const FVector Flight = (TargetPoint - Start).GetClampedToMaxSize(FlightSpeed * RemainingLifetime);
+    const double Seconds = Flight.Size() / FlightSpeed;
+    if (Seconds <= KINDA_SMALL_NUMBER || Duration <= KINDA_SMALL_NUMBER) return false;
+    const FVector Origin = Target->GetActorLocation();
+    const UCapsuleComponent* Capsule = Target->GetCapsuleComponent();
+    const FVector Axis = FVector::UpVector * Capsule->GetScaledCapsuleHalfHeight_WithoutHemisphere();
+    const auto Clear = [&](FVector From, FVector To)
+    {
+        FVector Nearest;
+        FVector Spine;
+        FMath::SegmentDistToSegmentSafe(From, To, -Axis, Axis, Nearest, Spine);
+        return FVector::DistSquared(Nearest, Spine) > FMath::Square(Capsule->GetScaledCapsuleRadius() + CollisionRadius);
+    };
+    // In the moving defender's frame, the projectile follows one segment during the step and one after landing.
+    // 이동하는 수비자 기준으로 옆걸음 중과 착지 후의 상대 궤적을 각각 검사합니다.
+    const FVector Border = Start + Flight * FMath::Min(1.0, Duration / Seconds) - FMath::Lerp(Origin, Destination, FMath::Min(1.0, Seconds / Duration));
+    return Clear(Start - Origin, Border) && (Duration >= Seconds || Clear(Border, Start + Flight - Destination));
+}
+
 bool ACombatRoundProjectile::CrossedCapsule(const AUnitBase* Unit, FVector Origin) const
 {
     const UCapsuleComponent* Body = Unit->GetCapsuleComponent();
@@ -44,7 +66,7 @@ bool ACombatRoundProjectile::CrossedCapsule(const AUnitBase* Unit, FVector Origi
     return FVector::DistSquared(Flight, Spine) <= FMath::Square(Body->GetScaledCapsuleRadius() + CollisionRadius);
 }
 
-AUnitBase* ACombatSkillEffectActor::PredictAreaHit(AUnitBase* Target, const FVector& Position, float Horizon, float& OutTime, bool bLineOnly) const
+AUnitBase* ACombatSkillEffectActor::PredictAreaHit(AUnitBase* Target, const FVector& Position, float Horizon, float& OutTime, bool bLineOnly, bool bInsideOnly) const
 {
     if (!bInitialized
         || bResolved
@@ -56,10 +78,15 @@ AUnitBase* ACombatSkillEffectActor::PredictAreaHit(AUnitBase* Target, const FVec
         || !CombatSkillExecution::IsValidEffectTarget(SourceUnit.Get(), Target, Definition)) return nullptr;
     OutTime = Definition.EffectHitDelaySeconds - ElapsedSeconds;
     if (OutTime < 0.f || OutTime > Horizon) return nullptr;
-    const FVector Extent = Definition.EffectHalfExtent;
-    if (bLineOnly
-        && (Definition.bEffectSphere
-            || Extent.X <= Extent.Y)) return nullptr;
+    const auto& Variant = Definition.Variant;
+    if (bInsideOnly && Variant.InnerRadiusCm <= 0.f
+        && Variant.Shape != FGameplayTag::RequestGameplayTag(TEXT("Skill.Shape.Slash.Fan"))) return nullptr;
+    if (bLineOnly)
+    {
+        if (Variant.Shape.IsValid() && Variant.Shape != FGameplayTag::RequestGameplayTag(TEXT("Skill.Shape.Slash.Rectangle"))
+            && Variant.Shape != FGameplayTag::RequestGameplayTag(TEXT("Skill.Shape.Area.Rectangle"))) return nullptr;
+        if (Variant.Shape.IsValid() ? Variant.LengthCm <= Variant.WidthCm : Definition.bEffectSphere || Definition.EffectHalfExtent.X <= Definition.EffectHalfExtent.Y) return nullptr;
+    }
     return CoversPosition(Target, Position) ? SourceUnit.Get() : nullptr;
 }
 
@@ -315,6 +342,8 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
             if (!Caster) continue;
             const FVector Perpendicular = FVector::CrossProduct(FVector::UpVector, Direction);
             Destinations = {Start + Perpendicular * Range, Start - Perpendicular * Range};
+            Destinations.RemoveAll([&](const FVector& Goal) { return !Shot->CanSidestep(Unit, Goal, Duration); });
+            if (Destinations.IsEmpty()) continue;
             Threat = Shot;
             bProjectile = true;
             break;
@@ -330,12 +359,21 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
         for (ACombatSkillEffectActor* Effect : ActiveEffects)
         {
             if (!IsValid(Effect)) continue;
-            Caster = Effect->PredictAreaHit(Unit, Start, Horizon, HitTime, Has("Diagonal"));
+            Caster = Effect->PredictAreaHit(Unit, Start, Horizon, HitTime, Has("Diagonal"), Has("Dive"));
             if (!Caster) continue;
-            Threat = Effect;
             const FVector Inward = (Effect->GetActorLocation() - Start).GetSafeNormal2D();
-            if (Has("Leap") && Ally) TowardPoint(Location(Ally), 100.f);
-            else if (Has("Dive")) Destinations.Add(Start + Inward * Range);
+            if (Has("Leap"))
+            {
+                if (!Ally || FVector::Dist2D(Start, Location(Ally)) > Range + 100.f
+                    || Effect->PredictAreaHit(Unit, Location(Ally), Horizon, HitTime, false)) continue;
+                TowardPoint(Location(Ally), 100.f);
+            }
+            else if (Has("Dive"))
+            {
+                const double Offset = FVector::Dist2D(Start, Effect->GetActorLocation());
+                Destinations.Add(Start + Inward * FMath::Min(Offset, static_cast<double>(Range)));
+                if (Offset < Range) Destinations.Add(Start + Inward * Range);
+            }
             else if (Has("Diagonal"))
             {
                 Destinations.Add(Start + (Toward + Side).GetSafeNormal2D() * Range);
@@ -351,7 +389,22 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
                     Destinations.Add(Start + Direction * Range);
                 }
             }
-            Destinations.RemoveAll([&](const FVector& Goal) { return Effect->PredictAreaHit(Unit, Goal, Horizon, HitTime, false) != nullptr; });
+            Destinations.RemoveAll([&](const FVector& Goal)
+            {
+                for (const ACombatSkillEffectActor* Incoming : ActiveEffects)
+                {
+                    if (!IsValid(Incoming)) continue;
+                    float Time = 0.f;
+                    if (Incoming->PredictAreaHit(Unit, Goal, Horizon, Time, false)) return true;
+                    if (Duration <= KINDA_SMALL_NUMBER || Time < 0.f
+                        || Time >= Duration) continue;
+                    const FVector AtImpact = FMath::Lerp(Start, Goal, Time / Duration);
+                    if (Incoming->PredictAreaHit(Unit, AtImpact, Horizon, Time, false)) return true;
+                }
+                return false;
+            });
+            if (Destinations.IsEmpty()) continue;
+            Threat = Effect;
             break;
         }
     }

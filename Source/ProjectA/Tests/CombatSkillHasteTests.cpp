@@ -287,7 +287,11 @@ bool FCombatShatterImpactTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("소모한 표식은 GAS에서도 해제"), Primary.Unit->GetAbilitySystemComponent()->HasMatchingGameplayTag(Mark_Shatter));
     TestFalse(TEXT("표식 소모 후 같은 대상 재선택 불가"), RunWeaponActives::MeetsTargetRule(View, 0, 1, *Skill));
     TestEqual(TEXT("뒤늦게 적중한 파쇄는 기본 위력"), Impact(Primary), 75.f, 0.001f);
+    TestEqual(TEXT("감속 만료 후 중복 적중해도 표식 한 번만 집계"), Primary.ConsumedStatuses.FindRef(Mark_Shatter), 1);
+    TestEqual(TEXT("만료된 냉각은 소모량에서 제외"), Primary.ConsumedStatuses.FindRef(Status_Chilled), 0);
     TestEqual(TEXT("주변 적은 자기 표식으로 별도 강화"), Impact(Nearby), 135.f, 0.001f);
+    TestEqual(TEXT("주변 적 표식은 별도 집계"), Nearby.ConsumedStatuses.FindRef(Mark_Shatter), 1);
+    TestEqual(TEXT("주변 적에게 남은 냉각만 집계"), Nearby.ConsumedStatuses.FindRef(Status_Chilled), 2);
     TestTrue(TEXT("남은 냉각이 3 미만이어도 표식과 함께 소모"), Nearby.Statuses.IsEmpty());
     CombatStatusRules::AddValueStatus(Nearby.Statuses, Status_Chilled, 2, Tuning);
     TestEqual(TEXT("표식 없는 주변 적은 기본 위력"), Impact(Nearby), 75.f, 0.001f);

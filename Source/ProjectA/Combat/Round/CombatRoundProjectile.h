@@ -57,6 +57,7 @@ public:
     bool HasResolved() const { return bResolved; }
     bool CrossedCapsule(const AUnitBase* Unit, FVector Origin) const;
     AUnitBase* PredictStraightHit(AUnitBase* Target, float Horizon, FVector& OutDirection, float& OutTime) const;
+    bool CanSidestep(const AUnitBase* Target, FVector Destination, float Duration) const;
 
     void DelayRepeat(float DelaySeconds);
     void MarkPrimary() { bPrimary = true; }
