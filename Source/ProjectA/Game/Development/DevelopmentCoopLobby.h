@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Info.h"
+#include "Game/Run/RunIdentityTypes.h"
 #include "DevelopmentCoopLobby.generated.h"
 
 class AGameplayPlayerController;
@@ -40,6 +41,8 @@ public:
     const TArray<FDevelopmentCoopMember>& GetMembers() const { return Members; }
     const FText& GetMessage() const { return Message; }
     bool HasStarted() const { return bStarted; }
+    bool IsManagedRoom() const { return !Accounts.IsEmpty(); }
+    void RefreshManagedWait();
     bool IsClosed() const { return bClosed; }
     // A host may resume town activities while a seat still awaits its original owner.
     // 방장이 마을을 재개하면 원래 참가자를 기다리는 중에도 마을을 이용할 수 있습니다.
@@ -55,6 +58,8 @@ private:
     int32 FindParticipant(const AGameplayPlayerController* Controller) const;
     TArray<TWeakObjectPtr<AGameplayPlayerController>> Connections;
     TArray<FGuid> ConnectionKeys;
+    TArray<FRunAccountId> Accounts;
+    bool AcceptManagedProfile(AGameplayPlayerController* Controller, FGuid Ticket);
     int32 NextOrdinal = 2;
     UPROPERTY(ReplicatedUsing = OnRep_Lobby)
     bool bClosed = false;

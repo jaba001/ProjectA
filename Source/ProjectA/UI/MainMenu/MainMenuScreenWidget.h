@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "CommonActivatableWidget.h"
+#include "Game/Run/ManagedRunTypes.h"
 #include "MainMenuScreenWidget.generated.h"
 
 class UButton;
@@ -103,6 +104,12 @@ private:
     TArray<TObjectPtr<UButton>> MenuActions;
 
     void RefreshSavedActions();
+    void RenderManagedParty();
+    TArray<FManagedRunPreview> PartySaves;
+    TArray<FManagedTownChoice> PartyChoices;
+    int32 PartySaveIndex = 0;
+    int32 PartyChoiceIndex = INDEX_NONE;
+    bool bConfirmPartyChange = false;
     void RefreshProfile();
     FString LocalDisplayName;
 
@@ -129,10 +136,10 @@ private:
     void HandleSurrenderClicked();
 
     UFUNCTION()
-    void HandleConvertToSoloClicked();
+    void HandlePartyAction();
 
     UFUNCTION()
-    void HandleResumeSoloClicked();
+    void HandleNextPartyOption();
 
     UFUNCTION()
     void HandleOptionsClicked();

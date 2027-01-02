@@ -915,8 +915,29 @@ bool URunStateSubsystem::ReadManagedRun(FGuid RunId, FManagedRunPreview& OutPrev
     Preview.bHasCombatCheckpoint = Save->CombatCheckpoint.Revision > 0;
     Preview.CompletedNodeCount = Save->CompletedNodes.Num();
     Preview.TotalNodeCount = Save->Nodes.Num();
+    Preview.bTownRun = Save->TargetRun.IsTownRun();
+    Preview.TownName = Save->EncounterProgress.TownName;
+    const auto* Owner = Save->Party.FindByPredicate([this](const FRunPartyMember& Member) { return Member.OwnerAccountId == GetLocalCaller(); });
+    if (Owner) Preview.CharacterName = Owner->CharacterName;
     OutPreview = MoveTemp(Preview);
     return true;
+}
+
+TArray<FManagedRunPreview> URunStateSubsystem::FindManagedTownRuns() const
+{
+    TArray<FManagedRunPreview> Result;
+    if (!bHasLocalCallerContext || bManagedRun || ManagedLease) return Result;
+    // A file name is not proof of membership. Validate each canonical payload with the immutable local caller.
+    // 파일 이름만으로 참가 여부를 판단하지 않고 고정된 본인 계정으로 각 기준 저장의 본문을 검증합니다.
+    for (const FGuid& Id : FLocalRunAuthorityStore(LocalCallerContext.StoreNamespace).FindRunIds())
+    {
+        FManagedRunPreview Preview;
+        FText Error;
+        if (!ReadManagedRun(Id, Preview, Error) || !Preview.bTownRun
+            || Preview.Phase == ERunPhase::Complete || Preview.Phase == ERunPhase::Defeat) continue;
+        Result.Add(MoveTemp(Preview));
+    }
+    return Result;
 }
 
 bool URunStateSubsystem::SetManagedResumeTarget(FGuid RunId, FText& OutError)

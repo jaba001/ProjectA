@@ -55,8 +55,8 @@ void UMainMenuScreenWidget::NativeOnInitialized()
     Button_Encyclopedia->OnClicked.AddUniqueDynamic(this, &UMainMenuScreenWidget::HandleEncyclopediaClicked);
     Button_Options->OnClicked.AddUniqueDynamic(this, &UMainMenuScreenWidget::HandleOptionsClicked);
     Button_Quit->OnClicked.AddUniqueDynamic(this, &UMainMenuScreenWidget::HandleQuitClicked);
-    Button_ConvertToSolo->OnClicked.AddUniqueDynamic(this, &UMainMenuScreenWidget::HandleConvertToSoloClicked);
-    Button_ResumeSolo->OnClicked.AddUniqueDynamic(this, &UMainMenuScreenWidget::HandleResumeSoloClicked);
+    Button_ConvertToSolo->OnClicked.AddUniqueDynamic(this, &UMainMenuScreenWidget::HandlePartyAction);
+    Button_ResumeSolo->OnClicked.AddUniqueDynamic(this, &UMainMenuScreenWidget::HandleNextPartyOption);
     if (EditProfileName && ProfileNameInput)
     {
         EditProfileName->OnClicked.AddUniqueDynamic(this, &UMainMenuScreenWidget::BeginNameEdit);
@@ -131,6 +131,9 @@ void UMainMenuScreenWidget::NativeOnActivated()
     if (LocalDisplayName.IsEmpty()) LocalDisplayName = TEXT("모험가");
     Run->OnRunStateChanged.RemoveAll(this);
     Run->OnRunStateChanged.AddUObject(this, &UMainMenuScreenWidget::RefreshResumeActions);
+    UDevelopmentCoopSubsystem* Coop = GetGameInstance()->GetSubsystem<UDevelopmentCoopSubsystem>();
+    Coop->OnManagedJoinFailed.RemoveAll(this);
+    Coop->OnManagedJoinFailed.AddUObject(this, &UMainMenuScreenWidget::RefreshResumeActions);
     // Settle before the profile is drawn so the menu shows the rating of the Run that just ended.
     // 방금 끝난 Run의 평점을 보여 주도록 프로필을 표시하기 전에 정산합니다.
     FText RatingError;
@@ -257,6 +260,7 @@ void UMainMenuScreenWidget::NativeOnDeactivated()
     if (UGameInstance* Instance = GetGameInstance())
     {
         if (URunStateSubsystem* Run = Instance->GetSubsystem<URunStateSubsystem>()) Run->OnRunStateChanged.RemoveAll(this);
+        if (UDevelopmentCoopSubsystem* Coop = Instance->GetSubsystem<UDevelopmentCoopSubsystem>()) Coop->OnManagedJoinFailed.RemoveAll(this);
     }
     Super::NativeOnDeactivated();
 }
@@ -267,43 +271,57 @@ void UMainMenuScreenWidget::RefreshResumeActions()
     RefreshSavedActions();
     if (!ManagedResumePanel || !Text_ManagedResume
         || !Button_ConvertToSolo || !Button_ResumeSolo) return;
-    const URunStateSubsystem* Run = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
-    const bool bSelected = Run && Run->GetManagedResumeTarget().IsValid();
-    ManagedResumePanel->SetVisibility(bSelected ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    Button_ConvertToSolo->SetIsEnabled(false);
-    Button_ResumeSolo->SetIsEnabled(false);
-    Button_ConvertToSolo->SetVisibility(ESlateVisibility::Collapsed);
-    Button_ResumeSolo->SetVisibility(ESlateVisibility::Collapsed);
-    if (!bSelected) return;
+    const URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    const FGuid Selected = PartySaves.IsValidIndex(PartySaveIndex) ? PartySaves[PartySaveIndex].Stamp.RunId : Run->GetManagedResumeTarget();
+    PartySaves = Run->FindManagedTownRuns();
     const AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer());
-    FManagedRunPreview Preview;
+    FManagedRunPreview Explicit;
     FText Error;
-    if (!Controller || !Controller->GetManagedResumePreview(Preview, Error))
+    if (PartySaves.IsEmpty() && Controller && Controller->GetManagedResumePreview(Explicit, Error)
+        && Explicit.Phase != ERunPhase::Complete && Explicit.Phase != ERunPhase::Defeat) PartySaves.Add(MoveTemp(Explicit));
+    PartySaveIndex = FMath::Max(0, PartySaves.IndexOfByPredicate([Selected](const FManagedRunPreview& Entry) { return Entry.Stamp.RunId == Selected; }));
+    PartyChoiceIndex = INDEX_NONE;
+    bConfirmPartyChange = false;
+    RenderManagedParty();
+}
+
+void UMainMenuScreenWidget::RenderManagedParty()
+{
+    const bool bShow = PartySaves.IsValidIndex(PartySaveIndex);
+    ManagedResumePanel->SetVisibility(bShow ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    if (!bShow) return;
+    const FManagedRunPreview& Entry = PartySaves[PartySaveIndex];
+    const auto* Coop = GetGameInstance()->GetSubsystem<UDevelopmentCoopSubsystem>();
+    const auto& Caller = GetGameInstance()->GetSubsystem<URunStateSubsystem>()->GetLocalCaller();
+    const auto* Me = Entry.Identity.OriginalParticipants.FindByPredicate([&](const FRunParticipantData& Player) { return Player.AccountId == Caller; });
+    PartyChoices = FManagedTownChoice::Build(Entry, Caller, Coop->UsesManagedRooms());
+    const FString Location = Entry.TownName.IsEmpty() ? TEXT("여정") : Entry.TownName.ToString();
+    FString Info = FString::Printf(TEXT("파티 저장  %d / %d   ·   %s\n%s  ·  %d구간\n%s  ·  나 %d번"),
+        PartySaveIndex + 1, PartySaves.Num(), *Entry.Stamp.RunId.ToString(EGuidFormats::Digits).Left(6), *Location,
+        Entry.CompletedNodeCount / 2 + 1, *Entry.CharacterName.ToString(), Me ? Me->JoinOrdinal : 0);
+    FString Action = TEXT("이어하기 선택");
+    FString Next = PartySaveIndex + 1 < PartySaves.Num() ? TEXT("다음 파티 저장") : TEXT("목록 새로고침");
+    if (PartyChoices.IsEmpty()) Info += TEXT("\n\n내 캐릭터가 AI로 전환되어 이 여정에 다시 참가할 수 없습니다.");
+    else if (!PartyChoices.IsValidIndex(PartyChoiceIndex))
     {
-        Text_ManagedResume->SetText(Error);
-        return;
+        Info += FString::Printf(TEXT("\n\n원래 %d명 중 직접 조작 %d명"), Entry.Identity.OriginalParticipants.Num(), Entry.Participation.HumanParticipants.Num());
+        Info += PartyChoices.Num() == 1 ? TEXT("\n본인 캐릭터로 이어갑니다.") : TEXT("\n함께할 인원과 이어갈 방법을 고르세요.");
     }
-    if (Preview.Phase == ERunPhase::Complete || Preview.Phase == ERunPhase::Defeat)
+    else
     {
-        Text_ManagedResume->SetText(FText::FromString(TEXT("종료된 파티 진행입니다.")));
-        return;
+        const auto& Choice = PartyChoices[PartyChoiceIndex];
+        Info += FString::Printf(TEXT("\n\n재개 방법  %d / %d\n%s"), PartyChoiceIndex + 1, PartyChoices.Num(), *Choice.Description);
+        if (bConfirmPartyChange) Info += TEXT("\n\nAI 전환을 확정할까요?");
+        Action = bConfirmPartyChange ? TEXT("AI 전환 확정 후 시작") : Choice.Button;
+        Next = bConfirmPartyChange ? TEXT("취소") : PartyChoiceIndex + 1 < PartyChoices.Num() ? TEXT("다른 방법 보기") : TEXT("저장 목록으로");
     }
-    if (!Preview.Participation.HumanParticipants.Contains(Run->GetLocalCaller()))
-    {
-        Text_ManagedResume->SetText(FText::FromString(TEXT("본인 캐릭터가 이미 AI로 전환된 진행입니다. 해당 Run에서는 인간 조작으로 복귀할 수 없습니다.")));
-        return;
-    }
-    const FRunParticipantData* Participant = Preview.Identity.OriginalParticipants.FindByPredicate([Run](const FRunParticipantData& Entry) { return Entry.AccountId == Run->GetLocalCaller(); });
-    if (!Participant) return;
-    const bool bConvert = Preview.Participation.HumanParticipants.Num() > 1;
-    const FText Summary = bConvert
-        ? FText::FromString(TEXT("파티 저장 · 본인 {0}번\n\n본인이 Host가 되어 이어갑니다. 나머지 캐릭터는 이 Run이 끝날 때까지 AI로 유지되며, 돌아와도 직접 조작할 수 없습니다."))
-        : FText::FromString(TEXT("파티 저장 · 본인 {0}번\n\n본인 캐릭터로 이어갑니다. 나머지 캐릭터는 계속 AI가 조작합니다."));
-    Text_ManagedResume->SetText(FText::Format(Summary, FText::AsNumber(Participant->JoinOrdinal)));
-    Button_ConvertToSolo->SetVisibility(bConvert ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    Button_ConvertToSolo->SetIsEnabled(bConvert);
-    Button_ResumeSolo->SetVisibility(bConvert ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-    Button_ResumeSolo->SetIsEnabled(!bConvert);
+    Text_ManagedResume->SetText(FText::FromString(Info));
+    Button_ConvertToSolo->SetVisibility(PartyChoices.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    Button_ResumeSolo->SetVisibility(ESlateVisibility::Visible);
+    Button_ConvertToSolo->SetIsEnabled(!Coop->IsPending());
+    Button_ResumeSolo->SetIsEnabled(!Coop->IsPending());
+    if (UTextBlock* MainLabel = Cast<UTextBlock>(Button_ConvertToSolo->GetContent())) MainLabel->SetText(FText::FromString(Action));
+    if (UTextBlock* NextLabel = Cast<UTextBlock>(Button_ResumeSolo->GetContent())) NextLabel->SetText(FText::FromString(Next));
 }
 
 void UMainMenuScreenWidget::HandleEncyclopediaClicked()
@@ -365,30 +383,53 @@ void UMainMenuScreenWidget::HandleSurrendered()
     ShowSaveStatus(FText::FromString(TEXT("현재 여정을 포기했습니다. 게임 시작에서 새 여정을 만들 수 있습니다.")));
 }
 
-void UMainMenuScreenWidget::HandleConvertToSoloClicked()
+void UMainMenuScreenWidget::HandlePartyAction()
 {
-    if (AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer()))
+    auto* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer());
+    if (!Controller || !PartySaves.IsValidIndex(PartySaveIndex) || PartyChoices.IsEmpty()) return;
+    if (PartyChoiceIndex == INDEX_NONE)
     {
-        FText Error;
-        if (!Controller->ConvertManagedRunToSolo(Error))
-        {
-            RefreshResumeActions();
-            if (Text_ManagedResume) Text_ManagedResume->SetText(Error);
-        }
+        PartyChoiceIndex = 0;
+        RenderManagedParty();
+        return;
+    }
+    if (!PartyChoices.IsValidIndex(PartyChoiceIndex)) return;
+    const FManagedTownChoice Choice = PartyChoices[PartyChoiceIndex];
+    if (Choice.bConvertsToAI && !bConfirmPartyChange)
+    {
+        bConfirmPartyChange = true;
+        RenderManagedParty();
+        return;
+    }
+    const FManagedRunPreview Shown = PartySaves[PartySaveIndex];
+    FText Error;
+    if (!Controller->ResumeManagedParty(Shown, Choice, Error))
+    {
+        RefreshResumeActions();
+        ShowSaveStatus(Error);
+    }
+    else if (Choice.bJoin)
+    {
+        Text_ManagedResume->SetText(FText::FromString(TEXT("선택한 파티의 방에 접속하고 있습니다.")));
+        Button_ConvertToSolo->SetIsEnabled(false);
+        Button_ResumeSolo->SetIsEnabled(false);
     }
 }
 
-void UMainMenuScreenWidget::HandleResumeSoloClicked()
+void UMainMenuScreenWidget::HandleNextPartyOption()
 {
-    if (AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer()))
+    if (bConfirmPartyChange) bConfirmPartyChange = false;
+    else if (PartyChoiceIndex != INDEX_NONE)
     {
-        FText Error;
-        if (!Controller->ContinueManagedSoloRun(Error))
-        {
-            RefreshResumeActions();
-            if (Text_ManagedResume) Text_ManagedResume->SetText(Error);
-        }
+        if (++PartyChoiceIndex >= PartyChoices.Num()) PartyChoiceIndex = INDEX_NONE;
     }
+    else if (++PartySaveIndex >= PartySaves.Num())
+    {
+        PartySaveIndex = 0;
+        RefreshResumeActions();
+        return;
+    }
+    RenderManagedParty();
 }
 
 void UMainMenuScreenWidget::HandleOptionsClicked()

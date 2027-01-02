@@ -221,14 +221,35 @@ bool AMainMenuPlayerController::StartManagedSolo(bool bConvert, FText& OutError)
         OutError = NSLOCTEXT("ManagedRunMenu", "RosterChanged", "참가 상태가 바뀌었거나 이미 AI로 전환된 캐릭터입니다. 해당 Run에서는 인간 조작으로 복귀할 수 없습니다.");
         return false;
     }
-    // Compare the freshly read stamp again during acquisition before publishing a new Host or opening gameplay.
-    // 새 Host를 공개하거나 Gameplay를 열기 전에 획득 과정에서 방금 읽은 기록을 다시 대조합니다.
-    if (!Run->ResumeManagedRun(Preview.Stamp, { Caller }, OutError)) return false;
+    FManagedTownChoice Choice;
+    Choice.Humans.Add(Caller);
+    return ResumeManagedParty(Preview, Choice, OutError);
+}
+
+bool AMainMenuPlayerController::ResumeManagedParty(const FManagedRunPreview& Shown, const FManagedTownChoice& Choice, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("파티 저장과 참가 상태를 다시 확인해 주세요."));
+    if (!HasAuthority() || !IsLocalController() || GetNetMode() != NM_Standalone
+        || !GetGameInstance() || !HasRunLevel(OutError)) return false;
+    URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    UDevelopmentCoopSubsystem* Coop = GetGameInstance()->GetSubsystem<UDevelopmentCoopSubsystem>();
+    if (!Run || !Coop || Coop->IsPending() || Run->HasManagedLease()) return false;
+    if (Choice.bJoin) return Coop->JoinManaged(this, Shown.Stamp.RunId, OutError);
+    const bool bListen = Choice.Humans.Num() > 1;
+    if (bListen && (!Coop->UsesManagedRooms() || !Shown.bTownRun)) return false;
+    // Acquiring the exact on-screen revision prevents a stale confirmation from changing someone else's roster.
+    // 화면에서 확인한 버전만 획득하여 오래된 확인으로 다른 참가자의 명단이 바뀌지 않게 합니다.
+    if (!Run->ResumeManagedRun(Shown.Stamp, Choice.Humans, OutError)) return false;
     if (!Run->BeginManagedMenuTravel(OutError))
     {
         Run->CloseManagedRun();
         return false;
     }
-    OpenRunLevel(*Run);
+    if (bListen)
+    {
+        const int32 Capacity = Run->GetRunIdentity().OriginalParticipants.Num();
+        UGameplayStatics::OpenLevel(this, TownLevelName, true, FString::Printf(TEXT("listen?ProjectADevCoop=%d"), Capacity));
+    }
+    else OpenRunLevel(*Run);
     return true;
 }

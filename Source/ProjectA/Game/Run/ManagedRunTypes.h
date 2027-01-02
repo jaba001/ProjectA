@@ -24,4 +24,18 @@ struct PROJECTA_API FManagedRunPreview
     bool bHasCombatCheckpoint = false;
     int32 CompletedNodeCount = 0;
     int32 TotalNodeCount = 0;
+    bool bTownRun = false;
+    FText TownName;
+    FText CharacterName;
+};
+
+struct PROJECTA_API FManagedTownChoice
+{
+    bool bJoin = false;
+    TArray<FRunAccountId> Humans;
+    FString Description;
+    FString Button;
+    bool bConvertsToAI = false;
+
+    static TArray<FManagedTownChoice> Build(const FManagedRunPreview& Save, const FRunAccountId& Caller, bool bCoop);
 };

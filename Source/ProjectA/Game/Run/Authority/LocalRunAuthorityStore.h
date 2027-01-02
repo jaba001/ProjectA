@@ -37,6 +37,7 @@ public:
     explicit FLocalRunAuthorityStore(const FString& InNamespace = TEXT("LocalDevelopment"));
     bool IsValid() const;
     FString GetSlotName(const FGuid& RunId) const;
+    TArray<FGuid> FindRunIds() const;
 
     // A successful creation starts the initial execution without increasing its supplied Host epoch.
     // 생성 성공 시 입력한 Host 에포크를 증가시키지 않고 최초 실행을 시작합니다.

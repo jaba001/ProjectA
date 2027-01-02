@@ -1,4 +1,5 @@
 #include "Game/Development/DevelopmentCoopSubsystem.h"
+#include "Game/Development/ManagedCoopProfile.h"
 
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -8,6 +9,7 @@
 #include "Controller/MainMenuPlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CommandLine.h"
 
 namespace
 {
@@ -30,6 +32,12 @@ bool UDevelopmentCoopSubsystem::IsAvailable()
 #endif
 }
 
+bool UDevelopmentCoopSubsystem::WantsManagedRooms()
+{
+    return IsAvailable() && FConfigCacheIni::GetCustomConfigString() != TEXT("SteamDev")
+        && FParse::Param(FCommandLine::Get(), TEXT("ProjectAManagedCoop"));
+}
+
 void UDevelopmentCoopSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
@@ -42,6 +50,8 @@ void UDevelopmentCoopSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UDevelopmentCoopSubsystem::Deinitialize()
 {
+    OnManagedJoinFailed.Clear();
+    ManagedCoopProfile::Discard(PendingTicket);
     if (GEngine)
     {
         GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
@@ -79,6 +89,11 @@ bool UDevelopmentCoopSubsystem::NormalizeAddress(const FString& Input, FString& 
 
 bool UDevelopmentCoopSubsystem::CanTravel(APlayerController* Controller, FText& Error) const
 {
+    if (WantsManagedRooms() && !Profile.IsValid())
+    {
+        Error = FText::FromString(TEXT("이 창의 개발용 프로필을 불러올 수 없습니다. 설정 파일을 확인해 주세요."));
+        return false;
+    }
     Error = NSLOCTEXT("DevelopmentCoopSubsystemText", "M_1111F90B", "독립 실행된 메인메뉴에서 접속을 시작해 주세요.");
     const URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
     return IsAvailable() && FConfigCacheIni::GetCustomConfigString() != TEXT("SteamDev") && Cast<AMainMenuPlayerController>(Controller) && Controller->GetGameInstance() == GetGameInstance() && Controller->IsLocalController() && Controller->GetNetMode() == NM_Standalone && !bPending && !bActive && Run && !Run->IsManagedRun() && !Run->HasManagedLease();
@@ -109,11 +124,31 @@ bool UDevelopmentCoopSubsystem::Join(APlayerController* Controller, const FStrin
         Error = NSLOCTEXT("DevelopmentCoopSubsystemText", "M_63D1EC9D", "IPv4 주소와 포트를 입력해 주세요. 예: 127.0.0.1:7777");
         return false;
     }
+    if (Profile.IsValid() && !URL.StartsWith(TEXT("127.0.0.1:")))
+    {
+        Error = FText::FromString(TEXT("개발용 파티 저장은 같은 PC의 방에서만 이용할 수 있습니다."));
+        return false;
+    }
     bPending = bActive = bResetAtMenu = true;
+    RequestedRun.Invalidate();
     ServerAddress = URL;
     Status = NSLOCTEXT("DevelopmentCoopSubsystemText", "M_9C7D7BF3", "Host에 접속 중입니다. 응답이 없으면 취소 후 주소를 확인해 주세요.");
-    Controller->ClientTravel(URL + TEXT("?ProjectADevClient=1"), TRAVEL_Absolute);
+    Controller->ClientTravel(URL + (Profile.IsValid() ? TEXT("?ProjectADevClient=1?ProjectAManagedClient=1") : TEXT("?ProjectADevClient=1")), TRAVEL_Absolute);
     Error = FText::GetEmpty();
+    return true;
+}
+
+bool UDevelopmentCoopSubsystem::JoinManaged(APlayerController* Controller, FGuid RunId, FText& Error)
+{
+    if (!Profile.IsValid() || !RunId.IsValid()) return false;
+    URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    FManagedRunPreview Preview;
+    if (!Run->ReadManagedRun(RunId, Preview, Error)) return false;
+    Error = FText::FromString(TEXT("이 파티에 현재 참여 중인 원래 참가자만 입장할 수 있습니다."));
+    if (!Preview.bTownRun || !Preview.Participation.HumanParticipants.Contains(Run->GetLocalCaller())
+        || Preview.Phase == ERunPhase::Complete || Preview.Phase == ERunPhase::Defeat) return false;
+    if (!Join(Controller, TEXT("127.0.0.1"), Error)) return false;
+    RequestedRun = RunId;
     return true;
 }
 
@@ -127,6 +162,15 @@ void UDevelopmentCoopSubsystem::Leave(APlayerController* Controller)
 
 void UDevelopmentCoopSubsystem::ArriveAtMenu()
 {
+    if (WantsManagedRooms() && !Profile.IsValid())
+    {
+        FLocalDevelopmentCallerContext Caller;
+        FText Error;
+        FGuid Id;
+        if (ManagedCoopProfile::LoadOrCreate(GGameUserSettingsIni, Id, Caller.AccountId)
+            && GetGameInstance()->GetSubsystem<URunStateSubsystem>()->ConfigureLocalDevelopmentCaller(Caller, Error)) Profile = Id;
+        else Status = FText::FromString(TEXT("개발용 협동 프로필을 불러올 수 없습니다."));
+    }
     if (bResetAtMenu)
     {
         GetGameInstance()->GetSubsystem<URunStateSubsystem>()->ResetDevelopmentRun();
@@ -152,8 +196,15 @@ void UDevelopmentCoopSubsystem::RememberTownConnection(FGuid RunId, FGuid Key)
     TownKey = Key;
 }
 
-FGuid UDevelopmentCoopSubsystem::TownConnectionKey(FGuid RunId) const
+FGuid UDevelopmentCoopSubsystem::TownConnectionKey(FGuid RunId)
 {
+    if (Profile.IsValid())
+    {
+        if (RequestedRun != RunId || !ServerAddress.StartsWith(TEXT("127.0.0.1:"))) return {};
+        ManagedCoopProfile::Discard(PendingTicket);
+        PendingTicket = ManagedCoopProfile::Issue(Profile, RunId);
+        return PendingTicket;
+    }
     if (ServerAddress.IsEmpty()
         || ServerAddress != SavedServerAddress
         || RunId != TownRunId) return FGuid();
@@ -165,6 +216,7 @@ void UDevelopmentCoopSubsystem::RecordFailure(UWorld* World, const FString& Mess
     if (!bActive || !World || World->GetGameInstance() != GetGameInstance()) return;
     bPending = bActive = false;
     Status = FText::FromString(TEXT("연결 실패 또는 종료: ") + Message.Left(300));
+    if (RequestedRun.IsValid()) OnManagedJoinFailed.Broadcast();
 }
 
 void UDevelopmentCoopSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver*, ENetworkFailure::Type, const FString& Message)

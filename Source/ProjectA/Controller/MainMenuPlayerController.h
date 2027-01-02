@@ -11,6 +11,7 @@ class UMainMenuScreenWidget;
 class AMainMenuPreviewStage;
 class URunStateSubsystem;
 struct FManagedRunPreview;
+struct FManagedTownChoice;
 
 // Player controller that creates and drives the CommonUI main menu.
 // CommonUI 메인메뉴를 생성하고 제어하는 플레이어 컨트롤러입니다.
@@ -63,6 +64,7 @@ public:
     bool GetManagedResumePreview(FManagedRunPreview& OutPreview, FText& OutError) const;
     bool ConvertManagedRunToSolo(FText& OutError);
     bool ContinueManagedSoloRun(FText& OutError);
+    bool ResumeManagedParty(const FManagedRunPreview& Shown, const FManagedTownChoice& Choice, FText& OutError);
 
 protected:
     // Root widget class assigned by the main menu player controller blueprint.

@@ -146,6 +146,10 @@ void AGameplayGameModeBase::PreLogin(const FString& Options, const FString& Addr
     if (UGameplayStatics::HasOption(Options, TEXT("ProjectADevClient")) && DevelopmentCoopCapacity == 0) ErrorMessage = TEXT("The destination is not a development co-op room.");
     if (DevelopmentCoopCapacity > 0
         && (!DevelopmentLobby || !DevelopmentLobby->CanAdmit())) ErrorMessage = TEXT("참가 가능한 자리가 없습니다.");
+    if (DevelopmentLobby && DevelopmentLobby->IsManagedRoom() != UGameplayStatics::HasOption(Options, TEXT("ProjectAManagedClient")))
+    {
+        ErrorMessage = TEXT("같은 종류의 개발용 협동 방에 참가해 주세요.");
+    }
 }
 
 void AGameplayGameModeBase::BeginPlay()
@@ -258,7 +262,8 @@ void AGameplayGameModeBase::InitializeGameplay()
             }
         }
         FText Error;
-        if (!EncounterManager->ResumeManagedGameplay(Error))
+        if (DevelopmentLobby && DevelopmentLobby->IsManagedRoom()) DevelopmentLobby->RefreshManagedWait();
+        else if (!EncounterManager->ResumeManagedGameplay(Error))
         {
             UE_LOG(LogProjectA, Warning, TEXT("[Gameplay] Managed Run is waiting for resume: %s"), *Error.ToString());
         }
@@ -276,7 +281,7 @@ void AGameplayGameModeBase::InitializeGameplay()
 void AGameplayGameModeBase::PostLogin(APlayerController* NewPlayer)
 {
     Super::PostLogin(NewPlayer);
-    if (DevelopmentLobby && DevelopmentLobby->HasStarted())
+    if (DevelopmentLobby && DevelopmentLobby->HasStarted() && !NewPlayer->IsLocalController())
     {
         // The new connection receives no character until it returns the original owner's private seat key.
         // 원래 소유자의 전용 키를 확인할 때까지 새 연결에는 캐릭터를 배정하지 않습니다.
@@ -318,10 +323,15 @@ void AGameplayGameModeBase::CompleteTownReconnect(AGameplayPlayerController* Con
         || FindParticipantAccount(Controller)) return;
     if (DevelopmentLobby->RejoinTown(Controller, Key))
     {
-        Controller->InitializeGameplay(EncounterManager);
+        if (DevelopmentLobby->HasStarted())
+        {
+            if (EncounterManager) Controller->InitializeGameplay(EncounterManager);
+            DevelopmentLobby->RefreshManagedWait();
+        }
         return;
     }
-    if (GameSession) GameSession->KickPlayer(Controller, FText::FromString(TEXT("같은 실행 창의 원래 참가자만 재접속할 수 있습니다.")));
+    const TCHAR* Reason = DevelopmentLobby->IsManagedRoom() ? TEXT("기존 참가자의 개발 프로필과 선택한 파티 저장을 확인해 주세요.") : TEXT("같은 실행 창의 원래 참가자만 재접속할 수 있습니다.");
+    if (GameSession) GameSession->KickPlayer(Controller, FText::FromString(Reason));
 }
 
 bool AGameplayGameModeBase::HandleTownInterruption(APartyPlayerController* Controller, int32 ConvertOrdinal, FText& OutError)

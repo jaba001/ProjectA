@@ -110,6 +110,7 @@ public:
     bool ConfigureLocalDevelopmentCaller(const FLocalDevelopmentCallerContext& Context, FText& OutError);
     bool CreateManagedRun(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError, bool bTarget = false);
     bool ReadManagedRun(FGuid RunId, FManagedRunPreview& OutPreview, FText& OutError) const;
+    TArray<FManagedRunPreview> FindManagedTownRuns() const;
     bool ResumeManagedRun(const FRunAuthorityStamp& ExpectedStamp, const TArray<FRunAccountId>& HumanParticipants, FText& OutError);
     bool SetManagedResumeTarget(FGuid RunId, FText& OutError);
     FGuid GetManagedResumeTarget() const { return ManagedResumeTarget; }

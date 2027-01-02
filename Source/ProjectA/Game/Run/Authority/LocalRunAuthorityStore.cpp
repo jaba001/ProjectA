@@ -2,6 +2,7 @@
 #include "Game/Run/Authority/LocalRunAuthorityRecord.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -175,6 +176,28 @@ bool FLocalRunAuthorityStore::IsValid() const
 FString FLocalRunAuthorityStore::GetSlotName(const FGuid& RunId) const
 {
     return IsValid() && RunId.IsValid() ? TEXT("ProjectA_Authority_") + StoreNamespace + TEXT("_") + RunId.ToString(EGuidFormats::Digits) : FString();
+}
+
+TArray<FGuid> FLocalRunAuthorityStore::FindRunIds() const
+{
+    TArray<FGuid> Ids;
+    if (!IsValid() || !IsInGameThread()) return Ids;
+    const FString Prefix = TEXT("ProjectA_Authority_") + StoreNamespace + TEXT("_");
+    const FString Directory = FPaths::GetPath(FRunCheckpointStorage::GetSlotPath(Prefix));
+    TArray<FString> Names;
+    IFileManager::Get().FindFiles(Names, *(Directory / (Prefix + TEXT("*.sav"))), true, false);
+    TArray<TPair<FDateTime, FGuid>> Dated;
+    for (const FString& Name : Names)
+    {
+        FGuid Id;
+        const FString Slot = FPaths::GetBaseFilename(Name);
+        if (!FGuid::ParseExact(Slot.Mid(Prefix.Len()), EGuidFormats::Digits, Id) || !Id.IsValid()
+            || !GetSlotName(Id).Equals(Slot, ESearchCase::IgnoreCase)) continue;
+        Dated.Emplace(IFileManager::Get().GetTimeStamp(*(Directory / Name)), Id);
+    }
+    Dated.Sort([](const auto& A, const auto& B) { return A.Key != B.Key ? A.Key > B.Key : A.Value < B.Value; });
+    for (const auto& Record : Dated) Ids.Add(Record.Value);
+    return Ids;
 }
 
 ERunAuthorityResult FLocalRunAuthorityStore::Create(const FGuid& RunId, int32 InitialHostEpoch, const TArray<uint8>& Payload, TUniquePtr<FLocalRunAuthorityLease>& OutLease, FRunAuthorityRecordData& OutRecord, FText& OutError) const
