@@ -1,4 +1,5 @@
 #include "UI/Gameplay/EquipmentItemSlotWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 #include "UI/Theme/ProjectATextBlock.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -187,6 +188,7 @@ FReply UEquipmentItemSlotWidget::NativeOnKeyDown(const FGeometry& Geometry, cons
 {
     if (bListPresentation && ItemIndex != INDEX_NONE && (KeyEvent.GetKey() == EKeys::Enter || KeyEvent.GetKey() == EKeys::SpaceBar))
     {
+        UProjectUIAudio::Play(this, EProjectUISound::Select);
         ItemSelected.ExecuteIfBound(ItemIndex);
         return FReply::Handled();
     }
@@ -196,6 +198,7 @@ FReply UEquipmentItemSlotWidget::NativeOnKeyDown(const FGeometry& Geometry, cons
 void UEquipmentItemSlotWidget::NativeOnMouseEnter(const FGeometry& Geometry, const FPointerEvent& MouseEvent)
 {
     Super::NativeOnMouseEnter(Geometry, MouseEvent);
+    if (ItemIndex != INDEX_NONE) UProjectUIAudio::Play(this, EProjectUISound::Hover);
     bListHovered = true;
     UpdateSlotHighlight();
     // Preview only the hovered copy, including the separate choices for either hand.
@@ -242,12 +245,14 @@ FReply UEquipmentItemSlotWidget::NativeOnMouseButtonDown(const FGeometry& Geomet
     if (ItemIndex != INDEX_NONE && ItemMenuRequested.IsBound()
         && MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
     {
+        UProjectUIAudio::Play(this, EProjectUISound::Open);
         ItemMenuRequested.Execute(ItemIndex, MouseEvent.GetScreenSpacePosition());
         return FReply::Handled();
     }
     const bool bSelectItem = bListPresentation && ItemIndex != INDEX_NONE && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton;
     if (bSelectItem)
     {
+        UProjectUIAudio::Play(this, EProjectUISound::Select);
         ItemSelected.ExecuteIfBound(ItemIndex);
         SetKeyboardFocus();
     }
@@ -286,6 +291,7 @@ void UEquipmentItemSlotWidget::NativeOnDragDetected(const FGeometry& Geometry, c
     Drag->DefaultDragVisual = Preview;
     Drag->Pivot = EDragPivot::CenterCenter;
     OutOperation = Drag;
+    UProjectUIAudio::Play(this, EProjectUISound::Drag);
 }
 
 bool UEquipmentItemSlotWidget::NativeOnDragOver(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent, UDragDropOperation* Operation)

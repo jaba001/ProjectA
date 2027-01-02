@@ -1,4 +1,5 @@
 #include "UI/Gameplay/TownChoiceWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -21,6 +22,7 @@ namespace
 void UTownChoiceCard::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
+    UProjectUIAudio::BindControls(WidgetTree);
     Button_ChooseTown->OnClicked.AddUniqueDynamic(this, &UTownChoiceCard::Pick);
 }
 
@@ -82,6 +84,7 @@ void UTownChoicePreview::PreviewReady(FSoftObjectPath Path)
 void UTownChoiceThumbnail::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
+    UProjectUIAudio::BindControls(WidgetTree);
     Button_BrowseTown->OnClicked.AddUniqueDynamic(this, &UTownChoiceThumbnail::Browse);
 }
 
@@ -113,6 +116,7 @@ void UTownChoiceCard::FocusChoice()
 void UTownChoiceWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
+    UProjectUIAudio::BindControls(WidgetTree);
     Button_PreviousTowns->OnClicked.AddUniqueDynamic(this, &UTownChoiceWidget::PreviousPage);
     Button_NextTowns->OnClicked.AddUniqueDynamic(this, &UTownChoiceWidget::NextPage);
 }
@@ -174,7 +178,9 @@ void UTownChoiceWidget::ShowPage(int32 NewPage, bool bAnimate)
         SlideProgress = 0.f;
         UpdateSlide();
     }
-    Page = FMath::Clamp(NewPage, 0, Pages - 1);
+    const int32 TargetPage = FMath::Clamp(NewPage, 0, Pages - 1);
+    if (bAnimate && Page != TargetPage) UProjectUIAudio::Play(this, EProjectUISound::Page);
+    Page = TargetPage;
     PageNumber->SetText(Pages > 1 ? FText::Format(FText::FromString(TEXT("{0} / {1}")), Page + 1, Pages) : FText::GetEmpty());
     const ESlateVisibility Controls = Pages > 1 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
     Button_PreviousTowns->SetVisibility(Controls);

@@ -1,4 +1,5 @@
 #include "UI/MainMenu/RunSurrenderWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 #include "UI/Theme/ProjectATextBlock.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -121,6 +122,7 @@ void URunSurrenderWidget::HandleConfirm()
     FText Error;
     AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer());
     const bool bSucceeded = Controller && Controller->SurrenderSavedGame(SubmittedToken, Error);
+    UProjectUIAudio::Play(this, bSucceeded ? EProjectUISound::Confirm : EProjectUISound::Error);
     if (!IsActivated()) return;
     if (!bSucceeded)
     {

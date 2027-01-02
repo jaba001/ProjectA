@@ -1,4 +1,5 @@
 #include "Controller/GameplayPlayerController.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "Combat/CombatManager.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
@@ -370,6 +371,7 @@ void AGameplayPlayerController::ExecutePersonalTown(ETownRequest Request, FName 
 
 void AGameplayPlayerController::ClientReceivePersonalTownError_Implementation(const FText& Message)
 {
+    UProjectUIAudio::Play(this, EProjectUISound::Error);
     PersonalTownMessage = Message;
     RefreshGameplayFlow();
 }
@@ -495,6 +497,7 @@ void AGameplayPlayerController::RequestPurchaseShopOffer(FGuid CharacterId, FNam
     ShopPurchaseMessage = FText::GetEmpty();
     ItemSaleMessage = FText::GetEmpty();
     bShopPurchasePending = true;
+    PendingPurchaseOffer = OfferId;
     const FRunEncounterProgress Progress = GetCurrentViewState().EncounterProgress;
     bPendingItemShop = Progress.IsItemShop();
     const FRunEncounterOffer* Selected = Progress.FindSelectedOffer();
@@ -588,6 +591,9 @@ void AGameplayPlayerController::ExecuteShopPurchase(FGuid CharacterId, FName Off
 void AGameplayPlayerController::ClientReceiveShopPurchaseResult_Implementation(bool bSucceeded, const FText& Message, int32 ConfirmedShopRevision)
 {
     if (!bShopPurchasePending) return;
+    const bool bRefresh = PendingPurchaseOffer == FRunItemShopState::GetRerollOfferId() || PendingPurchaseOffer == FRunSkillShopState::GetRerollOfferId();
+    const EProjectUISound Purchased = bRefresh ? EProjectUISound::Refresh : EProjectUISound::Buy;
+    UProjectUIAudio::Play(this, bSucceeded ? Purchased : EProjectUISound::Error);
     PendingShopRevision = bSucceeded ? ConfirmedShopRevision : INDEX_NONE;
     bShopPurchasePending = PendingShopRevision != INDEX_NONE;
     ShopPurchaseMessage = Message;
@@ -612,7 +618,7 @@ bool AGameplayPlayerController::CanChangeEquipment(const FGameplayViewState& Vie
     });
 }
 
-void AGameplayPlayerController::RequestLoadoutChange(FGuid CharacterId, TFunctionRef<void()> Execute, TFunctionRef<void()> Send)
+void AGameplayPlayerController::RequestLoadoutChange(FGuid CharacterId, TFunctionRef<void()> Execute, TFunctionRef<void()> Send, const FRunEquipmentCommand* Equipment)
 {
     if (!IsLocalController()
         || IsShopPurchasePending()
@@ -623,13 +629,15 @@ void AGameplayPlayerController::RequestLoadoutChange(FGuid CharacterId, TFunctio
     PendingEquipmentCharacterId = CharacterId;
     PendingEquipmentRevision = INDEX_NONE;
     bEquipmentChangePending = true;
+    PendingLoadoutFeedback = ELoadoutFeedback::Select;
+    if (Equipment) PendingLoadoutFeedback = Equipment->TargetSlot.IsValid() ? ELoadoutFeedback::Equip : ELoadoutFeedback::Unequip;
     DispatchRunRequest(Execute, Send);
 }
 
 void AGameplayPlayerController::RequestChangeEquipment(const FRunEquipmentCommand& Command)
 {
     if (Command.ItemIndex < 0) return;
-    RequestLoadoutChange(Command.CharacterId, [&]() { ExecuteEquipmentChange(Command); }, [&]() { ServerChangeEquipment(Command); });
+    RequestLoadoutChange(Command.CharacterId, [&]() { ExecuteEquipmentChange(Command); }, [&]() { ServerChangeEquipment(Command); }, &Command);
 }
 
 void AGameplayPlayerController::RequestSkillPriority(const FRunSkillCommand& Command)
@@ -688,6 +696,10 @@ void AGameplayPlayerController::ExecuteLoadoutChange(FGuid CharacterId, const FT
 void AGameplayPlayerController::ClientReceiveEquipmentResult_Implementation(FGuid CharacterId, bool bSucceeded, const FText& Message, int32 ConfirmedRevision)
 {
     if (!bEquipmentChangePending || PendingEquipmentCharacterId != CharacterId) return;
+    EProjectUISound Feedback = EProjectUISound::Select;
+    if (PendingLoadoutFeedback == ELoadoutFeedback::Equip) Feedback = EProjectUISound::Equip;
+    if (PendingLoadoutFeedback == ELoadoutFeedback::Unequip) Feedback = EProjectUISound::Drop;
+    UProjectUIAudio::Play(this, bSucceeded ? Feedback : EProjectUISound::Error);
     PendingEquipmentRevision = bSucceeded ? ConfirmedRevision : INDEX_NONE;
     bEquipmentChangePending = PendingEquipmentRevision != INDEX_NONE;
     EquipmentMessage = Message;
@@ -795,6 +807,7 @@ void AGameplayPlayerController::ExecuteItemSale(FGuid RequestId, const FRunItemS
 void AGameplayPlayerController::ClientReceiveItemSaleResult_Implementation(FGuid RequestId, bool bSucceeded, const FText& Message, int32 ConfirmedEquipmentRevision, int32 ConfirmedShopRevision)
 {
     if (!bItemSalePending || PendingItemSaleRequestId != RequestId) return;
+    UProjectUIAudio::Play(this, bSucceeded ? EProjectUISound::Sell : EProjectUISound::Error);
     PendingItemSaleEquipmentRevision = bSucceeded ? ConfirmedEquipmentRevision : INDEX_NONE;
     PendingItemSaleShopRevision = bSucceeded ? ConfirmedShopRevision : INDEX_NONE;
     bItemSalePending = bSucceeded && ConfirmedEquipmentRevision != INDEX_NONE && ConfirmedShopRevision != INDEX_NONE;
@@ -842,6 +855,7 @@ void AGameplayPlayerController::ExecuteGoldRewardSelection(FGuid CharacterId, FN
 void AGameplayPlayerController::ClientReceiveGoldRewardResult_Implementation(FGuid CharacterId, FName ExpectedNodeId, bool bSucceeded, const FText& Message)
 {
     if (PendingRewardCharacterId != CharacterId || PendingRewardNodeId != ExpectedNodeId) return;
+    UProjectUIAudio::Play(this, bSucceeded ? EProjectUISound::Reward : EProjectUISound::Error);
     RewardSelectionMessage = Message;
     bRewardSelectionPending = bSucceeded;
     bAwaitingRewardReplication = bSucceeded;
@@ -1111,7 +1125,11 @@ void AGameplayPlayerController::ApplyTownBuildingFocus(ATownBuilding* Building)
     if (FocusedTownBuilding.Get() == Building) return;
     if (ATownBuilding* Previous = FocusedTownBuilding.Get()) Previous->SetFocused(false);
     FocusedTownBuilding = Building;
-    if (Building) Building->SetFocused(true);
+    if (Building)
+    {
+        Building->SetFocused(true);
+        UProjectUIAudio::Play(this, EProjectUISound::Hover);
+    }
 }
 
 bool AGameplayPlayerController::ActivateFocusedTownBuilding()
@@ -1119,6 +1137,7 @@ bool AGameplayPlayerController::ActivateFocusedTownBuilding()
     const FGameplayViewState View = GetCurrentViewState();
     ATownBuilding* Building = FocusedTownBuilding.Get();
     if (!CanEnterTownBuilding(View, Building)) return false;
+    UProjectUIAudio::Play(this, EProjectUISound::Press);
     if (Building->IsInn() || Building->IsVillageChief()
         || Building->IsEncounterSite())
     {

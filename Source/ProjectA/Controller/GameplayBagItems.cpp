@@ -1,4 +1,5 @@
 #include "Controller/GameplayPlayerController.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -105,6 +106,7 @@ void AGameplayPlayerController::RouteBagNotices(const TArray<FRunBagItemNotice>&
 void AGameplayPlayerController::ClientReceiveBagResult_Implementation(FGuid RequestId, int32 Revision, const FText& Error)
 {
     if (RequestId != PendingBagRequestId) return;
+    UProjectUIAudio::Play(this, Error.IsEmpty() ? EProjectUISound::Drop : EProjectUISound::Error);
     PendingBagRevision = Revision;
     if (Revision == INDEX_NONE) PendingBagRequestId.Invalidate();
     if (!Error.IsEmpty()) ShowBagMessage(Error);
@@ -129,6 +131,7 @@ void AGameplayPlayerController::ReconcileBagRequest()
 
 void AGameplayPlayerController::ClientReceiveBagNotice_Implementation(const FText& Sender, const FString& ItemName, bool bReturned)
 {
+    UProjectUIAudio::Play(this, EProjectUISound::Notice);
     const FString Item = ItemName.Replace(TEXT("_"), TEXT(" "));
     const TCHAR Last = Item.IsEmpty() ? 0 : Item[Item.Len() - 1];
     const bool bHangul = Last >= 0xAC00 && Last <= 0xD7A3;

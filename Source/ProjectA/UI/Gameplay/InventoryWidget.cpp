@@ -1,4 +1,5 @@
 #include "UI/Gameplay/InventoryWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "CommonInputModeTypes.h"
 #include "ProjectA.h"
@@ -144,6 +145,7 @@ void UInventoryWidget::SetSkillMode(ERunSkillMode Mode)
 void UInventoryWidget::SelectTab(ECharacterTab Tab)
 {
     if (SelectedTab == Tab || !bCharacterPanelReady) return;
+    if (IsActivated()) UProjectUIAudio::Play(this, EProjectUISound::Page);
     SelectedTab = Tab;
     if (Tab == ECharacterTab::Basic)
     {

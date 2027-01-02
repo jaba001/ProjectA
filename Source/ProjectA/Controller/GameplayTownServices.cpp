@@ -1,4 +1,5 @@
 #include "Controller/GameplayPlayerController.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -51,30 +52,30 @@ void AGameplayPlayerController::ServerUseTownService_Implementation(const FRunTo
         || !Mode->ResolveRunParticipant(this, Account)
         || !Manager->UseTownService(Account, Command, Error))
     {
-        ClientTownServiceResult(Error, true);
+        ClientTownServiceResult(Error, true, false);
         return;
     }
     if (Command.Service == ETownService::HotSpring)
     {
         // The open panel displays each bath result without queueing a series of identical notifications.
         // 입욕 결과는 열린 화면에서 바로 갱신하고 연속 입욕 알림은 쌓지 않습니다.
-        ClientTownServiceResult(FText::GetEmpty(), true);
+        ClientTownServiceResult(FText::GetEmpty(), true, true);
         return;
     }
     if (Command.Service != ETownService::StarterKit)
     {
-        ClientTownServiceResult(FText::FromString(TEXT("여관에서 회복했습니다.")), true);
+        ClientTownServiceResult(FText::FromString(TEXT("여관에서 회복했습니다.")), true, true);
         return;
     }
 
     const FText Receipt = FText::FromString(TEXT("초보자 지원 세트 수령\n흰색 장비 1인당 3개"));
-    ClientTownServiceResult(Receipt, true);
+    ClientTownServiceResult(Receipt, true, true);
     for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
     {
         AGameplayPlayerController* Other = Cast<AGameplayPlayerController>(It->Get());
         FRunAccountId Participant;
         if (Other && Other != this
-            && Mode->ResolveRunParticipant(Other, Participant)) Other->ClientTownServiceResult(Receipt, false);
+            && Mode->ResolveRunParticipant(Other, Participant)) Other->ClientTownServiceResult(Receipt, false, true);
     }
 }
 
@@ -102,11 +103,13 @@ void AGameplayPlayerController::ServerUseTownEncounter_Implementation(const FRun
     const bool bUsed = Manager && !IsDevelopmentLobbyBlockingRunCommands()
         && Mode->ResolveRunParticipant(this, Account)
         && Manager->UseTownEncounter(Account, Command, Error);
-    ClientTownServiceResult(bUsed ? FText::GetEmpty() : Error, true);
+    ClientTownServiceResult(bUsed ? FText::GetEmpty() : Error, true, bUsed);
 }
 
-void AGameplayPlayerController::ClientTownServiceResult_Implementation(const FText& Message, bool bRequested)
+void AGameplayPlayerController::ClientTownServiceResult_Implementation(const FText& Message, bool bRequested, bool bSucceeded)
 {
+    const EProjectUISound Accepted = bRequested ? EProjectUISound::Confirm : EProjectUISound::Notice;
+    UProjectUIAudio::Play(this, bSucceeded ? Accepted : EProjectUISound::Error);
     if (bRequested) bTownServicePending = false;
     if (!Message.IsEmpty()) ShowBagMessage(Message);
     RefreshGameplayFlow();

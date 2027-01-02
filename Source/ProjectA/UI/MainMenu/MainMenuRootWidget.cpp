@@ -1,4 +1,5 @@
 #include "UI/MainMenu/MainMenuRootWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 #include "ProjectA.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -12,6 +13,8 @@ void UMainMenuRootWidget::NativeOnInitialized()
     Super::NativeOnInitialized();
     EnsureCodeGeneratedRootLayout();
     ApplyInstantTransitions();
+    UProjectUIAudio::BindStack(MenuStack);
+    UProjectUIAudio::BindStack(ModalStack);
     // Keep the first menu hidden exactly while a menu flow screen is displayed.
     // 메뉴 흐름 화면이 표시되는 동안에만 첫 메뉴를 숨긴 상태로 유지합니다.
     if (MenuStack)

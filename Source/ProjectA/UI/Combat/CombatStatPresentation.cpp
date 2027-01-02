@@ -1,4 +1,5 @@
 #include "UI/Combat/CombatStatPresentation.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Components/Button.h"
@@ -357,6 +358,7 @@ void CombatStats::StyleFlatButton(UButton* Button)
     Style.Pressed = FSlateColorBrush(FLinearColor(1.f, 1.f, 1.f, 0.18f));
     Style.NormalPadding = FMargin(0.f);
     Style.PressedPadding = FMargin(0.f);
+    UProjectUIAudio::BindControl(Button);
     Button->SetStyle(Style);
     Button->SetBackgroundColor(FLinearColor::White);
     Button->SetCursor(EMouseCursor::Hand);

@@ -1,4 +1,5 @@
 #include "UI/Gameplay/CharacterInventoryPanel.h"
+#include "UI/Theme/ProjectUIAudio.h"
 #include "UI/Gameplay/GoldInterestTooltipWidget.h"
 #include "UI/Theme/ProjectATextBlock.h"
 
@@ -404,6 +405,7 @@ void UCharacterInventoryPanel::QuickEquip(int32 ItemIndex, FGuid CharacterId, in
     Command.TargetSlot = RunEquipmentRules::FindQuickEquipSlot(DisplayedMember, ItemIndex, Error);
     if (!Command.TargetSlot.IsValid())
     {
+        UProjectUIAudio::Play(this, EProjectUISound::Error);
         StatusText->SetText(Error);
         return;
     }

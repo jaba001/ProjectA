@@ -1,4 +1,5 @@
 #include "UI/Gameplay/EquipmentDragDropOperation.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "Controller/GameplayPlayerController.h"
 #include "Game/Run/RunEquipmentRules.h"
@@ -29,7 +30,11 @@ bool FEquipmentDropRequest::CanDrop(const AGameplayPlayerController* Controller,
 
 bool FEquipmentDropRequest::Submit(AGameplayPlayerController* Controller, const FRunPartyMember& Member, bool bCanChange, const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot, FText& Error)
 {
-    if (!CanDrop(Controller, Member, bCanChange, Operation, TargetSlot, Error)) return false;
+    if (!CanDrop(Controller, Member, bCanChange, Operation, TargetSlot, Error))
+    {
+        UProjectUIAudio::Play(Controller, EProjectUISound::Error);
+        return false;
+    }
     FRunEquipmentCommand Command;
     Command.CharacterId = Operation->CharacterId;
     Command.ItemIndex = Operation->ItemIndex;

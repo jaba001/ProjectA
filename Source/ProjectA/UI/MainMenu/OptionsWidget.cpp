@@ -1,4 +1,5 @@
 #include "UI/MainMenu/OptionsWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 #include "CommonInputModeTypes.h"
 #include "Components/Button.h"
 #include "Components/CheckBox.h"
@@ -59,6 +60,7 @@ UClass* UOptionsWidget::LoadScreenClass()
 void UOptionsWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
+    UProjectUIAudio::BindControls(WidgetTree);
     for (const TCHAR* Mode : {TEXT("전체 화면"), TEXT("테두리 없는 전체 화면"), TEXT("창 모드")}) WindowModeSelect->AddOption(Mode);
     for (const TCHAR* Level : {TEXT("낮음"), TEXT("중간"), TEXT("높음"), TEXT("최고"), TEXT("시네마틱"), TEXT("사용자 지정")}) QualitySelect->AddOption(Level);
     WindowModeSelect->OnSelectionChanged.AddUniqueDynamic(this, &UOptionsWidget::HandleWindowModeChanged);
@@ -253,6 +255,7 @@ void UOptionsWidget::ApplyOptions()
     {
         Settings->ApplyNonResolutionSettings();
         Settings->SaveSettings();
+        UProjectUIAudio::Play(this, EProjectUISound::Confirm);
         RefreshOptions();
         Status->SetText(FText::FromString(TEXT("설정을 적용하고 저장했습니다.")));
         return;
@@ -270,6 +273,7 @@ void UOptionsWidget::ApplyOptions()
     VideoSummary->SetText(FText::FromString(WindowModeSelect->GetSelectedOption() + TEXT("   ·   ") + ResolutionSelect->GetSelectedOption()));
     UpdateConfirmationText();
     SetConfirmationVisible(true);
+    UProjectUIAudio::Play(this, EProjectUISound::Notice);
     RevertOptionsButton->SetFocus();
 }
 
@@ -286,6 +290,7 @@ void UOptionsWidget::ConfirmOptions()
         Settings->ApplyResolutionSettings(false);
         Settings->ConfirmVideoMode();
         Settings->SaveSettings();
+        UProjectUIAudio::Play(this, EProjectUISound::Confirm);
     }
     bAwaitingConfirmation = false;
     StopConfirmationTicker();
@@ -299,6 +304,7 @@ void UOptionsWidget::ConfirmOptions()
 void UOptionsWidget::RevertOptions()
 {
     if (!bAwaitingConfirmation) return;
+    if (IsActivated()) UProjectUIAudio::Play(this, EProjectUISound::Close);
     bAwaitingConfirmation = false;
     StopConfirmationTicker();
     SetFullscreenShortcutsBlocked(false);

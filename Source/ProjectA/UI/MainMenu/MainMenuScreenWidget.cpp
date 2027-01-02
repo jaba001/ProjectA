@@ -1,4 +1,5 @@
 #include "UI/MainMenu/MainMenuScreenWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -39,6 +40,7 @@ namespace
 void UMainMenuScreenWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
+    UProjectUIAudio::BindControls(WidgetTree);
 
     if (!Image_Background || !Text_Title || !Button_NewGame || !Button_Continue || !Button_Surrender || !Button_Encyclopedia
         || !Button_Options || !Button_Quit || !SaveStatusPanel || !SaveStatus || !ManagedResumePanel || !Text_ManagedResume || !Button_ConvertToSolo || !Button_ResumeSolo)
@@ -94,6 +96,7 @@ void UMainMenuScreenWidget::NativeOnFocusChanging(const FWeakWidgetPath& Previou
     {
         if (Button && NewWidgetPath.ContainsWidget(Button->GetCachedWidget().Get()))
         {
+            if (InFocusEvent.GetCause() == EFocusCause::Navigation) UProjectUIAudio::Play(this, EProjectUISound::Hover);
             HighlightAction(Button);
             return;
         }
@@ -196,6 +199,7 @@ void UMainMenuScreenWidget::CommitName(const FText& Text, ETextCommit::Type Meth
         && (!Steam || Steam->GetLocalNickname().IsEmpty()))
     {
         LocalDisplayName = Name;
+        UProjectUIAudio::Play(this, EProjectUISound::Confirm);
         // Keep isolated review slots out of the player's persistent settings.
         // 별도 검증 슬롯에서는 사용자의 영구 설정에 기록하지 않습니다.
         if (!GetGameInstance()->GetSubsystem<URunStateSubsystem>()->GetLocalRatingProfileSlot().IsEmpty())

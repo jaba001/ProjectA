@@ -1,4 +1,5 @@
 #include "UI/Gameplay/EncounterResultWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -37,6 +38,7 @@ void UEncounterResultWidget::OpenAnalysis()
         AnalysisSlot->SetVerticalAlignment(VAlign_Fill);
         Analysis->OnCloseRequested.BindUObject(this, &UEncounterResultWidget::CloseAnalysis);
     }
+    UProjectUIAudio::Play(this, EProjectUISound::Open);
     ResultFrame->SetVisibility(ESlateVisibility::Collapsed);
     AnalysisHost->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     Analysis->ShowReport(Report, CombatOutcome);
@@ -45,6 +47,7 @@ void UEncounterResultWidget::OpenAnalysis()
 
 void UEncounterResultWidget::CloseAnalysis()
 {
+    if (IsActivated() && AnalysisHost->IsVisible()) UProjectUIAudio::Play(this, EProjectUISound::Close);
     AnalysisHost->SetVisibility(ESlateVisibility::Collapsed);
     ResultFrame->SetVisibility(ESlateVisibility::Visible);
     if (IsActivated()) Button_ShowAnalysis->SetUserFocus(GetOwningPlayer());

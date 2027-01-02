@@ -192,7 +192,7 @@ private:
     void RouteBagNotices(const TArray<FRunBagItemNotice>& Notices, const URunStateSubsystem& CurrentRun);
     void ShowBagMessage(const FText& Message);
     void ShowNotice(TObjectPtr<UInventoryNoticeWidget>& Notice, const TCHAR* WidgetPath, int32 ZOrder, const FText& Message);
-    void RequestLoadoutChange(FGuid CharacterId, TFunctionRef<void()> Execute, TFunctionRef<void()> Send);
+    void RequestLoadoutChange(FGuid CharacterId, TFunctionRef<void()> Execute, TFunctionRef<void()> Send, const FRunEquipmentCommand* Equipment = nullptr);
     void ExecuteLoadoutChange(FGuid CharacterId, const FText& Success, TFunctionRef<bool(AEncounterManager&, const FRunAccountId&, FText&)> Apply);
     void ExecuteEquipmentChange(const FRunEquipmentCommand& Command);
     void ExecuteSkillPriority(const FRunSkillCommand& Command);
@@ -225,7 +225,7 @@ private:
     void ServerUseTownEncounter(const FRunTownEncounterCommand& Command);
 
     UFUNCTION(Client, Reliable)
-    void ClientTownServiceResult(const FText& Message, bool bRequested);
+    void ClientTownServiceResult(const FText& Message, bool bRequested, bool bSucceeded);
 
     UFUNCTION(Server, Reliable)
     void ServerChangeBagItem(FGuid RequestId, const FRunBagItemCommand& Command);
@@ -272,6 +272,7 @@ private:
     bool bShopPurchasePending = false;
     bool bPendingItemShop = false;
     bool bPendingService = false;
+    FName PendingPurchaseOffer;
     int32 PendingShopRevision = INDEX_NONE;
     FGuid PendingBagRequestId;
     FGuid PendingBagCharacterId;
@@ -293,6 +294,13 @@ private:
     FText EquipmentMessage;
     bool bEquipmentChangePending = false;
     FGuid PendingEquipmentCharacterId;
+    enum class ELoadoutFeedback : uint8
+    {
+        Select,
+        Equip,
+        Unequip
+    };
+    ELoadoutFeedback PendingLoadoutFeedback = ELoadoutFeedback::Select;
     int32 PendingEquipmentRevision = INDEX_NONE;
     FText RewardSelectionMessage;
     FGuid PendingRewardCharacterId;

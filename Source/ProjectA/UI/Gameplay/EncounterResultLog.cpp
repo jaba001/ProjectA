@@ -1,4 +1,5 @@
 #include "UI/Gameplay/EncounterResultWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 #include "UI/Theme/DemonicUITheme.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -134,6 +135,7 @@ void UEncounterResultWidget::OpenCombatLog()
         LogUnitFilter->AddOption(FString::Printf(TEXT("%s · %s"), Team, *Participant(Report, Index).Text));
     }
     LogUnitFilter->SetSelectedIndex(0);
+    UProjectUIAudio::Play(this, EProjectUISound::Open);
     ResultFrame->SetVisibility(ESlateVisibility::Collapsed);
     CombatLogFit->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     ShowLogUnits();
@@ -142,6 +144,7 @@ void UEncounterResultWidget::OpenCombatLog()
 
 void UEncounterResultWidget::CloseCombatLog()
 {
+    if (IsActivated() && CombatLogFit->IsVisible()) UProjectUIAudio::Play(this, EProjectUISound::Close);
     CombatLogFit->SetVisibility(ESlateVisibility::Collapsed);
     ResultFrame->SetVisibility(ESlateVisibility::Visible);
     CombatLogHeader->ClearChildren();

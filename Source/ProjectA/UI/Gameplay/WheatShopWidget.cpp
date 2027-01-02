@@ -1,4 +1,5 @@
 #include "UI/Gameplay/WheatShopWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 #include "UI/Gameplay/GoldInterestTooltipWidget.h"
 
 #include "CommonInputModeTypes.h"
@@ -22,6 +23,7 @@
 void UWheatOfferRow::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
+    UProjectUIAudio::BindControls(WidgetTree);
     SelectButton->OnClicked.AddUniqueDynamic(this, &UWheatOfferRow::Select);
 }
 
@@ -74,6 +76,7 @@ TOptional<FUIInputConfig> UWheatShopWidget::GetDesiredInputConfig() const
 void UWheatShopWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
+    UProjectUIAudio::BindControls(WidgetTree);
     BuyButton->OnClicked.AddUniqueDynamic(this, &UWheatShopWidget::Buy);
     RerollButton->OnClicked.AddUniqueDynamic(this, &UWheatShopWidget::Reroll);
     LeaveButton->OnClicked.AddUniqueDynamic(this, &UWheatShopWidget::Leave);

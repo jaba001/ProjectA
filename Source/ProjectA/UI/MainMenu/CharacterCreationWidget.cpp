@@ -1,4 +1,5 @@
 #include "UI/MainMenu/CharacterCreationWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 #include "ProjectA.h"
 
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -923,6 +924,7 @@ void UCharacterCreationWidget::ShowSlotDetails(int32 SlotIndex, bool bEditable)
     DetailUnderlyingRoot->SetVisibility(ESlateVisibility::Collapsed);
     ProfessionOverlay->SetVisibility(ESlateVisibility::Visible);
     ProfessionDetailPanel->SetVisibility(ESlateVisibility::Visible);
+    UProjectUIAudio::Play(this, EProjectUISound::Open);
     CharacterDetailScroll->ScrollToStart();
     RefreshDetailPreview(true);
     if (AMainMenuPreviewStage* Stage = GetPreviewStage()) Stage->SetFocusedPreviewSlot(DetailSlot);
@@ -1187,23 +1189,27 @@ void UCharacterCreationWidget::SaveSlotDetails()
     if (Name.IsEmpty() || Name.Len() > 32)
     {
         ProfessionDetailError->SetText(FText::FromString(TEXT("이름은 1~32자로 입력해 주세요.")));
+        UProjectUIAudio::Play(this, EProjectUISound::Error);
         return;
     }
     if (!GetAvailablePartyClassIds().IsValidIndex(Index) || !PartyDefinition ||
         !PartyDefinition->ResolveProfession(GetAvailablePartyClassIds()[Index], Definition))
     {
         ProfessionDetailError->SetText(FText::FromString(TEXT("직업 전투 설정을 확인해 주세요.")));
+        UProjectUIAudio::Play(this, EProjectUISound::Error);
         return;
     }
     FText AppearanceError;
     if (Definition.AppearanceCatalog && !Definition.AppearanceCatalog->ValidateSelection(PendingAppearance, AppearanceError))
     {
         ProfessionDetailError->SetText(AppearanceError);
+        UProjectUIAudio::Play(this, EProjectUISound::Error);
         return;
     }
     SetSlotCharacterName(DetailSlot, FText::FromString(Name));
     SetSlotClass(DetailSlot, GetAvailablePartyClassIds()[Index]);
     PartyDraft.SetAppearance(DetailSlot, PendingAppearance);
+    UProjectUIAudio::Play(this, EProjectUISound::Confirm);
     CloseSlotDetails();
 }
 

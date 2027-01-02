@@ -1,4 +1,5 @@
 #include "UI/Theme/DemonicUITheme.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateColorBrush.h"
@@ -106,6 +107,7 @@ const UDemonicUITheme& UDemonicUITheme::Get()
 void UDemonicUITheme::StyleButton(UButton* Button, bool bPrimary) const
 {
     if (!Button || !Palette) return;
+    UProjectUIAudio::BindControl(Button);
     Button->SetStyle(bPrimary ? Palette->Primary : Palette->Action);
     Button->SetCursor(EMouseCursor::Hand);
     Button->SetBackgroundColor(FLinearColor::White);
@@ -147,6 +149,7 @@ void UDemonicUITheme::ApplyControls(UWidgetTree* Tree) const
         }
         else if (UComboBoxString* Combo = Cast<UComboBoxString>(Widget))
         {
+            UProjectUIAudio::BindControl(Combo);
             FComboBoxStyle Style = Combo->GetWidgetStyle();
             Style.ComboButtonStyle.ButtonStyle = Palette->Action;
             Style.ComboButtonStyle.DownArrowImage.TintColor = Palette->Body;
@@ -168,6 +171,7 @@ void UDemonicUITheme::ApplyControls(UWidgetTree* Tree) const
         }
         else if (UCheckBox* Check = Cast<UCheckBox>(Widget))
         {
+            UProjectUIAudio::BindControl(Check);
             Check->SetWidgetStyle(Palette->Toggle);
         }
         else if (UEditableTextBox* Input = Cast<UEditableTextBox>(Widget))

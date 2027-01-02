@@ -1,4 +1,5 @@
 #include "UI/Gameplay/InventorySkillRow.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "Blueprint/DragDropOperation.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -148,6 +149,7 @@ void UInventorySkillRow::NativeOnDragDetected(const FGeometry& Geometry, const F
     Drag->DefaultDragVisual = Preview;
     Drag->Pivot = EDragPivot::CenterCenter;
     OutOperation = Drag;
+    UProjectUIAudio::Play(this, EProjectUISound::Drag);
 }
 
 bool UInventorySkillRow::NativeOnDrop(const FGeometry& Geometry, const FDragDropEvent& Event, UDragDropOperation* Operation)

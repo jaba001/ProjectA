@@ -1,4 +1,5 @@
 #include "UI/MainMenu/EncyclopediaWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CommonInputModeTypes.h"
@@ -389,6 +390,7 @@ void UEncyclopediaWidget::SelectEntry(UObject* Object)
     const UEncyclopediaListItem* Item = Cast<UEncyclopediaListItem>(Object);
     if (!Item || !Entries.IsValidIndex(Item->Index)) return;
     StopPreview();
+    if (SelectedIndex != INDEX_NONE && SelectedIndex != Item->Index) UProjectUIAudio::Play(this, EProjectUISound::Select);
     SelectedIndex = Item->Index;
     const FEncyclopediaEntry& Entry = Entries[SelectedIndex];
     ShowIcon(DetailIconBox, DetailIcon, &Entry);

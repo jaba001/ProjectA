@@ -1,4 +1,5 @@
 #include "UI/Gameplay/SnapshotPreviewWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
@@ -104,6 +105,7 @@ void USnapshotPreviewWidget::NativeDestruct()
 void USnapshotPreviewWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
+    UProjectUIAudio::BindControls(WidgetTree);
     Button_StartSnapshotCombat->OnClicked.AddUniqueDynamic(this, &USnapshotPreviewWidget::StartCombat);
 }
 

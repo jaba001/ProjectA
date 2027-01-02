@@ -1,4 +1,5 @@
 #include "UI/Gameplay/GameplayRootWidget.h"
+#include "UI/Theme/ProjectUIAudio.h"
 #include "UI/Theme/ProjectATextBlock.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -378,6 +379,7 @@ void UGameplayRootWidget::NativeOnInitialized()
     UtilityLayer = WidgetTree->ConstructWidget<UCommonActivatableWidgetStack>(UCommonActivatableWidgetStack::StaticClass(), TEXT("GameplayUtilityLayer"));
     UtilityLayer->SetTransitionDuration(0.f);
     UtilityLayer->SetVisibility(ESlateVisibility::Collapsed);
+    UProjectUIAudio::BindStack(UtilityLayer);
     UtilityLayer->OnDisplayedWidgetChanged().AddUObject(this, &UGameplayRootWidget::HandleUtilityWidgetChanged);
     UOverlaySlot* UtilitySlot = NoticeRoot->AddChildToOverlay(UtilityLayer);
     UtilitySlot->SetHorizontalAlignment(HAlign_Fill);
@@ -429,13 +431,28 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
     {
         if (UInventoryWidget* Inventory = Cast<UInventoryWidget>(UtilityLayer->GetActiveWidget())) Inventory->DeactivateWidget();
     }
-    CheckpointNotice->SetVisibility((Phase == ERunPhase::Combat && !View.FlowMessage.IsEmpty()) || bCanRetryCheckpoint ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    const bool bShowNotice = (Phase == ERunPhase::Combat && !View.FlowMessage.IsEmpty())
+        || bCanRetryCheckpoint;
+    if (bShowNotice && !CheckpointNotice->IsVisible()) UProjectUIAudio::Play(this, bCanRetryCheckpoint ? EProjectUISound::Error : EProjectUISound::Notice);
+    CheckpointNotice->SetVisibility(bShowNotice ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     CheckpointMessage->SetText(View.FlowMessage);
     RetryCheckpointButton->SetVisibility(bCanRetryCheckpoint ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 
-    if (!bHasDisplayedPhase || DisplayedPhase != Phase
-        || bChoiceChanged)
+    const bool bPhaseChanged = !bHasDisplayedPhase || DisplayedPhase != Phase;
+    if (bPhaseChanged || bChoiceChanged)
     {
+        if (bPhaseChanged)
+        {
+            if (Phase == ERunPhase::Combat) UProjectUIAudio::Play(this, EProjectUISound::Battle);
+            else if (Phase == ERunPhase::Shop) UProjectUIAudio::Play(this, EProjectUISound::Open);
+            else if (DisplayedPhase == ERunPhase::Shop && Phase == ERunPhase::EncounterChoice) UProjectUIAudio::Play(this, EProjectUISound::Close);
+            else if ((Phase == ERunPhase::Result || Phase == ERunPhase::Defeat)
+                && View.TownChoices.IsEmpty())
+            {
+                if (View.bRevived || View.LastResult == ECombatResult::Defeat) UProjectUIAudio::Play(this, EProjectUISound::Defeat);
+                else if (View.LastResult == ECombatResult::Victory) UProjectUIAudio::Play(this, EProjectUISound::Victory);
+            }
+        }
         bHasDisplayedPhase = true;
         DisplayedPhase = Phase;
         RunLayer->ClearWidgets();
