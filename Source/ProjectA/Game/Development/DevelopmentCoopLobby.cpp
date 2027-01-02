@@ -32,13 +32,20 @@ void ADevelopmentCoopLobby::OnRep_Lobby()
     if (AGameplayGameState* State = GetWorld()->GetGameState<AGameplayGameState>()) State->OnGameplayViewChanged.Broadcast();
 }
 
-void ADevelopmentCoopLobby::InitializeLobby(int32 Capacity)
+void ADevelopmentCoopLobby::InitializeLobby(int32 Capacity, const FRunAccountId& SteamHost)
 {
     if (!HasAuthority() || !UDevelopmentCoopSubsystem::IsAvailable() || Capacity < 2 || Capacity > 4 || !Members.IsEmpty()) return;
     Members.SetNum(Capacity);
     Connections.SetNum(Capacity);
     Message = NSLOCTEXT("DevelopmentCoopLobbyText", "M_155696C3", "모든 참가자가 준비하면 Host가 시작합니다. 캐릭터는 각자 궁수 1명입니다.");
-    if (GetGameInstance()->GetSubsystem<UDevelopmentCoopSubsystem>()->UsesManagedRooms())
+    if (!SteamHost.IsEmpty())
+    {
+        bSteamRoom = true;
+        Accounts.SetNum(Capacity);
+        Accounts[0] = SteamHost;
+        Message = FText::FromString(TEXT("Steam 친구를 초대해 주세요. 모두 준비하면 방장이 시작합니다. 캐릭터는 각자 궁수 1명입니다."));
+    }
+    else if (GetGameInstance()->GetSubsystem<UDevelopmentCoopSubsystem>()->UsesManagedRooms())
     {
         URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
         Accounts.SetNum(Capacity);
@@ -91,13 +98,56 @@ bool ADevelopmentCoopLobby::AddParticipant(AGameplayPlayerController* Controller
     Connections[Index] = Controller;
     Members[Index].PlayerId = Controller->PlayerState->GetPlayerId();
     Members[Index].bAssigned = Members[Index].bConnected = true;
+    Members[Index].bVerified = bSteamRoom && Controller->IsLocalController();
     if (IsManagedRoom() && !Controller->IsLocalController()) Controller->ClientRequestTownReconnect(FGuid());
+    Publish();
+    return true;
+}
+
+bool ADevelopmentCoopLobby::HasSteamAccount(const AGameplayPlayerController* Controller) const
+{
+    const int32 Index = FindParticipant(Controller);
+    return bSteamRoom && Accounts.IsValidIndex(Index) && !Accounts[Index].IsEmpty();
+}
+
+bool ADevelopmentCoopLobby::CanAdmitSteam(const FRunAccountId& Account) const
+{
+    if (!bSteamRoom || Account.IsEmpty() || !CanAdmit()) return false;
+    return bStarted ? GetGameInstance()->GetSubsystem<URunStateSubsystem>()->GetMissingTownAccounts().Contains(Account) : !Accounts.Contains(Account);
+}
+
+bool ADevelopmentCoopLobby::AcceptSteamAccount(AGameplayPlayerController* Controller, const FRunAccountId& Account)
+{
+    if (!HasAuthority() || !Controller
+        || !Controller->PlayerState || Controller->IsLocalController()) return false;
+    int32 Index = FindParticipant(Controller);
+    if (HasSteamAccount(Controller)) return Accounts[Index] == Account;
+    if (!bSteamRoom || bClosed || Account.IsEmpty()) return false;
+    if (!bStarted)
+    {
+        if (Index == INDEX_NONE || Accounts.Contains(Account)) return false;
+        Accounts[Index] = Account;
+        Members[Index].bVerified = true;
+        Publish();
+        return true;
+    }
+    // Return to the seat this account owned when the Run started, whatever the arrival order is.
+    // 도착 순서와 관계없이 Run 시작 때 이 계정이 소유한 자리로 돌아갑니다.
+    Index = Accounts.IndexOfByKey(Account);
+    AGameplayGameModeBase* Mode = GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
+    if (!Mode || !CanAdmitSteam(Account)
+        || !Connections.IsValidIndex(Index) || Connections[Index].IsValid()
+        || !Mode->AssignRunParticipant(Controller, Account)) return false;
+    Connections[Index] = Controller;
+    Members[Index].PlayerId = Controller->PlayerState->GetPlayerId();
+    Members[Index].bConnected = Members[Index].bVerified = true;
     Publish();
     return true;
 }
 
 bool ADevelopmentCoopLobby::RejoinTown(AGameplayPlayerController* Controller, FGuid Key)
 {
+    if (bSteamRoom) return false;
     if (IsManagedRoom()) return AcceptManagedProfile(Controller, Key);
     if (!HasAuthority()
         || !bStarted
@@ -181,6 +231,20 @@ void ADevelopmentCoopLobby::RemoveParticipant(AGameplayPlayerController* Control
     if (!HasAuthority()) return;
     const int32 Index = FindParticipant(Controller);
     if (Index == INDEX_NONE) return;
+    if (bSteamRoom && !bStarted && Index > 0)
+    {
+        // No Run exists yet, so free the seat and keep the remaining join order for later friends.
+        // 아직 Run이 없으므로 자리를 비우고 남은 합류 순서를 유지해 다른 친구를 받을 수 있게 합니다.
+        Connections.RemoveAt(Index);
+        Connections.AddDefaulted();
+        Accounts.RemoveAt(Index);
+        Accounts.AddDefaulted();
+        Members.RemoveAt(Index);
+        Members.AddDefaulted();
+        --NextOrdinal;
+        Publish();
+        return;
+    }
     Connections[Index].Reset();
     Members[Index].bConnected = Members[Index].bReady = false;
     if (IsManagedRoom() && GetGameInstance()->GetSubsystem<URunStateSubsystem>()->IsManagedResumePending())
@@ -238,7 +302,7 @@ bool ADevelopmentCoopLobby::Start(AGameplayPlayerController* Controller)
     for (const TWeakObjectPtr<AGameplayPlayerController>& Connection : Connections) if (!Connection.IsValid()) return false;
     FRunIdentityData Identity;
     Identity.SchemaVersion = URunIdentityLibrary::CurrentSchemaVersion;
-    Identity.Origin = ERunIdentityOrigin::LocalDevelopment;
+    Identity.Origin = bSteamRoom ? ERunIdentityOrigin::AccountProvider : ERunIdentityOrigin::LocalDevelopment;
     Identity.RunId = FGuid::NewGuid();
     Identity.HostEpoch = 1;
     TArray<FRunPartyMember> Party;
@@ -246,7 +310,7 @@ bool ADevelopmentCoopLobby::Start(AGameplayPlayerController* Controller)
     {
         FRunParticipantData& Participant = Identity.OriginalParticipants.AddDefaulted_GetRef();
         Participant.JoinOrdinal = Index + 1;
-        if (IsManagedRoom()) Participant.AccountId = Accounts[Index];
+        if (bSteamRoom || IsManagedRoom()) Participant.AccountId = Accounts[Index];
         else
         {
             Participant.AccountId.Provider = TEXT("Development");
@@ -262,7 +326,7 @@ bool ADevelopmentCoopLobby::Start(AGameplayPlayerController* Controller)
     }
     Identity.HostAccountId = Identity.OriginalParticipants[0].AccountId;
     Run->PartyDefinition = Mode->PartyDefinition;
-    if (!IsManagedRoom()) Run->EnableCheckpointSaving(TEXT("ProjectA_DevCoop_") + Identity.RunId.ToString(EGuidFormats::Digits));
+    if (!IsManagedRoom()) Run->EnableCheckpointSaving((bSteamRoom ? TEXT("ProjectA_SteamCoop_") : TEXT("ProjectA_DevCoop_")) + Identity.RunId.ToString(EGuidFormats::Digits));
     const bool bCreated = IsManagedRoom() ? Run->CreateManagedRun(Party, Identity, Message, true) : Run->InitializeRunWithIdentity(Party, Identity, Message, true);
     if (!bCreated)
     {
@@ -281,7 +345,7 @@ bool ADevelopmentCoopLobby::Start(AGameplayPlayerController* Controller)
     }
     bStarted = true;
     ConnectionKeys.SetNum(Members.Num());
-    for (int32 Index = 1; !IsManagedRoom() && Index < Members.Num(); ++Index)
+    for (int32 Index = 1; !bSteamRoom && !IsManagedRoom() && Index < Members.Num(); ++Index)
     {
         ConnectionKeys[Index] = FGuid::NewGuid();
         Connections[Index]->ClientRememberTownConnection(Identity.RunId, ConnectionKeys[Index]);
@@ -298,4 +362,5 @@ void ADevelopmentCoopLobby::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
     DOREPLIFETIME(ADevelopmentCoopLobby, bStarted);
     DOREPLIFETIME(ADevelopmentCoopLobby, Message);
     DOREPLIFETIME(ADevelopmentCoopLobby, bClosed);
+    DOREPLIFETIME(ADevelopmentCoopLobby, bSteamRoom);
 }

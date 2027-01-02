@@ -640,10 +640,10 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     // Reuse the same ownership checks for rewards and combat while retaining the order of validation errors.
     // 보상과 전투에서 소유권 검사 결과를 공유하고 기존 오류 표시 순서를 유지합니다.
     const bool bManaged = Format.bManaged;
-    const bool bLocalTownRoster = bPersonal
-        && Save->Identity.Origin == ERunIdentityOrigin::LocalDevelopment
+    const bool bTownRoster = bPersonal
+        && Save->Identity.Origin != ERunIdentityOrigin::LegacyOffline
         && !Save->Participation.HumanParticipants.IsEmpty();
-    const bool bHasRoster = bManaged || bLocalTownRoster;
+    const bool bHasRoster = bManaged || bTownRoster;
     FRunControlModes Modes;
     FText ParticipationError;
     const bool bParticipationValid = !bHasRoster || URunParticipationLibrary::ResolveControlModes(Save->Participation, Save->Identity, Save->Party, Modes, ParticipationError);
@@ -670,7 +670,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     const FRunParticipationData EmptyParticipation;
     if (bHasRoster)
     {
-        if (Save->Identity.Origin != ERunIdentityOrigin::LocalDevelopment
+        if ((bManaged && Save->Identity.Origin != ERunIdentityOrigin::LocalDevelopment)
             || Save->Identity.SchemaVersion != URunIdentityLibrary::CurrentSchemaVersion
             || Save->Identity.OriginalParticipants.Num() < 2) return false;
         if (!bParticipationValid)

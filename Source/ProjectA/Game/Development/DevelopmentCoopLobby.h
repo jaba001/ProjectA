@@ -19,6 +19,10 @@ struct FDevelopmentCoopMember
     bool bConnected = false;
     UPROPERTY()
     bool bReady = false;
+    // Only Steam rooms wait for this server verdict.
+    // Steam 방에서만 서버의 계정 확인을 기다립니다.
+    UPROPERTY()
+    bool bVerified = false;
 };
 
 // Replicate presentation data; server connection references stay outside the serialized roster.
@@ -30,9 +34,14 @@ class PROJECTA_API ADevelopmentCoopLobby : public AInfo
 
 public:
     ADevelopmentCoopLobby();
-    void InitializeLobby(int32 Capacity);
+    void InitializeLobby(int32 Capacity, const FRunAccountId& SteamHost = FRunAccountId());
     bool AddParticipant(AGameplayPlayerController* Controller);
     bool RejoinTown(AGameplayPlayerController* Controller, FGuid Key);
+    // Trusted server code passes an account only after Steam verified this exact connection.
+    // 신뢰된 서버 코드가 이 연결의 Steam 인증을 확인한 뒤에만 계정을 전달합니다.
+    bool AcceptSteamAccount(AGameplayPlayerController* Controller, const FRunAccountId& Account);
+    bool HasSteamAccount(const AGameplayPlayerController* Controller) const;
+    bool CanAdmitSteam(const FRunAccountId& Account) const;
     void RemoveParticipant(AGameplayPlayerController* Controller);
     bool CanAdmit() const;
     bool CanStart() const;
@@ -41,7 +50,8 @@ public:
     const TArray<FDevelopmentCoopMember>& GetMembers() const { return Members; }
     const FText& GetMessage() const { return Message; }
     bool HasStarted() const { return bStarted; }
-    bool IsManagedRoom() const { return !Accounts.IsEmpty(); }
+    bool IsManagedRoom() const { return !bSteamRoom && !Accounts.IsEmpty(); }
+    bool IsSteamRoom() const { return bSteamRoom; }
     void RefreshManagedWait();
     bool IsClosed() const { return bClosed; }
     // A host may resume town activities while a seat still awaits its original owner.
@@ -61,6 +71,8 @@ private:
     TArray<FRunAccountId> Accounts;
     bool AcceptManagedProfile(AGameplayPlayerController* Controller, FGuid Ticket);
     int32 NextOrdinal = 2;
+    UPROPERTY(ReplicatedUsing = OnRep_Lobby)
+    bool bSteamRoom = false;
     UPROPERTY(ReplicatedUsing = OnRep_Lobby)
     bool bClosed = false;
     UPROPERTY(ReplicatedUsing = OnRep_Lobby)

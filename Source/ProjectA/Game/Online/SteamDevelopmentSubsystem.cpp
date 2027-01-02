@@ -3,11 +3,13 @@
 #include "Controller/MainMenuPlayerController.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/NetConnection.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "Game/Development/DevelopmentCoopSubsystem.h"
-#include "Game/Online/SteamDevelopmentLobby.h"
+#include "Game/Run/RunIdentityTypes.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "GameFramework/PlayerState.h"
 #include "Interfaces/OnlineExternalUIInterface.h"
 #include "Interfaces/OnlineIdentityInterface.h"
 #include "Interfaces/OnlineFriendsInterface.h"
@@ -25,10 +27,11 @@
 
 namespace
 {
-    const FName ProbeKey(TEXT("PROJECTA_PROBE"));
-    const FString ProbeValue(TEXT("ProjectA.SteamDev.480.v1"));
+    const FName RoomKey(TEXT("PROJECTA_ROOM"));
+    const FString RoomValue(TEXT("ProjectA.SteamDev.480.v2"));
     const FString DriverPath(TEXT("/Script/SteamSockets.SteamSocketsNetDriver"));
     const FName MenuMap(TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu"));
+    const FName TownMap(TEXT("/Game/User_JeHoon/LEVEL/Core/Town"));
     const FName SteamIdType(TEXT("STEAM"));
     const FString SearchFriendList = EFriendsLists::ToString(EFriendsLists::InGamePlayers);
 }
@@ -51,7 +54,7 @@ void USteamDevelopmentSubsystem::Initialize(FSubsystemCollectionBase& Collection
 {
     Super::Initialize(Collection);
     if (!IsRequested()) return;
-    SetStatus(TEXT("Steam 연결 확인을 준비하지 못했습니다. Steam 로그인과 별도 개발 설정을 확인해 주세요."));
+    SetStatus(TEXT("Steam 협동을 준비하지 못했습니다. Steam 로그인과 별도 개발 설정을 확인해 주세요."));
 #if PROJECTA_WITH_STEAM_DEV
     Steam = IOnlineSubsystem::Get(TEXT("STEAM"));
     if (!Steam || Steam->GetAppId() != TEXT("480")) return;
@@ -63,7 +66,7 @@ void USteamDevelopmentSubsystem::Initialize(FSubsystemCollectionBase& Collection
     const FOnlineAuthSteamUtilsPtr Auth = static_cast<FOnlineSubsystemSteam*>(Steam)->GetAuthInterfaceUtils();
     if (!Auth || !Auth->IsSteamAuthEnabled() || Auth->OnAuthenticationResultDelegate.IsBound() || Auth->OnAuthenticationResultWithCodeDelegate.IsBound() || Auth->OverrideFailureDelegate.IsBound())
     {
-        SetStatus(TEXT("SteamAuth가 꺼져 있거나 다른 인증 처리기가 사용 중입니다. 연결 확인을 시작하지 않습니다."));
+        SetStatus(TEXT("SteamAuth가 꺼져 있거나 다른 인증 처리기가 사용 중이라 Steam 방을 열 수 없습니다."));
         return;
     }
     // Observe the official verdict without replacing SteamAuth's default failure kick.
@@ -76,7 +79,7 @@ void USteamDevelopmentSubsystem::Initialize(FSubsystemCollectionBase& Collection
         NetworkHandle = GEngine->OnNetworkFailure().AddUObject(this, &USteamDevelopmentSubsystem::HandleNetworkFailure);
         TravelHandle = GEngine->OnTravelFailure().AddUObject(this, &USteamDevelopmentSubsystem::HandleTravelFailure);
     }
-    SetStatus(TEXT("Steam 480 개발 연결 준비 · 전송 확인 전용 · Run과 저장에는 접근하지 않습니다."));
+    SetStatus(TEXT("Steam 친구와 함께할 방을 만들거나 찾아 주세요."));
 #endif
 }
 
@@ -93,11 +96,11 @@ void USteamDevelopmentSubsystem::ClearSessionDelegates()
     DestroyHandle.Reset();
 }
 
-// Return to the main menu only when this instance is inside the Steam probe lobby.
-// 이 인스턴스가 Steam 연결 확인 로비 안에 있을 때만 메인메뉴로 돌아갑니다.
-void USteamDevelopmentSubsystem::ReturnToMenuIfInProbe()
+// Reloading the menu while it is already open would close the multiplayer screen.
+// 이미 메뉴에 있으면 다시 열지 않아 멀티플레이 화면을 유지합니다.
+void USteamDevelopmentSubsystem::ReturnToMenu()
 {
-    if (GetWorld() && (GetWorld()->GetNetMode() != NM_Standalone || Cast<ASteamDevelopmentPlayerController>(GetGameInstance()->GetFirstLocalPlayerController()))) UGameplayStatics::OpenLevel(GetGameInstance(), MenuMap, true);
+    if (GetWorld() && !Cast<AMainMenuPlayerController>(GetGameInstance()->GetFirstLocalPlayerController())) UGameplayStatics::OpenLevel(GetGameInstance(), MenuMap, true);
 }
 
 // Drop session ownership after a failed create/join and run any Leave deferred while busy.
@@ -173,6 +176,7 @@ bool USteamDevelopmentSubsystem::CanBegin(APlayerController* Controller)
     }
     RequestController = Controller;
     bLeaveRequested = false;
+    EndReason.Reset();
     return true;
 }
 
@@ -181,7 +185,7 @@ bool USteamDevelopmentSubsystem::Host(APlayerController* Controller, int32 Capac
     if (!CanBegin(Controller)) return false;
     if (Capacity < 2 || Capacity > 4)
     {
-        SetStatus(TEXT("Steam 연결 확인 인원은 2~4명입니다."));
+        SetStatus(TEXT("협동 인원은 2~4명입니다."));
         return false;
     }
     FOnlineSessionSettings Settings;
@@ -189,19 +193,19 @@ bool USteamDevelopmentSubsystem::Host(APlayerController* Controller, int32 Capac
     Settings.bIsLANMatch = false;
     Settings.bShouldAdvertise = true;
     Settings.bAllowInvites = true;
-    // Steam uses this flag for lobby joinability; this probe never starts a game Run.
-    // Steam은 이 플래그로 로비 참가를 허용하며 이 검증 도구는 게임 Run을 시작하지 않습니다.
+    // Keep the lobby joinable after the Run starts so an original participant can return; PreLogin rejects everyone else.
+    // Run 시작 뒤에도 원래 참가자가 돌아올 수 있게 로비를 열어 두며 그 외의 접속은 PreLogin에서 거절합니다.
     Settings.bAllowJoinInProgress = true;
     Settings.bUsesPresence = true;
     Settings.bAllowJoinViaPresence = false;
     Settings.bAllowJoinViaPresenceFriendsOnly = true;
     Settings.bUseLobbiesIfAvailable = true;
-    Settings.Set(ProbeKey, ProbeValue, EOnlineDataAdvertisementType::ViaOnlineService);
+    Settings.Set(RoomKey, RoomValue, EOnlineDataAdvertisementType::ViaOnlineService);
     SessionCapacity = Capacity;
     AuthenticatedUsers.Reset();
     Operation = EOperation::Creating;
     bOwnsSession = true;
-    SetStatus(TEXT("Steam 친구 전용 연결 확인 방을 만드는 중입니다."));
+    SetStatus(TEXT("Steam 친구 전용 방을 만드는 중입니다."));
     CreateHandle = Sessions->AddOnCreateSessionCompleteDelegate_Handle(FOnCreateSessionCompleteDelegate::CreateUObject(this, &USteamDevelopmentSubsystem::HandleCreated));
     if (Sessions->CreateSession(*LocalId, NAME_GameSession, Settings)) return true;
     HandleCreated(NAME_GameSession, false);
@@ -225,8 +229,8 @@ void USteamDevelopmentSubsystem::HandleCreated(FName Name, bool bSuccess)
         Leave();
         return;
     }
-    SetStatus(TEXT("SteamSockets 연결 확인 방으로 이동 중입니다."));
-    UGameplayStatics::OpenLevel(RequestController.Get(), MenuMap, true, TEXT("listen?game=/Script/ProjectA.SteamDevelopmentLobbyGameMode"));
+    SetStatus(TEXT("Steam 방으로 이동 중입니다."));
+    UGameplayStatics::OpenLevel(RequestController.Get(), TownMap, true, FString::Printf(TEXT("listen?ProjectADevCoop=%d?ProjectASteamCoop=1"), SessionCapacity));
 }
 
 bool USteamDevelopmentSubsystem::Find(APlayerController* Controller)
@@ -239,7 +243,7 @@ bool USteamDevelopmentSubsystem::Find(APlayerController* Controller)
     bFriendRequestPending = false;
     Operation = EOperation::ReadingFriends;
     const uint64 RequestId = ++FriendSearchRequestId;
-    SetStatus(TEXT("Steam 친구의 ProjectA 480 연결 확인 방을 찾는 중입니다."));
+    SetStatus(TEXT("Steam 친구의 방을 찾는 중입니다."));
     // Friends-only Steam lobbies are excluded from public lobby searches.
     // Steam 친구 전용 로비는 일반 로비 검색에서 제외되므로 친구별 세션을 조회합니다.
     const IOnlineFriendsPtr Friends = Steam->GetFriendsInterface();
@@ -252,7 +256,7 @@ bool USteamDevelopmentSubsystem::IsCompatible(const FOnlineSessionSearchResult& 
 {
     FString Marker;
     const FOnlineSessionSettings& Settings = Result.Session.SessionSettings;
-    return Result.IsValid() && Result.Session.OwningUserId && IsAllowedFriend(*Result.Session.OwningUserId) && Settings.Get(ProbeKey, Marker) && Marker == ProbeValue && Settings.BuildUniqueId == GetBuildUniqueId() && !Settings.bIsLANMatch && Settings.bUseLobbiesIfAvailable && Settings.bUsesPresence && Settings.bAllowJoinViaPresenceFriendsOnly && Settings.NumPublicConnections >= 2 && Settings.NumPublicConnections <= 4 && Result.Session.NumOpenPublicConnections > 0;
+    return Result.IsValid() && Result.Session.OwningUserId && IsAllowedFriend(*Result.Session.OwningUserId) && Settings.Get(RoomKey, Marker) && Marker == RoomValue && Settings.BuildUniqueId == GetBuildUniqueId() && !Settings.bIsLANMatch && Settings.bUseLobbiesIfAvailable && Settings.bUsesPresence && Settings.bAllowJoinViaPresenceFriendsOnly && Settings.NumPublicConnections >= 2 && Settings.NumPublicConnections <= 4 && Result.Session.NumOpenPublicConnections > 0;
 }
 
 void USteamDevelopmentSubsystem::HandleFriendsRead(int32 LocalUserNum, bool bSuccess, const FString& ListName, const FString&, uint64 RequestId)
@@ -324,7 +328,7 @@ void USteamDevelopmentSubsystem::FinishFinding(bool bSuccess)
     SearchFriends.Reset();
     bFriendRequestPending = false;
     Operation = EOperation::Idle;
-    SetStatus(bSuccess ? FString::Printf(TEXT("친구의 연결 확인 방 %d개를 찾았습니다. 친구 초대로도 참가할 수 있습니다."), Results.Num()) : TEXT("Steam 친구 방 검색에 실패했거나 취소되었습니다."));
+    SetStatus(bSuccess ? FString::Printf(TEXT("친구의 방 %d개를 찾았습니다. 친구 초대로도 참가할 수 있습니다."), Results.Num()) : TEXT("Steam 친구 방 검색에 실패했거나 취소되었습니다."));
     if (bLeaveRequested) Leave();
 }
 
@@ -343,14 +347,14 @@ bool USteamDevelopmentSubsystem::JoinResult(APlayerController* Controller, const
     if (!CanBegin(Controller)) return false;
     if (!IsCompatible(Result))
     {
-        SetStatus(TEXT("이 초대 또는 검색 결과는 호환되는 ProjectA 480 연결 확인 방이 아닙니다."));
+        SetStatus(TEXT("참가할 수 없는 방입니다. 방장과 게임 버전이 같은지, 빈자리가 있는지 확인해 주세요."));
         return false;
     }
     SessionCapacity = Result.Session.SessionSettings.NumPublicConnections;
     AuthenticatedUsers.Reset();
     Operation = EOperation::Joining;
     bOwnsSession = true;
-    SetStatus(TEXT("Steam 방에 참가하는 중입니다. 게임 Run에는 참가하지 않습니다."));
+    SetStatus(TEXT("Steam 방에 참가하는 중입니다."));
     JoinHandle = Sessions->AddOnJoinSessionCompleteDelegate_Handle(FOnJoinSessionCompleteDelegate::CreateUObject(this, &USteamDevelopmentSubsystem::HandleJoined));
     if (Sessions->JoinSession(*LocalId, NAME_GameSession, Result)) return true;
     HandleJoined(NAME_GameSession, EOnJoinSessionCompleteResult::UnknownError);
@@ -375,7 +379,7 @@ void USteamDevelopmentSubsystem::HandleJoined(FName Name, EOnJoinSessionComplete
         Leave();
         return;
     }
-    SetStatus(TEXT("SteamSockets 연결 중 · 서버의 공식 SteamAuth 판정을 기다립니다."));
+    SetStatus(TEXT("방장에게 연결 중입니다."));
     RequestController->ClientTravel(URL, TRAVEL_Absolute);
 }
 
@@ -403,7 +407,7 @@ void USteamDevelopmentSubsystem::Leave()
     bLeaveRequested = true;
     if (IsBusy())
     {
-        SetStatus(TEXT("진행 중인 Steam 요청이 끝나면 연결 확인 방을 정리합니다."));
+        SetStatus(TEXT("진행 중인 Steam 요청이 끝나면 방에서 나갑니다."));
         return;
     }
     AuthenticatedUsers.Reset();
@@ -412,11 +416,11 @@ void USteamDevelopmentSubsystem::Leave()
         bOwnsSession = false;
         bLeaveRequested = false;
         SessionCapacity = 0;
-        ReturnToMenuIfInProbe();
+        ReturnToMenu();
         return;
     }
     Operation = EOperation::Destroying;
-    SetStatus(TEXT("Steam 연결 확인 방을 나가는 중입니다."));
+    SetStatus(TEXT("Steam 방에서 나가는 중입니다."));
     DestroyHandle = Sessions->AddOnDestroySessionCompleteDelegate_Handle(FOnDestroySessionCompleteDelegate::CreateUObject(this, &USteamDevelopmentSubsystem::HandleDestroyed));
     if (!Sessions->DestroySession(NAME_GameSession)) HandleDestroyed(NAME_GameSession, false);
 }
@@ -431,25 +435,56 @@ void USteamDevelopmentSubsystem::HandleDestroyed(FName Name, bool bSuccess)
     if (!bSuccess)
     {
         SetStatus(TEXT("Steam 방 정리에 실패했습니다. 다시 나가기를 실행해 주세요."));
+        ReturnToMenu();
         return;
     }
     SessionCapacity = 0;
     bOwnsSession = false;
-    SetStatus(TEXT("Steam 연결 확인 방을 정리했습니다. 기존 Run과 저장은 변경하지 않았습니다."));
-    ReturnToMenuIfInProbe();
+    SetStatus(EndReason.IsEmpty() ? FString(TEXT("Steam 방에서 나왔습니다.")) : EndReason);
+    EndReason.Reset();
+    ReturnToMenu();
 }
 
 void USteamDevelopmentSubsystem::HandleAuthentication(const FUniqueNetId& UserId, bool bSuccess)
 {
-    if (!CanAcceptProbeConnection() || UserId.GetType() != SteamIdType) return;
+    if (!IsHostingRoom() || UserId.GetType() != SteamIdType) return;
     if (bSuccess) AuthenticatedUsers.Add(UserId.ToString());
     else AuthenticatedUsers.Remove(UserId.ToString());
-    SetStatus(bSuccess ? TEXT("서버가 원격 참가자의 공식 SteamAuth 성공을 확인했습니다.") : TEXT("원격 참가자의 SteamAuth가 실패했습니다. 엔진의 기본 추방 처리를 유지합니다."));
+    OnAuthenticationChanged.Broadcast();
 }
 
-bool USteamDevelopmentSubsystem::HasAuthentication(const FUniqueNetId& UserId) const
+FRunAccountId USteamDevelopmentSubsystem::MakeAccount(const FString& SteamId)
 {
-    return CanAcceptProbeConnection() && UserId.GetType() == SteamIdType && AuthenticatedUsers.Contains(UserId.ToString());
+    FRunAccountId Account;
+    Account.Provider = TEXT("Steam");
+    Account.Subject = SteamId;
+    return Account;
+}
+
+bool USteamDevelopmentSubsystem::IsSameIdentity(const FString& RemoteAddress, const FString& SteamId)
+{
+    return !SteamId.IsEmpty() && SteamId != TEXT("0") && SteamId.IsNumeric() && RemoteAddress == SteamId;
+}
+
+bool USteamDevelopmentSubsystem::GetLocalAccount(FRunAccountId& OutAccount) const
+{
+    if (!IsReady() || !HasSession()) return false;
+    OutAccount = MakeAccount(LocalId->ToString());
+    return true;
+}
+
+bool USteamDevelopmentSubsystem::CanAdmit(const FString& RemoteAddress, const FUniqueNetId& UserId) const
+{
+    return IsHostingRoom() && UserId != *LocalId && IsAllowedFriend(UserId) && IsSameIdentity(RemoteAddress, UserId.ToString());
+}
+
+bool USteamDevelopmentSubsystem::ResolveAuthenticatedAccount(const APlayerController* Controller, FRunAccountId& OutAccount) const
+{
+    UNetConnection* Connection = Controller ? Controller->GetNetConnection() : nullptr;
+    const FUniqueNetIdPtr UserId = Connection && Controller->PlayerState ? Controller->PlayerState->GetUniqueId().GetUniqueNetId() : nullptr;
+    if (!UserId || !CanAdmit(Connection->LowLevelGetRemoteAddress(false), *UserId) || !AuthenticatedUsers.Contains(UserId->ToString())) return false;
+    OutAccount = MakeAccount(UserId->ToString());
+    return true;
 }
 
 void USteamDevelopmentSubsystem::ForgetAuthentication(const FUniqueNetId& UserId)
@@ -465,23 +500,24 @@ bool USteamDevelopmentSubsystem::IsAllowedFriend(const FUniqueNetId& UserId) con
     return Friends && Friends->IsFriend(0, UserId, EFriendsLists::ToString(EFriendsLists::Default));
 }
 
-bool USteamDevelopmentSubsystem::CanAcceptProbeConnection() const
+bool USteamDevelopmentSubsystem::IsHostingRoom() const
 {
     const UWorld* World = GetWorld();
-    const URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
-    return IsReady() && HasSession() && World && World->GetNetMode() == NM_ListenServer && World->GetAuthGameMode<ASteamDevelopmentLobbyGameMode>() && World->GetNetDriver() && World->GetNetDriver()->GetClass()->GetPathName() == DriverPath && Run && Run->GetPhase() == ERunPhase::None && !Run->IsManagedRun() && !Run->HasManagedLease();
+    return IsReady() && HasSession() && World && World->GetNetMode() == NM_ListenServer && World->GetNetDriver() && World->GetNetDriver()->GetClass()->GetPathName() == DriverPath;
 }
 
-void USteamDevelopmentSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver*, ENetworkFailure::Type, const FString&)
+void USteamDevelopmentSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver*, ENetworkFailure::Type, const FString& Message)
 {
-    if (!World || World->GetGameInstance() != GetGameInstance() || !HasSession()) return;
-    SetStatus(TEXT("Steam 연결이 실패하거나 끊겼습니다. 나가기로 세션을 정리해 주세요. 자동 Host 승계나 Run 전환은 하지 않습니다."));
-    AuthenticatedUsers.Reset();
+    // One participant's failure must not clear the verdicts a host keeps for the others.
+    // 참가자 한 명의 연결 실패로 방장이 보관한 다른 참가자의 인증을 지우지 않습니다.
+    if (!World || World->GetGameInstance() != GetGameInstance() || !HasSession() || World->GetNetMode() == NM_ListenServer) return;
+    EndReason = TEXT("Steam 방과 연결이 끊겼습니다. ") + Message.Left(200);
+    SetStatus(EndReason);
 }
 
 void USteamDevelopmentSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type, const FString&)
 {
     if (!World || World->GetGameInstance() != GetGameInstance() || !HasSession()) return;
-    SetStatus(TEXT("Steam 연결 확인 화면으로 이동하지 못했습니다. 나가기로 세션을 정리해 주세요."));
-    AuthenticatedUsers.Reset();
+    EndReason = TEXT("Steam 방으로 이동하지 못했습니다.");
+    SetStatus(EndReason);
 }

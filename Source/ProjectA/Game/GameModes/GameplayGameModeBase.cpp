@@ -20,7 +20,9 @@
 #include "Misc/Parse.h"
 #include "Game/Development/DevelopmentCoopLobby.h"
 #include "Game/Development/DevelopmentCoopSubsystem.h"
+#include "Game/Online/SteamDevelopmentSubsystem.h"
 #include "GameFramework/GameSession.h"
+#include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
 #if WITH_EDITOR
 #include "Combat/Round/CombatRoundTypes.h"
@@ -126,16 +128,26 @@ void AGameplayGameModeBase::InitGame(const FString& MapName, const FString& Opti
         UE_LOG(LogProjectA, Warning, TEXT("Development co-op requires a non-Shipping build and 2-4 participants; requested %d. / 개발 협동은 비Shipping 빌드와 2~4명이 필요합니다. 요청값 %d."), DevelopmentCoopCapacity, DevelopmentCoopCapacity);
         DevelopmentCoopCapacity = 0;
     }
+    bSteamCoop = DevelopmentCoopCapacity > 0 && UGameplayStatics::HasOption(Options, TEXT("ProjectASteamCoop"));
 }
 
 void AGameplayGameModeBase::InitGameState()
 {
     Super::InitGameState();
     if (DevelopmentCoopCapacity == 0) return;
+    FRunAccountId SteamHost;
+    if (bSteamCoop)
+    {
+        // Without a verified Steam host the room stays closed instead of becoming an unauthenticated one.
+        // 확인된 Steam 방장이 없으면 미인증 방으로 바꾸지 않고 방을 닫아 둡니다.
+        USteamDevelopmentSubsystem* Steam = GetGameInstance()->GetSubsystem<USteamDevelopmentSubsystem>();
+        if (!Steam || !Steam->GetLocalAccount(SteamHost)) return;
+        Steam->OnAuthenticationChanged.AddUObject(this, &AGameplayGameModeBase::QueueSteamRefresh);
+    }
     DevelopmentLobby = GetWorld()->SpawnActor<ADevelopmentCoopLobby>();
     if (DevelopmentLobby)
     {
-        DevelopmentLobby->InitializeLobby(DevelopmentCoopCapacity);
+        DevelopmentLobby->InitializeLobby(DevelopmentCoopCapacity, SteamHost);
         if (AGameplayGameState* State = GetGameState<AGameplayGameState>()) State->SetDevelopmentLobby(DevelopmentLobby);
     }
 }
@@ -150,11 +162,25 @@ void AGameplayGameModeBase::PreLogin(const FString& Options, const FString& Addr
     {
         ErrorMessage = TEXT("같은 종류의 개발용 협동 방에 참가해 주세요.");
     }
+    if (!bSteamCoop || !ErrorMessage.IsEmpty()) return;
+    USteamDevelopmentSubsystem* Steam = GetGameInstance()->GetSubsystem<USteamDevelopmentSubsystem>();
+    const FUniqueNetIdPtr UserId = UniqueId.GetUniqueNetId();
+    if (!Steam || !UserId || !Steam->CanAdmit(Address, *UserId)) ErrorMessage = TEXT("방장의 Steam 친구만 참가할 수 있습니다.");
+    else if (!DevelopmentLobby->CanAdmitSteam(USteamDevelopmentSubsystem::MakeAccount(UserId->ToString()))) ErrorMessage = TEXT("이미 시작한 방에는 연결이 끊긴 원래 참가자만 돌아올 수 있습니다.");
+    // A rejected connection never reaches Logout, so drop its verdict here.
+    // 거절된 연결은 Logout에 도달하지 않으므로 여기서 인증 판정을 지웁니다.
+    if (!ErrorMessage.IsEmpty() && Steam && UserId) Steam->ForgetAuthentication(*UserId);
 }
 
 void AGameplayGameModeBase::BeginPlay()
 {
     Super::BeginPlay();
+    if (bSteamCoop && !DevelopmentLobby)
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("Steam co-op town opened without a ready Steam session; returning to the main menu. / 준비된 Steam 세션 없이 협동 마을이 열려 메인 메뉴로 돌아갑니다."));
+        if (USteamDevelopmentSubsystem* Steam = GetGameInstance()->GetSubsystem<USteamDevelopmentSubsystem>()) Steam->Leave();
+        return;
+    }
 #if WITH_EDITOR
     if (FApp::CanEverRender()
         && GetWorld()->WorldType == EWorldType::Game
@@ -291,6 +317,11 @@ void AGameplayGameModeBase::PostLogin(APlayerController* NewPlayer)
             if (GameSession) GameSession->KickPlayer(NewPlayer, FText::FromString(TEXT("재접속할 수 있는 자리가 없습니다.")));
             return;
         }
+        if (bSteamCoop)
+        {
+            AwaitSteamAccount(Controller);
+            return;
+        }
         Controller->ClientRequestTownReconnect(GetGameInstance()->GetSubsystem<URunStateSubsystem>()->GetRunIdentity().RunId);
         FTimerHandle Handshake;
         GetWorldTimerManager().SetTimer(Handshake, FTimerDelegate::CreateWeakLambda(this, [this, Pending = TWeakObjectPtr<AGameplayPlayerController>(Controller)]()
@@ -306,12 +337,55 @@ void AGameplayGameModeBase::PostLogin(APlayerController* NewPlayer)
         if (GameSession) GameSession->KickPlayer(NewPlayer, NSLOCTEXT("GameplayGameModeBaseText", "M_DB0C5DE6", "개발용 방이 가득 찼거나 이미 시작되었습니다."));
         return;
     }
+    if (bSteamCoop && !NewPlayer->IsLocalController()) AwaitSteamAccount(Cast<AGameplayPlayerController>(NewPlayer));
     if (EncounterManager)
     {
         if (AGameplayPlayerController* Controller = Cast<AGameplayPlayerController>(NewPlayer))
         {
             Controller->InitializeGameplay(EncounterManager);
         }
+    }
+}
+
+// The Steam verdict can arrive before or after login, so check both moments and drop a connection that never gets one.
+// Steam 판정은 로그인 전후 어느 때나 올 수 있어 두 시점 모두 확인하고, 끝내 판정이 없는 연결은 내보냅니다.
+void AGameplayGameModeBase::AwaitSteamAccount(AGameplayPlayerController* Controller)
+{
+    QueueSteamRefresh();
+    FTimerHandle Deadline;
+    GetWorldTimerManager().SetTimer(Deadline, FTimerDelegate::CreateWeakLambda(this, [this, Pending = TWeakObjectPtr<AGameplayPlayerController>(Controller)]()
+    {
+        if (Pending.IsValid()
+            && DevelopmentLobby
+            && !DevelopmentLobby->HasSteamAccount(Pending.Get())
+            && GameSession) GameSession->KickPlayer(Pending.Get(), FText::FromString(TEXT("Steam 계정을 확인하지 못했습니다.")));
+    }), 15.f, false);
+}
+
+void AGameplayGameModeBase::QueueSteamRefresh()
+{
+    GetWorldTimerManager().SetTimerForNextTick(this, &AGameplayGameModeBase::RefreshSteamAccounts);
+}
+
+void AGameplayGameModeBase::RefreshSteamAccounts()
+{
+    const USteamDevelopmentSubsystem* Steam = GetGameInstance()->GetSubsystem<USteamDevelopmentSubsystem>();
+    if (!Steam || !DevelopmentLobby) return;
+    TArray<AGameplayPlayerController*> Waiting;
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        AGameplayPlayerController* Controller = Cast<AGameplayPlayerController>(It->Get());
+        if (Controller && !Controller->IsLocalController() && !DevelopmentLobby->HasSteamAccount(Controller)) Waiting.Add(Controller);
+    }
+    for (AGameplayPlayerController* Controller : Waiting)
+    {
+        FRunAccountId Account;
+        if (!Steam->ResolveAuthenticatedAccount(Controller, Account)) continue;
+        if (!DevelopmentLobby->AcceptSteamAccount(Controller, Account))
+        {
+            if (GameSession) GameSession->KickPlayer(Controller, FText::FromString(TEXT("이 방의 자리와 Steam 계정이 일치하지 않습니다.")));
+        }
+        else if (DevelopmentLobby->HasStarted() && EncounterManager) Controller->InitializeGameplay(EncounterManager);
     }
 }
 
@@ -603,12 +677,21 @@ void AGameplayGameModeBase::Logout(AController* Exiting)
         }
     }
     if (DevelopmentLobby) DevelopmentLobby->RemoveParticipant(Cast<AGameplayPlayerController>(Exiting));
+    if (bSteamCoop && Exiting && Exiting->PlayerState)
+    {
+        // The next connection of this account must earn a fresh verdict.
+        // 같은 계정의 다음 연결은 새 인증 판정을 받아야 합니다.
+        USteamDevelopmentSubsystem* Steam = GetGameInstance()->GetSubsystem<USteamDevelopmentSubsystem>();
+        const FUniqueNetIdPtr UserId = Exiting->PlayerState->GetUniqueId().GetUniqueNetId();
+        if (Steam && UserId) Steam->ForgetAuthentication(*UserId);
+    }
     Super::Logout(Exiting);
 }
 
 void AGameplayGameModeBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     GetWorldTimerManager().ClearTimer(InitializeTimer);
+    if (USteamDevelopmentSubsystem* Steam = bSteamCoop && GetGameInstance() ? GetGameInstance()->GetSubsystem<USteamDevelopmentSubsystem>() : nullptr) Steam->OnAuthenticationChanged.RemoveAll(this);
     URunStateSubsystem* Run = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
 #if WITH_EDITOR
     if (Run) Run->OnRunStateChanged.RemoveAll(this);

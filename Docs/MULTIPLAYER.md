@@ -10,8 +10,8 @@
 | 같은 PC 협동 | Listen Server 2~4인 개발 협동. 개인별 건물·상점·보상, 퀘스트·다음 마을 투표, 전원 준비 후 PvP 조기 출발. 같은 개발 클라이언트에서 같은 서버 주소로 재입장할 수 있다. 관리 모드는 재실행 후 [파티 저장](#7-관리-v4-재개와-lease)에서 재개한다 |
 | 복구 | 비전투 관리 재개와 [전투 경계 복구](#6-준비-완료-경계와-파일-저장) |
 | 마을 Run | [싱글과 개발 협동](GAME.md#1-run)은 마을마다 선택형 퀘스트 PvE와 로컬 Snapshot 전투를 진행한다. |
-| Steam | 480 개발 설정의 세션·SteamSockets·SteamAuth 관측 시제품. 기본 실행은 Steam 비활성 |
-| 미구현 | PlayFab, 공유 저장, 온라인 Run 참가/재개, 관전, 결과 검증, 서버 MMR(로컬 프로필만 있음), 실제 2PC 확인 |
+| Steam | 480 개발 설정의 친구 전용 방에서 SteamAuth로 확인한 계정으로 협동 마을 Run을 시작한다. 실제 Steam 접속은 미확인. 기본 실행은 Steam 비활성 |
+| 미구현 | PlayFab, 공유 저장, 방장이 종료한 온라인 Run 재개, 관전, 결과 검증, 서버 MMR(로컬 프로필만 있음), 실제 2PC 확인 |
 
 - 같은 PC 협동은 시험 계정 수동 배정과 HP 보정 조건이다. 정상 난이도·Steam 다중 PC·지연과 손실·온라인 저장은 별도 검증 대상이다.
 
@@ -269,9 +269,12 @@ Steam 480 개발 연결과 친구 초대에 서로 다른 계정의 PC 2대가 �
 | PlayFab | 엔진의 `PlayFabParty` 플러그인은 기본 비활성. SDK 도입 시 UE 5.9 지원 버전을 먼저 고정 |
 | 관리 저장 | `FLocalRunAuthorityStore`는 같은 PC 파일/OS lease만 지원. Steam 계정 ID만으로 온라인 관리 Run으로 승격하지 않음 |
 
-- `USteamDevelopmentSubsystem`: 세션 생성·검색·참가·종료와 친구 초대 수락. 2~4명, `PROJECTA_PROBE` 표식·빌드 ID·lobby 설정을 검사하고 서버가 친구 관계를 확인한다. `Core/MainMenu`를 연결 전용 GameMode로 연다. Run 생성·저장 조회·승계·관전 배정은 하지 않는다.
+- `USteamDevelopmentSubsystem`: 세션 생성·검색·참가·종료와 친구 초대 수락. 2~4명, `PROJECTA_ROOM` 표식·빌드 ID·lobby 설정을 검사하고 서버가 친구 관계를 확인한다. 방은 `Core/Town`을 `ProjectASteamCoop` 옵션으로 연다. Run 생성과 자리 배정은 `ADevelopmentCoopLobby`와 `AGameplayGameModeBase`가 맡는다.
 - 친구 전용 로비는 `ReadFriendsList(InGamePlayers)` 후 친구마다 `FindFriendSession`을 순차 호출해 찾는다. 요청 번호로 오래되거나 중복된 완료를 거절한다.
 - 인증은 공식 `FOnlineAuthUtilsSteam::OnAuthenticationResultDelegate`의 성공 판정만 인정하고 기본 인증 실패 추방을 유지한다. Steam 로그인·UniqueNetId 문자열은 인증 완료가 아니다. [SteamAuth 계약](https://dev.epicgames.com/documentation/en-us/unreal-engine/online-subsystem-steam-interface-in-unreal-engine#steam-online-authentication)
+- 서버는 SteamSockets가 알려 준 상대 Steam ID와 로그인 ID가 같고 인증에 성공한 연결에만 계정을 배정한다. 15초 안에 확인되지 않으면 내보낸다. 전원 확인과 준비가 끝나야 시작한다.
+- Run 신원은 `AccountProvider`·`Steam`·SteamID64이며 저장은 방장 PC의 `ProjectA_SteamCoop_<RunId>`다.
+- 시작 전에 나간 자리는 비워 다른 친구를 받는다. 시작 후 마을에서 끊긴 원래 계정은 방이 열려 있는 동안 자기 자리로 돌아온다. 전투 중 끊기거나 방장이 종료하면 이어 갈 수 없다.
 - 실패는 명시적 실패로 남기며 Development 계정으로 치환하지 않는다.
 
 ## 11 개발 실행 참조
@@ -291,14 +294,14 @@ $project = "$PWD/ProjectA.uproject"
 - Snapshot Run은 `ProjectA_SnapshotRun_<SlotId>`, PvE는 `ProjectA_Run`. `-ProjectASaveSlot=...`이 우선한다.
 - 이 명령은 개발 프로토타입이다. 기본 메뉴의 목표 Run은 Run 본문에 고정된 로컬 Snapshot을 쓴다.
 
-Steam 시제품(Steam 친구인 서로 다른 계정·PC 2대에서 각각 실행):
+Steam 협동(Steam 친구인 서로 다른 계정·PC 2대에서 각각 실행):
 
 ```powershell
 & $editor $project /Game/User_JeHoon/LEVEL/Core/MainMenu -game -CustomConfig=SteamDev -ProjectASteamDev -windowed -ResX=1280 -ResY=720
 ```
 
-- 메뉴의 Steam 연결 확인 패널에서 방 생성, 검색 참가 또는 초대 수락, 연결/인증 수, 나가기를 확인한다.
-- 패널의 성공은 연결·인증 범위에 한정한다. 일반 작업에서는 두 옵션을 뺀다.
+- 멀티플레이 화면에서 방장이 방을 만들고 친구는 검색 또는 초대로 참가한다. 전원이 준비하면 방장이 시작한다.
+- 일반 작업에서는 두 옵션을 뺀다.
 
 소유권·저장·lease 자동화(PIE·실제 네트워크 접속 시험이 아니다):
 
@@ -316,4 +319,4 @@ Steam 시제품(Steam 친구인 서로 다른 계정·PC 2대에서 각각 실�
 | `ProjectA.RunAuthority.ProcessProbe` | 선택 실행. `-T14AuthorityProbe=Holder\|BusyReader\|ResumeReader`, 공통 `-T14AuthorityNamespace`·`-T14AuthorityRunId`·`-T14AuthorityProbeId` |
 | `ProjectA.Persistence.ProcessRestart` | 별도 프로세스 이어하기. 옵션은 [Scripts README](../Source/ProjectAEditor/Scripts/README.md) |
 
-- Listen Server PIE에서 `ProjectA.RunRoundPIE.{1,2,4}Players`는 전투·상점·개인 보상·재로드·Host 진행 권한을, `ProjectA.CoopTownPIE`는 2인 마을 협동을 검사한다.
+- Listen Server PIE에서 `ProjectA.RunRoundPIE.{1,2,4}Players`는 전투·상점·개인 보상·재로드·Host 진행 권한을, `ProjectA.CoopTownPIE`는 2인 마을 협동을, `ProjectA.SteamCoopLobbyPIE`는 Steam 계정의 자리 배정·시작·재입장 규칙을 Steam 접속 없이 검사한다.

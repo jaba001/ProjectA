@@ -9,9 +9,10 @@
 
 class APlayerController;
 class IOnlineSubsystem;
+struct FRunAccountId;
 
-// This transport probe never creates, loads, or grants authority over a Run.
-// 이 전송 검증 도구는 Run을 생성하거나 읽거나 권한을 부여하지 않습니다.
+// Open and find friends-only rooms and report which Steam accounts the server verified. The lobby owns the Run.
+// 친구 전용 방을 열고 찾으며 서버가 확인한 Steam 계정을 알려 줍니다. Run은 로비가 만듭니다.
 UCLASS()
 class PROJECTA_API USteamDevelopmentSubsystem : public UGameInstanceSubsystem
 {
@@ -30,13 +31,17 @@ public:
     bool HasSession() const;
     bool IsReady() const;
     FString GetLocalNickname() const;
-    bool HasAuthentication(const FUniqueNetId& UserId) const;
+    static FRunAccountId MakeAccount(const FString& SteamId);
+    // The transport reports the remote Steam identity, so a login cannot claim another player's id.
+    // 전송 계층이 상대의 Steam 신원을 알려 주므로 로그인에서 다른 사람의 ID를 주장할 수 없습니다.
+    static bool IsSameIdentity(const FString& RemoteAddress, const FString& SteamId);
+    bool GetLocalAccount(FRunAccountId& OutAccount) const;
+    bool CanAdmit(const FString& RemoteAddress, const FUniqueNetId& UserId) const;
+    bool ResolveAuthenticatedAccount(const APlayerController* Controller, FRunAccountId& OutAccount) const;
     void ForgetAuthentication(const FUniqueNetId& UserId);
-    bool IsAllowedFriend(const FUniqueNetId& UserId) const;
-    bool CanAcceptProbeConnection() const;
+    FSimpleMulticastDelegate OnAuthenticationChanged;
     const FText& GetStatus() const { return Status; }
     const TArray<FString>& GetResultLabels() const { return ResultLabels; }
-    int32 GetCapacity() const { return SessionCapacity; }
 
 private:
     enum class EOperation : uint8 { Idle, Creating, ReadingFriends, Finding, Joining, Destroying };
@@ -56,7 +61,9 @@ private:
     void HandleNetworkFailure(UWorld* World, class UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Message);
     void HandleTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Message);
     void ClearSessionDelegates();
-    void ReturnToMenuIfInProbe();
+    void ReturnToMenu();
+    bool IsAllowedFriend(const FUniqueNetId& UserId) const;
+    bool IsHostingRoom() const;
     void ResetAfterRequestFailure();
 
     IOnlineSubsystem* Steam = nullptr;
@@ -83,4 +90,5 @@ private:
     bool bOwnsAuthenticationDelegate = false;
     bool bOwnsSession = false;
     FText Status;
+    FString EndReason;
 };

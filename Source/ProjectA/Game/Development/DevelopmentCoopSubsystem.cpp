@@ -4,6 +4,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Game/Online/SteamDevelopmentSubsystem.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "Controller/MainMenuPlayerController.h"
@@ -156,6 +157,14 @@ void UDevelopmentCoopSubsystem::Leave(APlayerController* Controller)
 {
     if (!IsAvailable() || !Controller || !Controller->IsLocalController() || Controller->GetGameInstance() != GetGameInstance()) return;
     bPending = bActive = false;
+    USteamDevelopmentSubsystem* Steam = GetGameInstance()->GetSubsystem<USteamDevelopmentSubsystem>();
+    if (Steam && (Steam->HasSession() || Steam->IsBusy()))
+    {
+        // Close the Steam room first; it returns to the menu when the session ends.
+        // Steam 방을 먼저 정리하며 세션이 끝나면 메뉴로 돌아갑니다.
+        Steam->Leave();
+        return;
+    }
     Status = FText::FromString(TownKey.IsValid() ? TEXT("마을에서 나왔다면 같은 주소로 다시 참가할 수 있습니다.") : TEXT("개발용 협동에서 나왔습니다."));
     UGameplayStatics::OpenLevel(Controller, TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu"), true);
 }
@@ -177,6 +186,10 @@ void UDevelopmentCoopSubsystem::ArriveAtMenu()
         bResetAtMenu = false;
         bPending = bActive = false;
     }
+    // A kick, a lost host or a direct trip to the menu leaves the Steam room open, so close it here.
+    // 추방·방장 종료·직접 메뉴 이동으로 돌아오면 Steam 방이 남으므로 여기서 정리합니다.
+    USteamDevelopmentSubsystem* Steam = GetGameInstance()->GetSubsystem<USteamDevelopmentSubsystem>();
+    if (Steam && Steam->HasSession() && !Steam->IsBusy()) Steam->Leave();
 }
 
 void UDevelopmentCoopSubsystem::Connected()

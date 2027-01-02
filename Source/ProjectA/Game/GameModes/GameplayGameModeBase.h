@@ -70,6 +70,10 @@ protected:
 
 private:
     int32 DevelopmentCoopCapacity = 0;
+    bool bSteamCoop = false;
+    void AwaitSteamAccount(AGameplayPlayerController* Controller);
+    void QueueSteamRefresh();
+    void RefreshSteamAccounts();
     UPROPERTY(Transient)
     TObjectPtr<ADevelopmentCoopLobby> DevelopmentLobby;
     void InitializeGameplay();

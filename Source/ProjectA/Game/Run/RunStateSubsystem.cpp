@@ -672,7 +672,7 @@ void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPend
     RunIdentity = Save->Identity;
     Participation = Save->Participation;
     if (RunPersonalRules::Uses(RunIdentity, Save->TargetRun)
-        && RunIdentity.Origin == ERunIdentityOrigin::LocalDevelopment
+        && RunIdentity.Origin != ERunIdentityOrigin::LegacyOffline
         && RunIdentity.SchemaVersion == URunIdentityLibrary::CurrentSchemaVersion
         && Participation.HumanParticipants.IsEmpty())
     {
@@ -1248,7 +1248,6 @@ bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& 
     {
         if (!ConfigureTargetRun(Save.Get(), OutError)) return false;
         if (RunPersonalRules::Uses(Identity, Save->TargetRun)
-            && Identity.Origin == ERunIdentityOrigin::LocalDevelopment
             && Identity.SchemaVersion == URunIdentityLibrary::CurrentSchemaVersion)
         {
             for (const FRunParticipantData& Participant : Identity.OriginalParticipants) Save->Participation.HumanParticipants.Add(Participant.AccountId);
