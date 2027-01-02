@@ -1198,6 +1198,9 @@ void CombatSkillVariants::PresentCast(const FCombatRoundSkill& Skill, const AUni
 
 void FCombatSkillFootprint::Draw(const AUnitBase* Source, FVector Origin, float Yaw, float Lifetime) const
 {
+    // The line batcher also renders in packaged builds, so limit the hit outline to development builds here.
+    // 라인 배처는 패키지 빌드에서도 그려지므로 판정선은 여기서 개발 빌드로 제한합니다.
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
     if (!IsValid() || !::IsValid(Source)
         || Origin.ContainsNaN() || !FMath::IsFinite(Yaw)) return;
     UWorld* World = Source->GetWorld();
@@ -1248,4 +1251,5 @@ void FCombatSkillFootprint::Draw(const AUnitBase* Source, FVector Origin, float 
         }
     }
     Batch->DrawLines(Lines);
+#endif
 }

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "CommonActivatableWidget.h"
 #include "Game/Run/RunItemShopTypes.h"
+#include "Game/Run/RunTownShops.h"
 #include "WheatShopWidget.generated.h"
 
 class UBorder;
@@ -92,11 +93,16 @@ private:
     void SelectOffer(FName OfferId);
     const FRunItemShopOffer* UpdateSelection();
     void Submit(FName OfferId);
+    RunTownShops::FCost GetCost(const FRunItemShopOffer& Offer) const;
+    bool CanPay(const RunTownShops::FCost& Cost) const;
+    FText DescribeHP(const FRunItemShopOffer& Offer) const;
 
     FGuid BuyerId;
     FName SelectedId;
     int32 ShopRevision = INDEX_NONE;
     int32 Balance = 0;
+    float BuyerHP = 0.f;
+    FGameplayTag TownTag;
     bool bCanLeave = false;
     bool bPending = false;
 
