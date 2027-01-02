@@ -96,6 +96,7 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
         {
             const FString Label = Id.ToString();
             if (!TestTrue(Label + TEXT(" 이동기 등록"), Equip(Id))) return;
+            TestEqual(Label + TEXT(" 전투당 이동 횟수 제한 없음"), RunItemPassives::Find(State.Motion)->Limit, 0);
             Enemy->SetActorLocation(Origin + FVector(bRetreat ? 200.f : 160.f, 0.f, 0.f));
             Cast(Support);
             TestFalse(Label + TEXT(" 지원 투사체로 공격 후 이동 불가"), Coordinator->TryEquipmentMove(0, nullptr));
@@ -144,9 +145,16 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
         Coordinator->SimulationTime = ReadyAt;
         TestTrue(TEXT("다음 공격 전 충전 대기 중 두 번째 이동"), Coordinator->TryEquipmentMove(0, nullptr));
         Advance(25);
-        Coordinator->SimulationTime += 2.0;
-        Cast(Shot);
-        TestFalse(TEXT("흰색 신발은 두 번 이동한 뒤 소진"), Coordinator->TryEquipmentMove(0, nullptr));
+        for (int32 Step = 1; Step <= 30; ++Step)
+        {
+            Coordinator->SimulationTime = ReadyAt + 2.0 * Step;
+            Cast(Shot);
+            const FVector Before = Hero->GetActorLocation();
+            if (!TestTrue(TEXT("장기전에도 재사용 시간마다 사격 후 이동"), Coordinator->TryEquipmentMove(0, nullptr))) return false;
+            Advance(25);
+            TestTrue(TEXT("반복 기동도 매번 1m 원호 이동"), FVector::Dist2D(Before, Hero->GetActorLocation()) > 99.0);
+        }
+        TestEqual(TEXT("장기전에도 회피 점수 보존"), State.EvadePoints, 2);
     }
     if (!TestTrue(TEXT("구르기 신발 실데이터 로드"), Equip(TEXT("Common_Feet_Roll")))) return false;
     TestFalse(TEXT("근접 공격 전에는 구르지 않음"), Coordinator->TryEquipmentMove(0, nullptr));
@@ -618,7 +626,7 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
     Near->SetActorLocation(Origin + FVector(0.f, -110.f, 0.f));
     Patient->SetActorLocation(Origin + FVector(0.f, 110.f, 0.f));
     TestFalse(TEXT("양쪽 원호가 막히면 이동 생략"), Coordinator->TryEquipmentMove(0, nullptr));
-    TestFalse(TEXT("막힌 원호는 횟수와 재사용 시간 보존"), Follower.Cooldowns.Contains(Follower.Motion));
+    TestFalse(TEXT("막힌 원호는 재사용 시간 미적용"), Follower.Cooldowns.Contains(Follower.Motion));
     Patient->SetActorLocation(Origin + FVector(0.f, 500.f, 0.f));
     TestTrue(TEXT("반대쪽 원호가 열리면 그쪽으로 이동"), Coordinator->TryEquipmentMove(0, nullptr) && Follower.Destination.Y > Origin.Y);
     Advance(25);

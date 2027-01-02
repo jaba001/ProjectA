@@ -54,6 +54,7 @@ bool FItemPassiveBudgetTest::RunTest(const FString& Parameters)
     int32 Boost = 0;
     int32 Evasion = 0;
     int32 Maneuvers = 0;
+    int32 CooldownOnly = 0;
     for (const auto& Item : Items)
     {
         FState State;
@@ -64,19 +65,26 @@ bool FItemPassiveBudgetTest::RunTest(const FString& Parameters)
         if (!Motion) continue;
         if (Motion->Cost > 0) ++Evasion;
         else ++Maneuvers;
-        TestTrue(*Item.ItemId.ToString(), Motion->Limit > 0 && Motion->RangeCm > 0.f);
-        for (int32 Use = 0; Use < Motion->Limit; ++Use)
+        TestTrue(*Item.ItemId.ToString(), Motion->RangeCm > 0.f);
+        if (Motion->Limit == 0)
+        {
+            ++CooldownOnly;
+            TestTrue(*Item.ItemId.ToString(), Motion->Interval > 0.f && Motion->Cost == 0);
+        }
+        const int32 Uses = Motion->Limit > 0 ? Motion->Limit : 8;
+        for (int32 Use = 0; Use < Uses; ++Use)
         {
             const double Now = Use * Motion->Interval;
             TestTrue(*Item.ItemId.ToString(), State.Use(State.Motion, Now));
             TestFalse(*Item.ItemId.ToString(), State.Use(State.Motion, Now + 0.1));
         }
-        TestFalse(*Item.ItemId.ToString(), State.Use(State.Motion, 1000.0));
+        TestEqual(*Item.ItemId.ToString(), State.Use(State.Motion, 1000.0), Motion->Limit == 0);
         TestTrue(*Item.ItemId.ToString(), State.EvadePoints >= 0);
     }
     TestEqual(TEXT("상시 이동 속도"), Speed, 49);
     TestEqual(TEXT("조건 가속"), Boost, 8);
     TestEqual(TEXT("기동"), Maneuvers, 27);
+    TestEqual(TEXT("재사용 시간만 적용하는 기동"), CooldownOnly, 14);
     TestEqual(TEXT("회피"), Evasion, 9);
     FGameplayTagContainer Tags;
     RunItemPassives::AppendTags("Common_Feet_Roll", Tags);

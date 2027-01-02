@@ -76,7 +76,8 @@ bool FRunEquipmentComparisonTest::RunTest(const FString& Parameters)
     FRunPartyMember Archer = Fixture.Create("Archer");
     const FRunPartyMember Original = Archer;
     const FString Slippers = CompareEquipment(Archer, Fixture.Get("Common_Feet_Int"), Feet).After.ToString();
-    TestTrue(TEXT("서고 실내화의 원호 이동과 한도 표시"), Slippers.Contains(TEXT("원호 이동")) && Slippers.Contains(TEXT("전투당 2회")));
+    TestTrue(TEXT("서고 실내화의 원호 이동과 재사용 시간 표시"), Slippers.Contains(TEXT("원호 이동")) && Slippers.Contains(TEXT("재사용 2초")));
+    TestFalse(TEXT("서고 실내화에 전투당 횟수 표시 없음"), Slippers.Contains(TEXT("전투당")));
     const auto Pair = CompareEquipment(Archer, Fixture.Get("Common_Quiver_Pair"), Off);
     TestTrue(TEXT("기본 사격의 발사 수와 관통"), Pair.Before.ToString().Contains(TEXT("발사 1발 · 관통 0회")));
     TestTrue(TEXT("화살통으로 한 발 추가"), Pair.After.ToString().Contains(TEXT("발사 2발 · 관통 0회")));

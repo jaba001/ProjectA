@@ -302,8 +302,8 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
     const FVector Side = FVector::CrossProduct(FVector::UpVector, Toward);
     const double Distance = Target ? FVector::Dist2D(Start, Location(Target)) : 0.0;
     const auto Has = [&State](FName Name) { return State.Has(Name); };
-    // Check the equipped motion tag so an opening move and its follow-up share the same budget.
-    // 첫 진입과 공격 후 이동이 같은 횟수를 쓰도록 장착한 이동기 태그를 확인합니다.
+    // Opening moves and follow-up steps share the equipped motion tag's cooldown.
+    // 첫 진입과 공격 후 이동은 장착한 이동기 태그의 재사용 시간을 공유합니다.
     const auto MotionIs = [&State](std::initializer_list<FName> Effects)
     {
         for (FName Effect : Effects) if (State.Motion == RunItemPassives::Effect(Effect)) return true;
