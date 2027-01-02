@@ -126,6 +126,13 @@ struct PROJECTA_API FRunTownEncounterView
 
 namespace RunTownEncounters
 {
+    enum class EDialogueScene : uint8
+    {
+        VillageChief,
+        EncounterList,
+        EncounterDetail
+    };
+
     enum class EMode : uint8
     {
         Choose,
@@ -178,9 +185,6 @@ namespace RunTownEncounters
         FText ActionLabel;
         FText ConfirmLabel;
         FText Guide;
-        // What the host says; empty until the line is written.
-        // 담당자의 대사이며 아직 쓰지 않았으면 비어 있습니다.
-        FText Speech;
         TArray<FOption> Options;
 
         const FOption* FindOption(FName OptionId) const { return Options.FindByPredicate([OptionId](const FOption& Option) { return Option.Id == OptionId; }); }
@@ -201,6 +205,9 @@ namespace RunTownEncounters
     // 회복할 것이 없는 회복 보상은 이 골드로 바꿔 줍니다.
     constexpr int32 UnusedRecoveryGold = 1;
 
+    // Only encounter details need an ID because a town can host several encounters.
+    // 한 마을에 사건이 여럿일 수 있어 개별 사건 화면에서만 사건 ID를 지정합니다.
+    PROJECTA_API FText GetDialogue(FGameplayTag TownTag, EDialogueScene Scene, bool bCompleted, FName EncounterId = NAME_None);
     PROJECTA_API const FEncounter* Find(FName EncounterId);
     // Every encounter the table places in a town, before its conditions are checked.
     // 조건을 확인하기 전에 표에서 그 마을에 배치한 모든 인카운터입니다.

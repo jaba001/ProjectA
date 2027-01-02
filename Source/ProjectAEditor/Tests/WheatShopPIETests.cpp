@@ -1137,8 +1137,12 @@ namespace WheatShopPIE
                 if (!Ready(Controller, Screen)) return false;
                 if (!Test->TestTrue(TEXT("대화하는 동안 담당자 카메라를 유지한다"), Controller->GetViewTarget() == Controller->FindTownEncounterSite(EncounterTown))) return End();
                 if (!Capture(World, TEXT("02_Open"))) return End();
-                if (Encounters.Num() > 1 && (!PickEncounterRow(Screen, 0) || !Capture(World, TEXT("02_Picked")))) return End();
-                if (!CheckSpeech(Screen, Encounter->Speech)) return End();
+                if (Encounters.Num() > 1)
+                {
+                    if (!CheckSpeech(Screen, RunTownEncounters::GetDialogue(EncounterTown, RunTownEncounters::EDialogueScene::EncounterList, false))) return End();
+                    if (!PickEncounterRow(Screen, 0) || !Capture(World, TEXT("02_Picked"))) return End();
+                }
+                if (!CheckSpeech(Screen, RunTownEncounters::GetDialogue(EncounterTown, RunTownEncounters::EDialogueScene::EncounterDetail, false, Encounter->Id))) return End();
                 const int32 Options = Encounter->Options.Num();
                 if (Encounter->Mode != RunTownEncounters::EMode::Draw && Options > 1 && !PickEncounterRow(Screen, Options - 1)) return End();
                 if (Encounter->bPartyTarget && !PickEncounterRow(Screen, Options)) return End();
@@ -1160,7 +1164,14 @@ namespace WheatShopPIE
                 if (!Test->TestEqual(TEXT("한 번 이용"), RunTownEncounters::GetUses(Run->GetTargetRunState().TownEncounter, *Encounter, Id, 0), 1) || !Capture(World, TEXT("04_Result")) || !Click(Screen, TEXT("Button_Leave"))) return End();
                 // The first press returns to the list when the place holds several encounters.
                 // 한 장소에 인카운터가 여럿이면 첫 번째 클릭은 목록으로 돌아갑니다.
-                if (Encounters.Num() > 1 && !Click(Screen, TEXT("Button_Leave"))) return End();
+                if (Encounters.Num() > 1)
+                {
+                    const FRunShopBuyerView* Buyer = View.ResourceViews.FindByPredicate([Id](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Id; });
+                    if (!Test->TestNotNull(TEXT("인카운터를 이용한 캐릭터"), Buyer)) return End();
+                    const bool bCompleted = !Buyer->Encounters.ContainsByPredicate([](const FRunTownEncounterView& Entry) { return Entry.Remaining > 0; });
+                    if (!CheckSpeech(Screen, RunTownEncounters::GetDialogue(EncounterTown, RunTownEncounters::EDialogueScene::EncounterList, bCompleted))) return End();
+                    if (!Click(Screen, TEXT("Button_Leave"))) return End();
+                }
                 break;
             case 4:
                 if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
@@ -1388,10 +1399,12 @@ namespace WheatShopPIE
             const ATownBuilding* Chief = Controller->FindTownService(Run->GetEncounterProgress().TownTag, false);
             if (!Test->TestTrue(TEXT("대화하는 동안 촌장 카메라를 유지한다"), Chief && Controller->GetViewTarget() == Chief)) return End();
             const UWidget* Use = Screen->GetWidgetFromName(TEXT("Button_Use"));
+            const FGameplayTag TownTag = Run->GetEncounterProgress().TownTag;
             if (Step == EStep::TalkToChief)
             {
                 if (!Test->TestFalse(TEXT("대화를 여는 것만으로는 지급하지 않는다"), Run->GetTargetRunState().bStarterKitClaimed)) return End();
-                if (!CheckSpeech(Screen, FText::GetEmpty()) || !Capture(World, TEXT("14_Chief"))) return End();
+                if (!CheckSpeech(Screen, RunTownEncounters::GetDialogue(TownTag, RunTownEncounters::EDialogueScene::VillageChief, false))) return End();
+                if (!Capture(World, TEXT("14_Chief"))) return End();
                 return Advance(EStep::ClaimedKit, Click(Screen, TEXT("Button_Use")));
             }
             const bool bFirstClaim = Step == EStep::ClaimedKit;
@@ -1404,6 +1417,7 @@ namespace WheatShopPIE
             }
             Test->TestFalse(TEXT("받은 뒤에는 다시 받을 수 없다"), Use && Use->GetIsEnabled());
             if (!Test->TestTrue(TEXT("이번 런의 지원 세트 수령을 기록한다"), Run->GetTargetRunState().bStarterKitClaimed)) return End();
+            if (!CheckSpeech(Screen, RunTownEncounters::GetDialogue(TownTag, RunTownEncounters::EDialogueScene::VillageChief, true))) return End();
             if (!CheckStarterItems(Run->GetPartyMembers(), bFirstClaim)) return End();
             if (bFirstClaim) return Advance(EStep::RepeatClaim, Capture(World, TEXT("14_StarterKit")) && Click(Screen, TEXT("Button_Leave")));
             FText Error;
@@ -1417,8 +1431,8 @@ namespace WheatShopPIE
         bool CheckSpeech(const UUserWidget* Screen, const FText& Written)
         {
             const UTextBlock* Speech = Cast<UTextBlock>(Screen->GetWidgetFromName(TEXT("EncounterSpeech")));
-            const FString Expected = Written.IsEmpty() ? FString(TEXT("...")) : Written.ToString();
-            return Test->TestTrue(TEXT("담당자의 대사를 보여 주고 없으면 ...으로 표시한다"), RunEncounterPIE::IsWidgetVisible(Speech) && Speech->GetText().ToString() == Expected);
+            if (!Test->TestFalse(TEXT("현재 상황에 맞는 대사가 등록되어 있다"), Written.IsEmpty())) return false;
+            return Test->TestTrue(TEXT("현재 상황에 맞는 대사를 표시한다"), RunEncounterPIE::IsWidgetVisible(Speech) && Speech->GetText().EqualTo(Written));
         }
 
         bool Click(UUserWidget* Widget, FName Name)

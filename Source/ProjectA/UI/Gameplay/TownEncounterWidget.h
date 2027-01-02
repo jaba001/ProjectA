@@ -27,6 +27,8 @@ class PROJECTA_API UTownEncounterWidget : public UTownServiceWidget
     GENERATED_BODY()
 
 public:
+    static constexpr const TCHAR* UnwrittenSpeech = TEXT("추후에 개발예정");
+
     UTownEncounterWidget();
     virtual void RefreshService(const FGameplayViewState& View) override;
 
@@ -49,8 +51,8 @@ private:
     // The chief's one-time starter kit, talked about and received in the same screen.
     // 촌장과 대화하며 한 번만 받는 초보자 지원 세트를 같은 화면에 표시합니다.
     void ShowVillageChief(const FGameplayViewState& View, const FRunPartyMember& Guest, bool bCanUse);
-    // A host without a written line only says "...".
-    // 대사가 없는 담당자는 "..."만 말합니다.
+    // Mark missing dialogue during playtesting.
+    // 플레이 중 미작성 대사를 알아볼 수 있게 표시합니다.
     void ShowSpeech(const FText& Speech);
     void SelectEncounter(FName Id);
     void PickEncounter(FName Id);

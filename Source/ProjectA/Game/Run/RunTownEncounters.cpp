@@ -26,10 +26,21 @@ namespace
 
     constexpr const TCHAR* EncountersFile = TEXT("TOWN_ENCOUNTERS.csv");
     constexpr const TCHAR* OptionsFile = TEXT("TOWN_ENCOUNTER_OPTIONS.csv");
+    constexpr const TCHAR* DialoguesFile = TEXT("TOWN_DIALOGUES.csv");
     constexpr int32 DiceFaces = 6;
+
+    using FDialogueKey = TTuple<FGameplayTag, EDialogueScene, FName>;
+
+    struct FDialogue
+    {
+        FText Greeting;
+        FText Completed;
+    };
 
     struct FEncounterTable
     {
+        TMap<FDialogueKey, FDialogue> Dialogues;
+
         // Table order is the display order.
         // 표에 적은 순서대로 화면에 표시합니다.
         TArray<FEncounter> Encounters;
@@ -47,6 +58,7 @@ namespace
                 UE_LOG(LogProjectA, Error, TEXT("마을 인카운터의 선택지가 없습니다. %s"), *Entry.Id.ToString());
                 return true;
             });
+            LoadDialogues();
         }
 
         // Tags are joined by a vertical bar and all of them are required.
@@ -66,6 +78,51 @@ namespace
             return true;
         }
 
+        void LoadDialogues()
+        {
+            FString Text;
+            if (!ProjectACsv::LoadDataCatalog(DialoguesFile, Text))
+            {
+                UE_LOG(LogProjectA, Error, TEXT("마을 대사 표를 읽을 수 없습니다. %s"), DialoguesFile);
+                return;
+            }
+            const FCsvParser Parser(MoveTemp(Text));
+            const auto& Rows = Parser.GetRows();
+            const TCHAR* Headers[] = {TEXT("마을 태그"), TEXT("화면"), TEXT("사건 ID"), TEXT("기본 대사"), TEXT("완료 대사")};
+            if (!ProjectACsv::HasExactHeader(Rows, Headers))
+            {
+                UE_LOG(LogProjectA, Error, TEXT("%s의 열 이름과 순서를 확인하세요."), DialoguesFile);
+                return;
+            }
+            const TMap<FString, EDialogueScene> Scenes =
+            {
+                {TEXT("촌장의 선물"), EDialogueScene::VillageChief},
+                {TEXT("사건 목록"), EDialogueScene::EncounterList},
+                {TEXT("개별 사건"), EDialogueScene::EncounterDetail}
+            };
+            for (int32 Index = 1; Index < Rows.Num(); ++Index)
+            {
+                const auto& Row = Rows[Index];
+                const EDialogueScene* Scene = Row.Num() == static_cast<int32>(UE_ARRAY_COUNT(Headers)) ? Scenes.Find(Row[1]) : nullptr;
+                const FGameplayTag TownTag = Scene ? FGameplayTag::RequestGameplayTag(FName(Row[0]), false) : FGameplayTag();
+                if (!Scene || !TownTag.IsValid())
+                {
+                    UE_LOG(LogProjectA, Error, TEXT("%s %d행의 마을 태그와 화면을 확인하세요."), DialoguesFile, Index + 1);
+                    continue;
+                }
+                const FName EncounterId(Row[2]);
+                const FEncounter* Encounter = EncounterId.IsNone() ? nullptr : Find(EncounterId);
+                const bool bMatchesScene = *Scene == EDialogueScene::EncounterDetail ? Encounter && Encounter->TownTag == TownTag : EncounterId.IsNone();
+                const FDialogueKey Key(TownTag, *Scene, EncounterId);
+                if (!bMatchesScene || Dialogues.Contains(Key))
+                {
+                    UE_LOG(LogProjectA, Error, TEXT("%s %d행의 사건 ID와 대사 중복 여부를 확인하세요."), DialoguesFile, Index + 1);
+                    continue;
+                }
+                Dialogues.Add(Key, FDialogue{FText::FromString(Row[3]), FText::FromString(Row[4])});
+            }
+        }
+
         void LoadEncounters()
         {
             FString Text;
@@ -79,7 +136,7 @@ namespace
             const TCHAR* Headers[] =
             {
                 TEXT("사건 ID"), TEXT("마을 태그"), TEXT("이름"), TEXT("방식"), TEXT("방문당 횟수"), TEXT("Run당 횟수"), TEXT("대상"),
-                TEXT("택일 그룹"), TEXT("대상 조건"), TEXT("파티 조건"), TEXT("실행 문구"), TEXT("확인 문구"), TEXT("안내"), TEXT("대사")
+                TEXT("택일 그룹"), TEXT("대상 조건"), TEXT("파티 조건"), TEXT("실행 문구"), TEXT("확인 문구"), TEXT("안내")
             };
             if (!ProjectACsv::HasExactHeader(Rows, Headers))
             {
@@ -117,7 +174,6 @@ namespace
                 Encounter.ActionLabel = FText::FromString(Row[10]);
                 Encounter.ConfirmLabel = FText::FromString(Row[11]);
                 Encounter.Guide = FText::FromString(Row[12]);
-                Encounter.Speech = FText::FromString(Row[13]);
                 Encounters.Add(MoveTemp(Encounter));
             }
         }
@@ -285,6 +341,13 @@ float RunTownEncounters::FEncounter::GetChance(const FOption& Option) const
     float Total = 0.f;
     for (const FOption& Entry : Options) Total += Entry.Weight;
     return Total > 0.f ? Option.Weight / Total : 0.f;
+}
+
+FText RunTownEncounters::GetDialogue(FGameplayTag TownTag, EDialogueScene Scene, bool bCompleted, FName EncounterId)
+{
+    const FDialogue* Dialogue = GetEncounterTable().Dialogues.Find(FDialogueKey(TownTag, Scene, EncounterId));
+    if (!Dialogue) return FText::GetEmpty();
+    return bCompleted && !Dialogue->Completed.IsEmpty() ? Dialogue->Completed : Dialogue->Greeting;
 }
 
 const RunTownEncounters::FEncounter* RunTownEncounters::Find(FName EncounterId)

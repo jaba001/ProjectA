@@ -83,7 +83,7 @@ namespace TownEncounterLayout
         Place(Stage, UBorder::StaticClass(), TEXT("EncounterPanel"), 0, 0, 1180, 860);
         Label(Stage, TEXT("EncounterTitle"), TEXT("특수 인카운터"), 48, 24, 700, 46, 32, Gold);
         Label(Stage, TEXT("Balance"), TEXT("보유 골드  0G"), 812, 30, 320, 28, 18, Gold, ETextJustify::Right)->SetVisibility(ESlateVisibility::Visible);
-        Label(Stage, TEXT("EncounterSpeech"), TEXT("..."), 48, 70, 1084, 28, 18, Ivory);
+        Label(Stage, TEXT("EncounterSpeech"), UTownEncounterWidget::UnwrittenSpeech, 48, 70, 1084, 28, 18, Ivory);
         Paragraph(Stage, TEXT("EncounterGuide"), 48, 100, 1084, 50, 16, Muted);
 
         Place(Stage, UBorder::StaticClass(), TEXT("GuestPanel"), 48, 150, 350, 420);

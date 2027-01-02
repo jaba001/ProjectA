@@ -111,7 +111,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
 
     EncounterTitle->SetText(Encounter->Name);
     EncounterGuide->SetText(Encounter->Guide);
-    ShowSpeech(Encounter->Speech);
+    ShowSpeech(GetDialogue(Encounter->TownTag, EDialogueScene::EncounterDetail, !bUsesLeft && State->Uses > 0, Encounter->Id));
     Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest->Gold)));
     UGoldInterestTooltipWidget::Refresh(Balance, View, Guest);
     UsesText->SetText(FText::Format(FText::FromString(TEXT("남은 횟수  {0} / {1}")), State->Remaining, Encounter->Uses));
@@ -196,7 +196,8 @@ void UTownEncounterWidget::ShowEncounterList(const FGameplayViewState& View, con
 {
     EncounterTitle->SetText(FText::FromString(TEXT("특수 인카운터")));
     EncounterGuide->SetText(FText::FromString(TEXT("이곳에서 만날 수 있는 인카운터입니다.")));
-    ShowSpeech(FText::GetEmpty());
+    const bool bCompleted = !Resources.Encounters.ContainsByPredicate([](const FRunTownEncounterView& Entry) { return Entry.Remaining > 0; });
+    ShowSpeech(GetDialogue(View.EncounterProgress.TownTag, EDialogueScene::EncounterList, bCompleted));
     Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest.Gold)));
     UGoldInterestTooltipWidget::Refresh(Balance, View, &Guest);
     int32 Rows = 0;
@@ -213,7 +214,7 @@ void UTownEncounterWidget::ShowEncounterList(const FGameplayViewState& View, con
     RefreshStats(View, Guest, nullptr, FText::GetEmpty());
     for (UWidget* Hidden : {WagerPanel.Get(), static_cast<UWidget*>(DicePanel.Get())}) Hidden->SetVisibility(ESlateVisibility::Collapsed);
     for (UTextBlock* Empty : {UsesText.Get(), EncounterResult.Get()}) Empty->SetText(FText::GetEmpty());
-    EncounterStatus->SetText(FText::FromString(TEXT("하나를 고르세요.")));
+    EncounterStatus->SetText(FText::FromString(bCompleted ? TEXT("이번 방문에 이용할 수 있는 사건을 모두 마쳤습니다.") : TEXT("하나를 고르세요.")));
     UseLabel->SetText(FText::FromString(TEXT("실행")));
     Button_Use->SetIsEnabled(false);
 }
@@ -226,7 +227,7 @@ void UTownEncounterWidget::ShowVillageChief(const FGameplayViewState& View, cons
     if (LeaveLabel) LeaveLabel->SetText(FText::FromString(TEXT("나가기")));
     EncounterTitle->SetText(FText::FromString(TEXT("촌장의 선물")));
     EncounterGuide->SetText(FText::GetEmpty());
-    ShowSpeech(FText::GetEmpty());
+    ShowSpeech(GetDialogue(View.EncounterProgress.TownTag, EDialogueScene::VillageChief, bClaimed));
     Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest.Gold)));
     UGoldInterestTooltipWidget::Refresh(Balance, View, &Guest);
     UTownEncounterOption* Row = GetRow(0);
@@ -248,7 +249,7 @@ void UTownEncounterWidget::ShowVillageChief(const FGameplayViewState& View, cons
 
 void UTownEncounterWidget::ShowSpeech(const FText& Speech)
 {
-    EncounterSpeech->SetText(Speech.IsEmpty() ? FText::FromString(TEXT("...")) : Speech);
+    EncounterSpeech->SetText(Speech.IsEmpty() ? FText::FromString(UnwrittenSpeech) : Speech);
 }
 
 UTownEncounterOption* UTownEncounterWidget::GetRow(int32 Index)
