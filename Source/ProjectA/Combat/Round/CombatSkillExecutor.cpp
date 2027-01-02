@@ -219,6 +219,11 @@ bool CombatSkillExecution::IsPhysical(const FGameplayTagContainer& EffectTags)
 
 bool CombatSkillExecution::ResolveEquippedPower(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundSkill& Hit)
 {
+    if (Hit.EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_Lesson))
+    {
+        Hit.Power = EquipmentCombatRules::LessonPower(Equipment);
+        return true;
+    }
     if (Hit.EffectTags.HasTag(ProjectACombatTags::Skill_Town_Claw))
     {
         // Claws use the stronger of the worn physical and magic damage, whatever weapon the character holds.

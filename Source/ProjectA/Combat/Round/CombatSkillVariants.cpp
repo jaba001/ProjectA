@@ -798,7 +798,8 @@ namespace
         {
             const auto& Gear = Source.Unit->CharacterEquipment->GetEquipment();
             if (Skill.bUseEquippedWeaponDamage) EquipmentCombatRules::ResolveDamage(Gear, Skill.DamageWeaponSlot, Power);
-            if (Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic))
+            if (Skill.EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_Lesson)) Power = EquipmentCombatRules::LessonPower(Gear);
+            else if (Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic))
             {
                 Power = FMath::Max(Power, EquipmentCombatRules::ChannelPower(Gear, Skill.DamageWeaponSlot, ProjectACombatTags::Skill_Attack_Magic));
             }

@@ -16,6 +16,7 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
+#include "GAS/CombatGameplayTags.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunStateSubsystem.h"
@@ -172,9 +173,10 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
         return;
     }
     const USkillIconSet* Icons = Cast<USkillIconSet>(USkillIconSet::DefaultPath().TryLoad());
-    const auto AddSkill = [&](FDetail Detail, FGameplayTag ActiveTag, const FCombatRoundSkill* Timed)
+    const auto AddSkill = [&](FDetail Detail, FGameplayTag ActiveTag, const FCombatRoundSkill* Timed, bool bLesson = false)
     {
         TArray<FText> Sources;
+        if (bLesson) Sources.Add(FText::FromString(TEXT("마법학교 특별 수업")));
         for (const FRunEquipmentSlot& Equipped : Member.Equipment.Slots)
         {
             if (!Member.Items.IsValidIndex(Equipped.ItemIndex)) continue;
@@ -243,7 +245,8 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
             const float Gauge = FMath::Max(0.1f, Action.CooldownSeconds * Town.ChargeScale / ActionSpeed) * CombatRoundRules::ChargeGaugePerSecond;
             Action.CooldownSeconds = FMath::CeilToInt32((Gauge - 0.001f) / CombatRoundRules::ChargePerTick(Speed)) * CombatRoundRules::ChargeTickSeconds;
             Action.WindupSeconds *= CombatRoundRules::SkillTimeScale(Speed) / ActionSpeed;
-            if (const FSoftObjectPath* Path = Assets.Find(Id))
+            const bool bLesson = Action.EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_Lesson);
+            if (const FSoftObjectPath* Path = Assets.Find(Id); Path && !bLesson)
             {
                 FDetail Detail = DescribeSkill(Cast<USkillDefinitionDataAsset>(Path->TryLoad()), Equipment);
                 AddSkill(Detail, FGameplayTag(), &Action);
@@ -254,7 +257,7 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
                 return Item.ItemTags.HasTag(Town.FreeWeapon)
                     && ((Action.DamageWeaponSlot.IsValid() && Action.DamageWeaponSlot == Item.SlotTag) || Item.ItemTags.HasTagExact(FGameplayTag::RequestGameplayTag(Id, false)));
             });
-            if (bFree) Action.MPCost = 0;
+            if (bFree || bLesson) Action.MPCost = 0;
             const RunWeaponActives::FPreview Preview = RunWeaponActives::PreviewEquipped(Action, &Equipment);
             FDetail Detail;
             Detail.SkillAsset = Preview.Asset;
@@ -263,8 +266,13 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
             Detail.Description = Preview.Condition;
             const FText Supply = RunSkillDependencies::DescribeSupply(Action, Actions, Equipment);
             if (!Supply.IsEmpty()) Detail.Description = FText::Join(FText::FromString(TEXT("\n")), Detail.Description, Supply);
-            if (bFree) Detail.Stats = FText::Join(FText::FromString(TEXT(" · ")), Detail.Stats, FText::FromString(TEXT("MP 무료")));
-            AddSkill(Detail, Preview.Tag, nullptr);
+            if (bLesson && Profile)
+            {
+                const float Damage = (EquipmentCombatRules::LessonPower(Equipment) + FMath::Max(Profile->Strength, Profile->Intelligence)) * Action.Variant.PowerScale;
+                Detail.Stats = FText::Format(FText::FromString(TEXT("마법 피해 {0} · MP 무료\n{1}")), FText::AsNumber(Damage), Detail.Stats);
+            }
+            else if (bFree || bLesson) Detail.Stats = FText::Join(FText::FromString(TEXT(" · ")), Detail.Stats, FText::FromString(TEXT("MP 무료")));
+            AddSkill(Detail, Preview.Tag, nullptr, bLesson);
         }
     }
     else

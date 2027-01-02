@@ -41,5 +41,5 @@ namespace CombatPlanValidation
     PROJECTA_API bool IsTargetProtectedByFront(const FState& State, int32 SourceUnitId, const FCombatRoundSkill& Skill, int32 TargetUnitId);
     PROJECTA_API bool ValidateCommand(const FState& State, const FCombatRoundCommand& Command, FText& OutError);
     PROJECTA_API bool ValidateCheckpointPlans(const FCombatCheckpointData& Checkpoint, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr,
-        const TMap<int32, TArray<FRunEquipmentVisual>>* ActiveEquipment = nullptr);
+        const TMap<int32, TArray<FRunEquipmentVisual>>* ActiveEquipment = nullptr, const TMap<int32, FGameplayTagContainer>* ActiveTownEffects = nullptr);
 }

@@ -31,7 +31,8 @@ namespace RunWeaponActives
     // 이후 위력 보정이 그대로 반영되도록 PowerPercent에 대한 비율로 저장합니다. 중독·출혈은 0 또는 50~150만 허용합니다.
     PROJECTA_API bool ParseStatusScales(const TCHAR* Input, float PowerPercent, TArray<FCombatStatusScale>& Scales);
     PROJECTA_API void PrepareCast(FCombatRoundView& View, int32 SourceIndex, FCombatRoundSkill& Skill, int32 TargetId, const FVector& Aim);
-    PROJECTA_API bool Append(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundUnitView& Entry, TArray<FCombatRoundSkill>& Skills, TSet<FSoftObjectPath>& Replaced, FText& Error);
+    PROJECTA_API bool Append(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundUnitView& Entry, TArray<FCombatRoundSkill>& Skills, TSet<FSoftObjectPath>& Replaced,
+        FText& Error, const FGameplayTagContainer& TownEffects = FGameplayTagContainer());
     PROJECTA_API bool MeetsTargetRule(const FCombatRoundView& View, int32 SourceIndex, int32 TargetIndex, const FCombatRoundSkill& Skill);
     PROJECTA_API void PrepareHit(const FCombatRoundView& View, AUnitBase* Source, FCombatRoundUnitView& Target, FCombatRoundSkill& Skill);
     // A status an action spreads to a unit near its direct target.

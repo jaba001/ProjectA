@@ -7,6 +7,8 @@
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "GAS/CombatGameplayTags.h"
+#include "Game/Run/EquipmentCombatRules.h"
+#include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Engine/GameInstance.h"
 #include "Game/GameState/GameplayViewTypes.h"
@@ -20,6 +22,7 @@
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunSaveGame.h"
+#include "Game/Run/RunSkillPriority.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownAi.h"
 #include "Game/Run/RunTownEffects.h"
@@ -27,6 +30,7 @@
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownShops.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunWeaponOrders.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Run/RunWorkshop.h"
@@ -275,7 +279,7 @@ bool FTownEffectRulesTest::RunTest(const FString& Parameters)
             TestEqual(Encounter->Name.ToString() + TEXT(" 확률 합계"), Chance, 1.f, 0.0001f);
         }
     }
-    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 30);
+    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 31);
     const RunTownEncounters::FEncounter* Mushroom = RunTownEncounters::Find(TEXT("Mushroom_Tasting"));
     const RunTownEncounters::FOption* Extreme = Mushroom ? Mushroom->FindOption(TEXT("Mushroom_Extreme")) : nullptr;
     TestTrue(TEXT("극한 5%와 중독 10"), Extreme && FMath::IsNearlyEqual(Mushroom->GetChance(*Extreme), 0.05f) && Extreme->Poison == 10);
@@ -740,6 +744,151 @@ bool FTownWanderingTest::RunTest(const FString& Parameters)
         }
     }
     TestEqual(TEXT("재회 장소는 한 곳"), Next, 1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownLessonTest, "ProjectA.Run.TownEncounters.MagicSchool", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownLessonTest::RunTest(const FString& Parameters)
+{
+    using namespace RunTownEncounters;
+    const FEncounter* School = Find(TEXT("School_Lesson"));
+    if (!TestNotNull(TEXT("마법학교 특별 수업"), School)) return false;
+    TestTrue(TEXT("마법학교 고정 사건"), School->Kind == FGameplayTag::RequestGameplayTag(TEXT("Town.Encounter.Kind.Fixed"))
+        && School->TownTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.MagicSchool"))));
+    TestTrue(TEXT("본인만 방문당 한 번 세 수업 중 선택"), School->Mode == EMode::Choose && !School->bPartyTarget
+        && School->Uses == 1 && School->Options.Num() == 3);
+    struct FLesson
+    {
+        FName Option;
+        FGameplayTag Learned;
+        FName Action;
+        FName Staff;
+        float Magic;
+    };
+    const FLesson Lessons[] =
+    {
+        {TEXT("Lesson_Fire"), Effect(TEXT("Lesson.Fire")), TEXT("Skill.Active.Fire"), TEXT("Weapon_Staff_Blue_Fire"), 22.f},
+        {TEXT("Lesson_Icicle"), Effect(TEXT("Lesson.Icicle")), TEXT("Skill.Active.Icicle"), TEXT("Weapon_Staff_Blue_Cold"), 20.f},
+        {TEXT("Lesson_Spark"), Effect(TEXT("Lesson.Spark")), TEXT("Skill.Active.Spark"), TEXT("Weapon_Staff_Blue_Lightning"), 20.f}
+    };
+    FTownEncounterFixture Town;
+    if (!TestTrue(TEXT("5구간 마법학교 방문"), Town.Visit(TEXT("MagicSchool"), 5))) return false;
+    if (!TestTrue(TEXT("특별 수업이 현재 사건 목록에 있다"), FindPresent(Town.Situation(), Town.Run->GetPartyMembers(), Town.Run->GetTargetRunState().TownEncounter, 5).Contains(School))) return false;
+    if (!Town.SetGuest(0.f, 0.f, 0)) return false;
+    TestFalse(TEXT("사망자는 수업을 들을 수 없다"), Town.Use(Lessons[0].Option));
+    TestEqual(TEXT("사망자 거절 시 기회 보존"), Town.View(Lessons[0].Option).Remaining, 1);
+
+    // Use the same visit for all three branches, with a matching staff and a sword that grants no lesson spells.
+    // 같은 방문에서 세 선택을 각각 시험하도록 같은 주문을 주는 지팡이와 수업 주문이 없는 검을 준비합니다.
+    TStrongObjectPtr<URunSaveGame> Ready(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Town.Slot, Town.Error)));
+    if (!Ready) return false;
+    FRunPartyMember& Guest = Ready->Party[0];
+    Guest.CurrentHP = 1.f;
+    FRandomStream Random(42);
+    const auto AddWeapon = [&](FName Id) -> int32
+    {
+        const FRunItemDefinition* Base = Ready->ItemShopState.Catalog.FindByPredicate([Id](const FRunItemDefinition& Item) { return Item.ItemId == Id; });
+        FRunItemDefinition Copy;
+        if (!Base || !RunWeaponSkillRules::Generate(*Base, Ready->WeaponSkillRules, Random, Copy, Town.Error)) return INDEX_NONE;
+        return Guest.Items.Add(MoveTemp(Copy));
+    };
+    const FName SwordId(TEXT("Weapon_Sword_White"));
+    const int32 Sword = AddWeapon(SwordId);
+    if (Sword == INDEX_NONE) return false;
+    const auto Equip = [&](int32 Index)
+    {
+        FRunEquipmentCommand Command;
+        Command.CharacterId = Town.Member().CharacterId;
+        Command.ItemIndex = Index;
+        Command.TargetSlot = URunEquipmentCatalog::GetWeaponSlot(0);
+        Command.ExpectedRevision = Town.Member().Equipment.Revision;
+        return Town.Run->ChangeEquipment(Town.Member().OwnerAccountId, Command, Town.Error);
+    };
+    for (const FLesson& Lesson : Lessons)
+    {
+        const FOption* Option = School->FindOption(Lesson.Option);
+        if (!TestTrue(TEXT("무료 수업과 습득 효과 연결"), Option && Option->Gold == 0
+            && Option->Effect == Lesson.Learned)) return false;
+        const int32 Staff = AddWeapon(Lesson.Staff);
+        if (Staff == INDEX_NONE
+            || !FRunCheckpointStorage::Save(Ready.Get(), Town.Slot, Town.Error)
+            || !Town.Run->LoadStandaloneCheckpoint(Town.Error)
+            || !Equip(Staff)) return false;
+        const auto CheckAction = [&](const TArray<FCombatRoundSkill>& Actions, bool bLearned)
+        {
+            int32 Count = 0;
+            for (const FCombatRoundSkill& Action : Actions)
+            {
+                if (Action.SkillId != Lesson.Action) continue;
+                ++Count;
+                TestEqual(TEXT("수업으로 배운 주문만 MP 무료"), Action.MPCost, bLearned ? 0 : 2);
+                TestEqual(TEXT("수업 효과 구별"), Action.EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_Lesson), bLearned);
+            }
+            return TestEqual(*FString::Printf(TEXT("%s 주문은 한 줄"), *Lesson.Action.ToString()), Count, 1);
+        };
+        const auto CheckSkillWindow = [&](bool bLearned)
+        {
+            TArray<FRunEquipmentVisual> Equipment;
+            TArray<FCombatRoundSkill> Actions;
+            TMap<FName, FSoftObjectPath> Assets;
+            return RunEquipmentRules::BuildVisuals(Town.Member(), Equipment, Town.Error, false)
+                && RunSkillPriority::Collect(Town.Member(), Equipment, Actions, Assets, Town.Error)
+                && CheckAction(Actions, bLearned);
+        };
+        if (!TestTrue(TEXT("수업 전 지팡이 주문"), CheckSkillWindow(false))) return false;
+        const FRunTownEncounterCommand Request = Town.Command(Lesson.Option);
+        const auto Learn = [&]() { return Town.Run->UseTownEncounter(Guest.OwnerAccountId, Request, Town.Error); };
+        if (Lesson.Option == Lessons[0].Option)
+        {
+            FRunCheckpointStorage::FailNextWriteForTesting();
+            TestFalse(TEXT("수업 저장 실패 시 확정 거절"), Learn());
+            FRunCheckpointStorage::ClearFailuresForTesting();
+            if (!TestTrue(TEXT("수업 기회와 지팡이 MP 비용 유지"), Town.View(Lesson.Option).Remaining == 1 && CheckSkillWindow(false))) return false;
+        }
+        if (!TestTrue(TEXT("골드와 마나 없이 배운 뒤 같은 요청 재전송"), Learn() && Learn()
+            && CheckSkillWindow(true))) return false;
+        TestEqual(TEXT("무료 수업 잔액"), Town.Member().Gold, 0);
+        TestEqual(TEXT("개인 수업을 한 번 사용"), Town.View(Lesson.Option).Uses, 1);
+        TestEqual(TEXT("다른 방문자의 수업 기회 보존"), GetRemaining(Town.Run->GetTargetRunState().TownEncounter, *School, Town.Member(1).CharacterId, 5), 1);
+        if (!TestTrue(TEXT("검으로 교체하고 이어해도 배운 주문 유지"), Equip(Sword) && Town.Run->LoadStandaloneCheckpoint(Town.Error)
+            && CheckSkillWindow(true))) return false;
+        TestEqual(TEXT("저장된 수업으로 액티브 복원"), RunTownEffects::Lesson(Town.Member().TownGrowth.Effects).GetTagName(), Lesson.Action);
+        for (const FLesson& Other : Lessons)
+        {
+            TestFalse(TEXT("이어한 뒤에도 같은 수업과 다른 수업 모두 거절"), Town.Use(Other.Option));
+            TestEqual(TEXT("선택한 수업 하나만 유지"), Town.Member().TownGrowth.Effects.HasTagExact(Other.Learned), Other.Option == Lesson.Option);
+            if (Other.Option == Lesson.Option) continue;
+            FGameplayTagContainer Effects = Town.Member().TownGrowth.Effects;
+            TestFalse(TEXT("횟수와 무관하게 두 번째 수업 거절"), RunTownEffects::CanReceive(Effects, Other.Learned));
+            Effects.AddTag(Other.Learned);
+            TestFalse(TEXT("서로 다른 두 수업이 든 효과 목록 거절"), RunTownEffects::ValidateTags(Effects));
+        }
+
+        FPartySnapshotMember Opponent;
+        Opponent.ClassId = Guest.ClassId;
+        Opponent.Appearance = Guest.Appearance;
+        Opponent.Stats.MaxHP = Opponent.Stats.CurrentHP = 100.f;
+        Opponent.Stats.Speed = 10.f;
+        Opponent.TownEffects = Town.Member().TownGrowth.Effects;
+        Opponent.TownZone = Town.Member().TownGrowth.Zone;
+        FSnapshotResolvedBuild Unarmed;
+        if (!SnapshotLoadout::Resolve(Opponent, {}, Unarmed, Town.Error, nullptr, false)) return false;
+        TestTrue(TEXT("무장하지 않은 수강자도 장비 위력을 계산한다"), Unarmed.bHasLoadout);
+        TestEqual(TEXT("무장하지 않은 수업은 장비 피해가 없다"), EquipmentCombatRules::LessonPower(Unarmed.Visuals), 0.f);
+        for (const FName Weapon : {Lesson.Staff, SwordId})
+        {
+            Opponent.EquipmentIds = {Weapon};
+            FSnapshotResolvedBuild Build;
+            if (!SnapshotLoadout::Resolve(Opponent, {}, Build, Town.Error, nullptr, false)) return false;
+            FCombatRoundUnitView Entry;
+            Entry.UnitId = 1;
+            TArray<FCombatRoundSkill> Actions;
+            TSet<FSoftObjectPath> Replaced;
+            if (!RunWeaponActives::Append(Build.Visuals, Entry, Actions, Replaced, Town.Error, Opponent.TownEffects) || !CheckAction(Actions, true)) return false;
+            TestEqual(TEXT("상대의 수업은 일반·마법 피해 중 큰 값을 사용"), EquipmentCombatRules::LessonPower(Build.Visuals), Weapon == SwordId ? 10.f : Lesson.Magic);
+        }
+    }
     return true;
 }
 

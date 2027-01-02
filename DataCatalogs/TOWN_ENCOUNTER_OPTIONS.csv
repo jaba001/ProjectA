@@ -57,3 +57,6 @@ Spring_6,Snow_Spring,6G 넣기,¼ 회복 10% · 절반 20% · 완전 70%,1,0,0,0
 Spring_7,Snow_Spring,7G 넣기,절반 20% · 완전 80%,1,0,0,0,0,0,0,0,-7,,,
 Spring_8,Snow_Spring,8G 넣기,절반 10% · 완전 90%,1,0,0,0,0,0,0,0,-8,,,
 Spring_9,Snow_Spring,9G 넣기,완전 100%,1,0,0,0,0,0,0,0,-9,,,
+Lesson_Fire,School_Lesson,화염 교수 · 불덩이,화상 4 · 주변 1.5m 폭발,1,0,0,0,0,0,0,0,0,,Town.Effect.Lesson.Fire,
+Lesson_Icicle,School_Lesson,냉기 교수 · 고드름 탄환,냉각 2 · 한 명 관통,1,0,0,0,0,0,0,0,0,,Town.Effect.Lesson.Icicle,
+Lesson_Spark,School_Lesson,번개 교수 · 번개탄,감전 6,1,0,0,0,0,0,0,0,0,,Town.Effect.Lesson.Spark,

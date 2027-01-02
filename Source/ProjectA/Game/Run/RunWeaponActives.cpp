@@ -7,6 +7,7 @@
 #include "GAS/CombatGameplayTags.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentTypes.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Misc/PackageName.h"
 #include "ProjectA.h"
 #include "Types/ProjectACsv.h"
@@ -366,7 +367,8 @@ namespace RunWeaponActivesInternal
         }
     }
 
-    bool Build(const FAction& Action, const FRunEquipmentVisual& Weapon, const TArray<FRunEquipmentVisual>& Equipment, int32 UnitId, bool bDualDaggers, FCombatRoundSkill& Skill, FText& Error)
+    bool Build(const FAction& Action, const FRunEquipmentVisual& Weapon, const TArray<FRunEquipmentVisual>& Equipment, int32 UnitId,
+        bool bDualDaggers, FCombatRoundSkill& Skill, FText& Error, bool bLesson)
     {
         const bool bDualVenom = bDualDaggers && Action.Tag == ResolveTag(TEXT("Skill.Active.Venom"));
         const FAction* Animation = bDualVenom ? GetCatalog().Actions.Find(ResolveTag(TEXT("Skill.Active.Twin"))) : &Action;
@@ -388,10 +390,11 @@ namespace RunWeaponActivesInternal
         Skill.ProjectileMeshTransform = Art.ProjectileMeshTransform;
         Skill.WindupSeconds = Action.Windup;
         Skill.CooldownSeconds = Action.Charge;
-        Skill.MPCost = Action.MP;
+        Skill.MPCost = bLesson ? 0 : Action.MP;
         Skill.AmmoCost = Action.Ammo;
         Skill.EffectTags = Action.Tags;
         Skill.EffectTags.AddTag(Action.Tag);
+        if (bLesson) Skill.EffectTags.AddTag(ProjectACombatTags::Skill_Town_Lesson);
         if (Action.Status.Status.IsValid()) Skill.StatusApplications.Add(Action.Status);
         Skill.EquipmentStatusScales = Action.StatusScales;
         Skill.KnockbackCm = Action.Knockback * 100.f;
@@ -563,13 +566,23 @@ RunWeaponActives::FPreview RunWeaponActives::PreviewEquipped(const FCombatRoundS
     return BuildPreview(Action, &Shown);
 }
 
-bool RunWeaponActives::Append(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundUnitView& Entry, TArray<FCombatRoundSkill>& Skills, TSet<FSoftObjectPath>& Replaced, FText& Error)
+bool RunWeaponActives::Append(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundUnitView& Entry, TArray<FCombatRoundSkill>& Skills, TSet<FSoftObjectPath>& Replaced,
+    FText& Error, const FGameplayTagContainer& TownEffects)
 {
     using namespace RunWeaponActivesInternal;
     const FCatalog& Catalog = GetCatalog();
     if (!Catalog.bLoaded)
     {
         Error = FText::FromString(TEXT("무기 액티브 목록을 불러오지 못했습니다."));
+        return false;
+    }
+    const FGameplayTag Lesson = RunTownEffects::Lesson(TownEffects);
+    const FAction* Learned = Catalog.Actions.Find(Lesson);
+    if (Lesson.IsValid()
+        && (!Learned || !Learned->Tags.HasTag(ProjectACombatTags::Skill_Attack_Magic)
+            || Learned->Ammo != 0))
+    {
+        Error = FText::FromString(TEXT("마법학교에서 배운 주문 정보를 확인할 수 없습니다."));
         return false;
     }
     const SIZE_T WeaponCount = Algo::CountIf(Equipment, [](const FRunEquipmentVisual& Item) { return EquipmentCombatRules::IsDamageWeapon(Item.ItemTags); });
@@ -589,13 +602,20 @@ bool RunWeaponActives::Append(const TArray<FRunEquipmentVisual>& Equipment, FCom
             if (Action->Tags.HasTag(ResolveTag(TEXT("Skill.Trigger.Dual"))) && DaggerCount != 2) continue;
             if (Action->Tags.HasTag(ResolveTag(TEXT("Skill.Trigger.SingleHand"))) && DaggerCount != 1) continue;
             FCombatRoundSkill Skill;
-            if (!Build(*Action, Weapon, Equipment, Entry.UnitId, DaggerCount == 2, Skill, Error)) return false;
+            if (!Build(*Action, Weapon, Equipment, Entry.UnitId, DaggerCount == 2, Skill, Error, Tag == Lesson)) return false;
             Entry.SkillIds.Add(Skill.SkillId);
             Skills.Add(MoveTemp(Skill));
         }
         if (!bManaged) continue;
         for (const FSoftObjectPath& Path : Weapon.WeaponSkillAssets) Replaced.Add(Path);
         for (const FSoftObjectPath& Path : EquipmentCombatRules::GetIntrinsicSkills(Weapon.ItemTags)) Replaced.Add(Path);
+    }
+    if (Learned && !Entry.SkillIds.Contains(Lesson.GetTagName()))
+    {
+        FCombatRoundSkill Skill;
+        if (!Build(*Learned, FRunEquipmentVisual(), Equipment, Entry.UnitId, false, Skill, Error, true)) return false;
+        Entry.SkillIds.Add(Skill.SkillId);
+        Skills.Add(MoveTemp(Skill));
     }
     return true;
 }

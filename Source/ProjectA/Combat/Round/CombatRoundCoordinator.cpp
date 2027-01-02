@@ -345,8 +345,8 @@ void ACombatRoundCoordinator::CollectParticipants(ACombatManager* InManager)
 bool ACombatRoundCoordinator::AppendUnitSkills(AUnitBase* Unit, URunStateSubsystem* Run, const FSoftObjectPath& UnarmedSkillPath, float DefaultCooldown, FCombatRoundUnitView& Entry, FText& OutError)
 {
     TSet<FSoftObjectPath> Replaced;
-    if (Unit->CharacterEquipment && !RunWeaponActives::Append(Unit->CharacterEquipment->GetEquipment(), Entry, Skills, Replaced, OutError)) return false;
-    if (!Entry.SkillIds.IsEmpty()) Replaced.Add(UnarmedSkillPath);
+    if (Unit->CharacterEquipment && !RunWeaponActives::Append(Unit->CharacterEquipment->GetEquipment(), Entry, Skills, Replaced, OutError, Unit->GetTownEffects())) return false;
+    if (!Replaced.IsEmpty()) Replaced.Add(UnarmedSkillPath);
     for (USkillDefinitionDataAsset* Definition : Unit->GetEquippedSkillDataAssets())
     {
         if (!IsValid(Definition) || Replaced.Contains(FSoftObjectPath(Definition))) continue;

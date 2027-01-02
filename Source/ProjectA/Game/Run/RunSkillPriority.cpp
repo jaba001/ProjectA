@@ -62,8 +62,8 @@ bool RunSkillPriority::Collect(const FRunPartyMember& Member, const TArray<FRunE
     FCombatRoundUnitView Entry;
     Entry.UnitId = 0;
     TSet<FSoftObjectPath> Replaced;
-    if (!RunWeaponActives::Append(Equipment, Entry, Actions, Replaced, Error)) return false;
-    if (!Actions.IsEmpty()) Replaced.Add(GetDefault<UPartyDefinitionDataAsset>()->UnarmedStartingSkill.ToSoftObjectPath());
+    if (!RunWeaponActives::Append(Equipment, Entry, Actions, Replaced, Error, Member.TownGrowth.Effects)) return false;
+    if (!Replaced.IsEmpty()) Replaced.Add(GetDefault<UPartyDefinitionDataAsset>()->UnarmedStartingSkill.ToSoftObjectPath());
     const float DefaultCooldown = FMath::Clamp(GetDefault<UProjectAAutoBattleSettings>()->DefaultSkillCooldownSeconds, 0.1f, 60.f);
     for (const FSoftObjectPath& Path : Member.Skills)
     {

@@ -33,7 +33,7 @@ bool UCombatCheckpointLibrary::IsLegacyMonsterSpell(const FCombatCheckpointData&
 }
 
 bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& Checkpoint, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules,
-    const TMap<int32, TArray<FRunEquipmentVisual>>* ActiveEquipment)
+    const TMap<int32, TArray<FRunEquipmentVisual>>* ActiveEquipment, const TMap<int32, FGameplayTagContainer>* ActiveTownEffects)
 {
     OutError = NSLOCTEXT("CombatCheckpoint", "RoundPlans", "저장된 준비 계획·대상·비용이 현재 전투 상태와 일치하지 않습니다.");
     FState State;
@@ -60,7 +60,8 @@ bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& 
             FCombatRoundUnitView Entry;
             Entry.UnitId = Unit.UnitId;
             FText SkillError;
-            if (!RunWeaponActives::Append(*Equipment, Entry, State.Skills, Replaced, SkillError)) return false;
+            const FGameplayTagContainer Effects = ActiveTownEffects ? ActiveTownEffects->FindRef(Unit.UnitId) : FGameplayTagContainer();
+            if (!RunWeaponActives::Append(*Equipment, Entry, State.Skills, Replaced, SkillError, Effects)) return false;
             if (!Entry.SkillIds.Contains(Unit.Command.SkillId)) return false;
             Unit.SkillIds = MoveTemp(Entry.SkillIds);
         }

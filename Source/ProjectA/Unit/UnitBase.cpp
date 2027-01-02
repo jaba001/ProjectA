@@ -698,6 +698,7 @@ void AUnitBase::SetCurrentTile(ACombatGridTile* NewTile)
 float AUnitBase::GetAttackStatBonus(const FGameplayTagContainer& SkillTags) const
 {
     if (!AttributeSet) return 0.0f;
+    if (SkillTags.HasTagExact(ProjectACombatTags::Skill_Town_Lesson)) return FMath::Max(AttributeSet->GetStrength(), AttributeSet->GetIntelligence());
     float Bonus = 0.0f;
     if (SkillTags.HasTag(ProjectACombatTags::Skill_Attack_Melee)) Bonus += AttributeSet->GetStrength();
     if (SkillTags.HasTag(ProjectACombatTags::Skill_Attack_Magic)) Bonus += AttributeSet->GetIntelligence();

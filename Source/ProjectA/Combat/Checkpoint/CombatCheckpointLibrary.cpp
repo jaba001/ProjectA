@@ -1,6 +1,7 @@
 #include "Combat/Checkpoint/CombatCheckpointLibrary.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Combat/Round/CombatPlanValidator.h"
 #include "Unit/UnitDataRules.h"
 #include "Combat/Library/CombatTargetingLibrary.h"
@@ -63,6 +64,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
     const int32 EnemyLimit = Checkpoint.bWorldPveEnemies ? CombatRoundRules::MaxPveEnemies : 4;
     const bool bLegacyOffline = Checkpoint.Identity.Origin == ERunIdentityOrigin::LegacyOffline;
     TMap<int32, TArray<FRunEquipmentVisual>> ActiveEquipment;
+    TMap<int32, FGameplayTagContainer> ActiveTownEffects;
     TMap<int32, TArray<FRunEquipmentVisual>> OpponentEquipment;
     if (Checkpoint.SchemaVersion < 1
         || Checkpoint.SchemaVersion > CurrentSchemaVersion
@@ -188,6 +190,8 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             if (!Member
                 || PartySlots.Contains(Unit.PartySlot)
                 || Member->CharacterId != Unit.CharacterId
+                || !RunTownEffects::ValidateTags(Unit.TownEffects)
+                || RunTownEffects::Lesson(Member->TownGrowth.Effects) != RunTownEffects::Lesson(Unit.TownEffects)
                 || Member->SkillPriority != Unit.SkillPriority
                 || Member->OwnerAccountId != Unit.OwnerAccountId
                 || (!bLegacyOffline && !Unit.CharacterId.IsValid())
@@ -200,6 +204,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             {
                 FText EquipmentError;
                 if (!RunEquipmentRules::BuildVisuals(*Member, *Equipment, EquipmentError, false)) return false;
+                ActiveTownEffects.Add(Unit.RoundUnitId, Member->TownGrowth.Effects);
             }
             if (!FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member->Appearance, &Unit.Appearance, 0)) return false;
             LivingPlayers += !Unit.bDead ? 1 : 0;
@@ -318,6 +323,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             // 현재 HP, MP와 위치는 전투 중 바뀔 수 있지만 원래 빌드는 고정됩니다.
             const FPartySnapshotMember& Member = Checkpoint.OpponentSnapshot.Members[MemberIndex++];
             if (Member.SkillPriority != Unit.SkillPriority) return false;
+            if (!RunTownEffects::ValidateTags(Unit.TownEffects) || RunTownEffects::Lesson(Member.TownEffects) != RunTownEffects::Lesson(Unit.TownEffects)) return false;
             if (!FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member.Appearance, &Unit.Appearance, 0)) return false;
             // Compare against the build after equipment, exactly as the encounter spawned it.
             // 전투 생성과 똑같이 장비를 적용한 뒤의 빌드와 비교합니다.
@@ -336,7 +342,11 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             // 행동 검증에는 무기 스킬을 예약한 유닛만 전달하고 복구용 장비는 장착한 상대 전원에 대해 보관합니다.
             if (OutOpponentEquipment && bRound
                 && Build.bHasLoadout) OpponentEquipment.Add(Unit.RoundUnitId, Build.Visuals);
-            if (TArray<FRunEquipmentVisual>* Equipment = ActiveEquipment.Find(Unit.RoundUnitId)) *Equipment = MoveTemp(Build.Visuals);
+            if (TArray<FRunEquipmentVisual>* Equipment = ActiveEquipment.Find(Unit.RoundUnitId))
+            {
+                *Equipment = MoveTemp(Build.Visuals);
+                ActiveTownEffects.Add(Unit.RoundUnitId, Member.TownEffects);
+            }
             for (int32 SkillIndex = 0; SkillIndex < Build.Skills.Num(); ++SkillIndex)
             {
                 const USkillDefinitionDataAsset* Skill = Build.Skills[SkillIndex];
@@ -355,7 +365,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             return false;
         }
     }
-    if (bRound && !CombatPlanValidation::ValidateCheckpointPlans(Checkpoint, OutError, WeaponSkillRules, &ActiveEquipment)) return false;
+    if (bRound && !CombatPlanValidation::ValidateCheckpointPlans(Checkpoint, OutError, WeaponSkillRules, &ActiveEquipment, &ActiveTownEffects)) return false;
     if (OutOpponentEquipment) *OutOpponentEquipment = MoveTemp(OpponentEquipment);
     OutError = FText::GetEmpty();
     return true;

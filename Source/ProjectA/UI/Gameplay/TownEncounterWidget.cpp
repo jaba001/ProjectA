@@ -6,12 +6,15 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Controller/GameplayPlayerController.h"
+#include "GAS/CombatGameplayTags.h"
 #include "Game/GameState/GameplayViewTypes.h"
+#include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunMirageShop.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownEncounters.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunWorkshop.h"
 #include "ProjectA.h"
 #include "UI/Gameplay/GoldInterestTooltipWidget.h"
@@ -42,6 +45,39 @@ namespace
     const FRunShopBuyerView* FindResources(const FGameplayViewState& View, FGuid Id)
     {
         return View.ResourceViews.FindByPredicate([Id](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Id; });
+    }
+
+    struct FLessonPreview
+    {
+        FText Description;
+        FText Detail;
+        FText Tooltip;
+        bool bFromWeapon = false;
+    };
+
+    bool PreviewLesson(const TArray<FRunEquipmentVisual>& Equipment, const FRunPartyPortraitView& Profile, const FGameplayTagContainer& Effects,
+        const FOption& Option, FLessonPreview& Out, FText& Error)
+    {
+        // Resolve one hypothetical lesson at a time without changing the learner or rolling a new weapon.
+        // 수강자의 상태나 무기를 바꾸지 않고 각 수업만 적용한 상태로 미리 봅니다.
+        FGameplayTagContainer Proposed = Effects;
+        Proposed.AddTag(Option.Effect);
+        FCombatRoundUnitView Unit;
+        Unit.UnitId = 0;
+        TArray<FCombatRoundSkill> Actions;
+        TSet<FSoftObjectPath> Replaced;
+        if (!RunWeaponActives::Append(Equipment, Unit, Actions, Replaced, Error, Proposed)) return false;
+        const FCombatRoundSkill* Lesson = Actions.FindByPredicate([](const FCombatRoundSkill& Skill) { return Skill.EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_Lesson); });
+        if (!Lesson) return false;
+        const RunWeaponActives::FPreview Preview = RunWeaponActives::PreviewEquipped(*Lesson, &Equipment);
+        if (!Preview.Tag.IsValid()) return false;
+        const float Damage = (EquipmentCombatRules::LessonPower(Equipment) + FMath::Max(Profile.Strength, Profile.Intelligence)) * Lesson->Variant.PowerScale;
+        Out.Description = FText::Format(FText::FromString(TEXT("마법 피해 {0} · 기본 효과 {1}")), FText::AsNumber(Damage), Option.Description);
+        Out.Detail = Preview.Values;
+        Out.bFromWeapon = Equipment.ContainsByPredicate([&Preview](const FRunEquipmentVisual& Item) { return Item.ItemTags.HasTagExact(Preview.Tag); });
+        const FText Source = FText::FromString(Out.bFromWeapon ? TEXT("무기와 같은 스킬입니다. 배우면 하나로 합쳐지고 MP를 쓰지 않습니다.") : TEXT("MP 무료 · 무기를 바꿔도 계속 사용합니다."));
+        Out.Tooltip = FText::Join(FText::FromString(TEXT("\n")), TArray<FText>{Preview.Name, Out.Description, Preview.Values, Preview.Condition, Source});
+        return true;
     }
 
     bool IsWorkshop(EMode Mode)
@@ -190,6 +226,26 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     const FRunPartyMember* Target = View.FindCreatedMember(SelectedTarget);
     const FOption* Option = Encounter->FindOption(SelectedOption);
     const auto Owns = [](const FRunPartyMember& Member, const FOption& Entry) { return Entry.Effect.IsValid() && Member.TownGrowth.Effects.HasTagExact(Entry.Effect); };
+    static const FGameplayTag LessonTag = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Lesson"));
+    const bool bLessons = Encounter->Options.ContainsByPredicate([](const FOption& Entry) { return Entry.Effect.MatchesTag(LessonTag); });
+    const FRunPartyPortraitView* Learner = bLessons ? View.FindPartyPortrait(Id) : nullptr;
+    TArray<FRunEquipmentVisual> LessonEquipment;
+    FGameplayTagContainer OtherEffects;
+    FText LessonStatus;
+    FText LessonDetail;
+    if (bLessons)
+    {
+        for (const FGameplayTag& Effect : Guest->TownGrowth.Effects) if (!Effect.MatchesTag(LessonTag)) OtherEffects.AddTag(Effect);
+        FText Error;
+        if (!Learner || !RunEquipmentRules::BuildVisuals(*Guest, LessonEquipment, Error, false))
+        {
+            Learner = nullptr;
+            LessonStatus = Error.IsEmpty() ? FText::FromString(TEXT("현재 장비와 능력치를 확인할 수 없습니다.")) : Error;
+        }
+        else if (Guest->CurrentHP <= 0.f) LessonStatus = FText::FromString(TEXT("쓰러진 캐릭터는 수업을 들을 수 없습니다."));
+        else if (!Guest->bPlayerControlled && !View.bPersonalTown) LessonStatus = FText::FromString(TEXT("직접 조작하는 캐릭터만 수업을 들을 수 있습니다."));
+        else if (Guest->TownGrowth.Effects.HasTag(LessonTag)) LessonStatus = FText::FromString(TEXT("이미 특별 수업을 들었습니다."));
+    }
     int32 Rows = 0;
     const bool bSingle = Encounter->Mode == EMode::Choose && Encounter->Options.Num() == 1;
     for (const FOption& Entry : Encounter->Options)
@@ -205,7 +261,29 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
         const bool bSelected = bDraw ? State->Last.OptionId == Entry.Id : SelectedOption == Entry.Id;
         // A single choice shows its long text wrapped beside the stats instead of shrinking into the row.
         // 선택지가 하나면 긴 설명을 줄에 욱여넣지 않고 능력치 옆에 여러 줄로 보여 줍니다.
-        Row->Show(Entry.Name, bSingle ? FText::GetEmpty() : Entry.Description, Note, bSelected, !bDraw && !bOwned && bCanUse);
+        FText Description = bSingle ? FText::GetEmpty() : Entry.Description;
+        bool bSelectable = !bDraw && !bOwned
+            && bCanUse;
+        if (Entry.Effect.MatchesTag(LessonTag))
+        {
+            FLessonPreview Preview;
+            FText Error;
+            if (Learner && PreviewLesson(LessonEquipment, *Learner, OtherEffects, Entry, Preview, Error))
+            {
+                Description = Preview.Description;
+                if (!bOwned) Note = FText::FromString(Preview.bFromWeapon ? TEXT("무기 보유") : TEXT("MP 무료"));
+                if (bSelected) LessonDetail = Preview.Detail;
+                Row->SetToolTipText(Preview.Tooltip);
+                bSelectable &= LessonStatus.IsEmpty() && !bWaiting;
+            }
+            else
+            {
+                Description = Error.IsEmpty() ? FText::FromString(TEXT("수업 정보를 불러올 수 없습니다.")) : Error;
+                if (bSelected && LessonStatus.IsEmpty()) LessonStatus = Description;
+                bSelectable = false;
+            }
+        }
+        Row->Show(Entry.Name, Description, Note, bSelected, bSelectable);
         Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickOption, Entry.Id);
     }
     if (Encounter->bPartyTarget)
@@ -228,6 +306,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     for (int32 Index = Rows; Index < OptionList->GetChildrenCount(); ++Index) OptionList->GetChildAt(Index)->SetVisibility(ESlateVisibility::Collapsed);
 
     RefreshStats(View, Target ? *Target : *Guest, bUsesLeft && Target ? Option : nullptr, bSingle ? Encounter->Options[0].Description : FText::GetEmpty());
+    if (!LessonDetail.IsEmpty()) StatEffects->SetText(LessonDetail);
     if (Encounter->Mode == EMode::Spring)
     {
         StatHealth->SetText(FText::Format(FText::FromString(TEXT("HP {0} / {1}")), Guest->CurrentHP, Resources->MaxHP));
@@ -252,6 +331,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     else if (!bUsesLeft) Status = FText::FromString(TEXT("이 마을에서는 모두 이용했습니다."));
     else if (State->bClosedByTiming) Status = FText::FromString(OpensAfterQuest(*State, *Encounter) ? TEXT("퀘스트를 마치고 돌아오면 열립니다.") : TEXT("퀘스트를 떠나기 전에만 이용할 수 있습니다."));
     else if (!bCanUse) Status = FText::FromString(TEXT("지금은 이용할 수 없습니다."));
+    else if (!LessonStatus.IsEmpty()) Status = LessonStatus;
     else if (bWager && Balanced < 1) Status = FText::FromString(TEXT("걸 골드가 없습니다."));
     else if (Encounter->Mode != EMode::Draw && !Option) Status = FText::FromString(bWager ? TEXT("홀이나 짝을 고르세요.") : TEXT("하나를 고르세요."));
     else if (Encounter->bPairTarget && !SelectedPartner.IsValid()) Status = FText::FromString(TEXT("이을 두 명을 고르세요."));

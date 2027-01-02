@@ -60,6 +60,7 @@ namespace EquipmentCombatRules
     // 착용 장비 전체에서 한 피해 채널을 합산합니다. 채널은 Skill.Element.Physical, Skill.Attack.Magic 또는 장비 상태 태그입니다.
     // 손에 든 피해 무기는 스킬이 쓰는 슬롯의 것만 세고 슬롯을 지정하지 않으면 양손을 평균하며, 나머지 장비는 모두 더합니다.
     PROJECTA_API float ChannelPower(const TArray<FRunEquipmentVisual>& Equipment, FGameplayTag Slot, FGameplayTag Channel);
+    PROJECTA_API float LessonPower(const TArray<FRunEquipmentVisual>& Equipment);
 
     // Physical channel total for a skill that needs a damage weapon; false when the slot holds none.
     // 피해 무기가 필요한 스킬의 물리 채널 합계이며 해당 슬롯에 피해 무기가 없으면 false입니다.

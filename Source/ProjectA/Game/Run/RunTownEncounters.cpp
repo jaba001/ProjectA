@@ -975,6 +975,11 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
     const FOption* Option = Encounter->Mode == EMode::Draw ? DrawOption(*Encounter, Random) : Encounter->FindOption(Command.OptionId);
     OutError = FText::FromString(TEXT("고를 수 없는 선택지입니다."));
     if (!Option) return false;
+    if (!State.bPerCharacter && !Member.bPlayerControlled)
+    {
+        const RunTownEffects::FRule* Rule = RunTownEffects::Find(Option->Effect);
+        if (Rule && Rule->LessonSkill.IsValid()) return false;
+    }
     OutError = FText::FromString(TEXT("이미 가진 효과는 다시 받을 수 없습니다."));
     if (Option->Effect.IsValid() && Member.TownGrowth.Effects.HasTagExact(Option->Effect)) return false;
     OutError = FText::FromString(TEXT("이미 가진 전직과 함께 가질 수 없습니다."));

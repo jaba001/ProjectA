@@ -23,7 +23,7 @@ namespace RunItemAiRules
     PROJECTA_API FText Description(const TArray<FGameplayTag>& Rules);
 
     PROJECTA_API bool CanAssignAlly(const FRunPartyMember& Member);
-    PROJECTA_API int32 ResolveAllySlot(const FRunPartyMember& Member, TConstArrayView<FRunPartyMember> Party);
+    PROJECTA_API int32 ResolveAllySlot(const FRunPartyMember& Member, TConstArrayView<FRunPartyMember> Party, bool bRequireAlive = true);
     PROJECTA_API FGuid ChooseCompanionAlly(const FRunPartyMember& Member, TConstArrayView<FRunPartyMember> Party);
 }
 

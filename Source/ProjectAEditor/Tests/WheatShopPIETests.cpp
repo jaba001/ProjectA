@@ -128,6 +128,7 @@ namespace WheatShopPIE
         BathCombat,
         Encounter,
         SpringChoice,
+        LessonSkills,
         EncounterBoard,
         EncounterCombat,
         Teardown
@@ -1160,6 +1161,83 @@ namespace WheatShopPIE
                 : RunWorkshop::Rank(*Reward) == 0 && !Receipt->WorkshopInputs.Contains(Reward->ItemId));
         }
 
+        bool PickSchoolLesson(UTownEncounterWidget* Screen, const FGameplayViewState& View, const RunTownEncounters::FEncounter& Encounter)
+        {
+            const FRunPartyMember* Student = View.FindCreatedMember(BathGuest);
+            const auto* List = Cast<UVerticalBox>(Screen->GetWidgetFromName(TEXT("OptionList")));
+            if (!Test->TestTrue(TEXT("본인이 세 수업 중 하나를 방문당 한 번 배운다"), Student && Student->bPlayerControlled && List
+                && Encounter.Mode == RunTownEncounters::EMode::Choose && !Encounter.bPartyTarget && !Encounter.bPairTarget
+                && Encounter.Uses == 1 && Encounter.Options.Num() == 3)) return false;
+            TArray<FRunEquipmentVisual> Gear;
+            FText Error;
+            if (!Test->TestTrue(TEXT("수업 전 장착 장비 확인"), RunEquipmentRules::BuildVisuals(*Student, Gear, Error, false))) return false;
+            ExpectedGold = Student->Gold;
+            ExpectedLessonEffects = Student->TownGrowth.Effects;
+            int32 Choice = INDEX_NONE;
+            for (const TCHAR* School : {TEXT("Icicle"), TEXT("Fire"), TEXT("Spark")})
+            {
+                const FName Id(*FString::Printf(TEXT("Lesson_%s"), School));
+                const int32 Index = Encounter.Options.IndexOfByPredicate([Id](const RunTownEncounters::FOption& Entry) { return Entry.Id == Id; });
+                if (!Test->TestTrue(Id.ToString(), Index != INDEX_NONE)) return false;
+                const auto& Option = Encounter.Options[Index];
+                const auto* Row = Cast<UTownEncounterOption>(List->GetChildAt(Index));
+                const auto* Name = Row ? Cast<UTextBlock>(Row->GetWidgetFromName(TEXT("OptionName"))) : nullptr;
+                const FGameplayTag Effect = FGameplayTag::RequestGameplayTag(FName(*FString::Printf(TEXT("Town.Effect.Lesson.%s"), School)), false);
+                const FGameplayTag Skill = FGameplayTag::RequestGameplayTag(FName(*FString::Printf(TEXT("Skill.Active.%s"), School)), false);
+                if (!Test->TestTrue(Id.ToString() + TEXT(" 무료 수업과 효과가 일치한다"), Option.Gold == 0 && Effect.IsValid() && Option.Effect == Effect
+                    && Skill.IsValid() && RunEncounterPIE::IsWidgetVisible(Row) && Name && Name->GetText().EqualTo(Option.Name))) return false;
+                // Pick a spell the current weapon does not grant so combat must obtain it from the lesson.
+                // 전투에서 수업으로 추가된 스킬을 구분하기 위해 현재 무기에 없는 주문을 고릅니다.
+                if (Choice != INDEX_NONE || Gear.ContainsByPredicate([Skill](const FRunEquipmentVisual& Item) { return Item.ItemTags.HasTagExact(Skill); })) continue;
+                Choice = Index;
+                LessonOption = Id;
+                LessonSkill = Skill;
+                ExpectedLessonEffects.AddTag(Effect);
+            }
+            return Test->TestTrue(TEXT("장비에 없는 주문을 수업에서 선택"), Choice != INDEX_NONE) && PickEncounterRow(Screen, Choice);
+        }
+
+        bool CheckSchoolLesson(UTownEncounterWidget* Screen, const FGameplayViewState& View)
+        {
+            const FRunPartyMember* Student = View.FindCreatedMember(BathGuest);
+            const UWidget* Use = Screen->GetWidgetFromName(TEXT("Button_Use"));
+            if (!Test->TestTrue(TEXT("무료로 선택한 수업 하나만 배우고 재수강이 막힌다"), Student && Student->Gold == ExpectedGold
+                && Student->TownGrowth.Effects == ExpectedLessonEffects && Use && !Use->GetIsEnabled())) return false;
+            FText Error;
+            TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
+            if (!Test->TestTrue(TEXT("수강 직후 전용 저장 확인"), Saved.IsValid() && Saved->Identity.RunId == RunId)) return false;
+            const auto* Stored = Saved->Party.FindByPredicate([this](const FRunPartyMember& Member) { return Member.CharacterId == BathGuest; });
+            const auto* Receipt = Saved->TargetRun.TownEncounter.Records.FindByPredicate([this](const FRunTownEncounterRecord& Record)
+            {
+                return Record.Request.CharacterId == BathGuest && Record.Request.EncounterId == TEXT("School_Lesson");
+            });
+            return Test->TestTrue(TEXT("본인의 수강 기록과 장비 외 학습 효과를 함께 저장한다"), Stored && Stored->Gold == ExpectedGold
+                && Stored->TownGrowth.Effects == ExpectedLessonEffects && Receipt && Receipt->Gold == 0
+                && Receipt->Request.TargetId == BathGuest && Receipt->Request.OptionId == LessonOption && Receipt->OptionId == LessonOption);
+        }
+
+        bool CheckLessonSkills(UInventoryWidget* Inventory)
+        {
+            if (!CheckTab(Inventory, TEXT("SkillsPage"))) return false;
+            const auto* List = Cast<UVerticalBox>(Inventory->GetWidgetFromName(TEXT("InventorySkills")));
+            const auto Preview = RunWeaponActives::Preview(FGameplayTagContainer(LessonSkill));
+            if (!Test->TestTrue(TEXT("수업 주문과 가방 스킬 목록 확인"), List && Preview.Num() == 1)) return false;
+            int32 Matching = 0;
+            for (int32 Index = 0; Index < List->GetChildrenCount(); ++Index)
+            {
+                const auto* Row = Cast<UUserWidget>(List->GetChildAt(Index));
+                if (!RunEncounterPIE::IsWidgetVisible(Row)) continue;
+                const auto* Source = Cast<UTextBlock>(Row->GetWidgetFromName(TEXT("SkillSource")));
+                if (!Source || !Source->GetText().ToString().Contains(TEXT("마법학교 특별 수업"))) continue;
+                const auto* Name = Cast<UTextBlock>(Row->GetWidgetFromName(TEXT("SkillName")));
+                const auto* Values = Cast<UTextBlock>(Row->GetWidgetFromName(TEXT("SkillValues")));
+                if (!Test->TestTrue(TEXT("선택한 수업의 스킬명과 MP 무료 표시"), Name && Name->GetText().ToString().Contains(Preview[0].Name.ToString())
+                    && Values && Values->GetText().ToString().Contains(TEXT("MP 무료")))) return false;
+                ++Matching;
+            }
+            return Test->TestEqual(TEXT("수업으로 배운 스킬 한 줄"), Matching, 1);
+        }
+
         bool CheckSpringMenu(UTownEncounterWidget* Screen, const RunTownEncounters::FEncounter& Encounter)
         {
             const UVerticalBox* List = Cast<UVerticalBox>(Screen->GetWidgetFromName(TEXT("OptionList")));
@@ -1237,6 +1315,7 @@ namespace WheatShopPIE
         {
             UWorld* World = Controller->GetWorld();
             if (FParse::Param(FCommandLine::Get(), TEXT("ProjectATownShopReview"))) return VisitTownShop(Controller, Run);
+            const bool bLesson = EncounterTown == FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.MagicSchool"));
             if (Step == EStep::EncounterBoard)
             {
                 if (!Ready(Controller, RunEncounterPIE::FindActiveScreen<URunMapWidget>(Controller))) return false;
@@ -1262,16 +1341,26 @@ namespace WheatShopPIE
                 // A short battle may end before the second look; the first one already checked the units.
                 // 짧은 전투는 두 번째 확인 전에 끝날 수 있으며 유닛 검사는 첫 번째 확인에서 이미 마쳤습니다.
                 if (!bInCombat && bEncounterCombatCaptured) return End();
-                if (!bInCombat || FPlatformTime::Seconds() - StepStart < 7.0) return false;
+                if (!bInCombat || FPlatformTime::Seconds() - StepStart < (bLesson ? 1.0 : 7.0)) return false;
                 const FRunPartyMember* Hero = Run->GetPartyMembers().FindByPredicate([this](const FRunPartyMember& Member) { return Member.CharacterId == BathGuest; });
                 for (const FCombatRoundUnitView& Entry : Round->GetView().Units)
                 {
                     if (!Entry.Unit || Entry.bEnemy
                         || Manager->GetCharacterId(Entry.Unit) != BathGuest) continue;
                     Test->TestTrue(TEXT("전투 유닛에 마을 효과 적용"), Hero && Entry.Unit->GetTownEffects() == Hero->TownGrowth.Effects);
+                    if (bLesson)
+                    {
+                        const FName Id = LessonSkill.GetTagName();
+                        const FCombatRoundSkill* Learned = Round->FindSkill(Id, Entry.UnitId);
+                        if (!Test->TestTrue(TEXT("수강한 본인의 전투 스킬에 무료 주문이 추가된다"), Entry.SkillIds.Contains(Id) && Learned && Learned->MPCost == 0
+                            && Learned->EffectTags.HasTagExact(LessonSkill) && Learned->EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Town.Lesson"), false)))) return End();
+                        Capture(World, TEXT("06_Combat"));
+                        return End();
+                    }
                     const float Size = Hero ? RunTownEffects::Combine(Hero->TownGrowth.Effects).SizeScale : 1.f;
                     Test->TestEqual(TEXT("전투 유닛 크기"), static_cast<float>(Entry.Unit->GetActorScale3D().Z), Size, 0.001f);
                 }
+                if (bLesson) return false;
                 if (!bEncounterCombatCaptured) Capture(World, TEXT("06_Combat"));
                 bEncounterCombatCaptured = true;
                 // Look again once the battle has begun, when cocoons, stealth and transformations show.
@@ -1302,7 +1391,8 @@ namespace WheatShopPIE
             const bool bSpring = RunTownServices::IsHotSpring(EncounterTown);
             const bool bWorkshop = !WorkshopEvent.IsNone();
             const bool bForge = WorkshopEvent == TEXT("Dwarf_Forge");
-            const int32 EventIndex = bWorkshop ? Encounters.IndexOfByKey(WorkshopEvent) : 0;
+            const int32 EventIndex = bLesson ? Encounters.IndexOfByKey(FName(TEXT("School_Lesson"))) : bWorkshop ? Encounters.IndexOfByKey(WorkshopEvent) : 0;
+            if (bLesson && !Test->TestTrue(TEXT("마법학교에 특별 수업이 등장한다"), EventIndex != INDEX_NONE)) return End();
             if (bWorkshop && !Test->TestTrue(TEXT("목표 마을에 공방 사건이 등장한다"), EventIndex != INDEX_NONE)) return End();
             if (bSpring
                 && !Test->TestTrue(TEXT("온천 마을 메뉴의 단독 사건은 회복의 샘물"), Encounters.Num() == 1 && Encounters[0] == TEXT("Snow_Spring"))) return End();
@@ -1347,6 +1437,11 @@ namespace WheatShopPIE
                     if (!PickEncounterRow(Screen, EventIndex) || !Capture(World, TEXT("02_Picked"))) return End();
                 }
                 if (!CheckSpeech(Screen, RunTownEncounters::GetDialogue(EncounterTown, RunTownEncounters::EDialogueScene::EncounterDetail, false, Encounter->Id))) return End();
+                if (bLesson)
+                {
+                    if (!PickSchoolLesson(Screen, View, *Encounter)) return End();
+                    break;
+                }
                 if (bWorkshop)
                 {
                     if (!PickWorkshopMaterials(Screen, View, bForge)) return End();
@@ -1392,6 +1487,7 @@ namespace WheatShopPIE
             case 3:
                 if (Controller->IsTownServicePending() || !Ready(Controller, Screen)) return false;
                 if (bSpring && !CheckSpringResult(Screen, View)) return End();
+                if (bLesson && !CheckSchoolLesson(Screen, View)) return End();
                 if (bWorkshop)
                 {
                     bool bPending = false;
@@ -1422,6 +1518,14 @@ namespace WheatShopPIE
                 break;
             case 5:
                 if (!Ready(Controller, RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller))) return false;
+                if (bLesson)
+                {
+                    UInventoryWidget* Inventory = RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller);
+                    if (Step != EStep::LessonSkills) return Advance(EStep::LessonSkills, Click(Inventory, TEXT("Button_SkillsTab")));
+                    if (!CheckLessonSkills(Inventory) || !Capture(World, TEXT("05_LessonSkills"))) return End();
+                    Controller->RequestToggleInventory();
+                    break;
+                }
                 // The editor may still be compiling the new body's materials when the bag opens.
                 // 가방을 열 때 에디터가 새 몸의 재질을 아직 컴파일하고 있을 수 있어 기다립니다.
                 if (FPlatformTime::Seconds() - StepStart < 8.0) return false;
@@ -1895,6 +1999,9 @@ namespace WheatShopPIE
         FString Output;
         bool bHotSpring;
         FGameplayTag EncounterTown;
+        FName LessonOption;
+        FGameplayTag LessonSkill;
+        FGameplayTagContainer ExpectedLessonEffects;
         FName WorkshopEvent;
         TArray<FGuid> WorkshopMaterials;
         TArray<FGuid> WorkshopInventory;

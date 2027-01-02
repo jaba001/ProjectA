@@ -9,6 +9,7 @@ namespace ProjectACombatTags
     UE_DEFINE_GAMEPLAY_TAG(Skill_Town, "Skill.Town");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Town_Fist, "Skill.Town.Fist");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Town_Claw, "Skill.Town.Claw");
+    UE_DEFINE_GAMEPLAY_TAG(Skill_Town_Lesson, "Skill.Town.Lesson");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Effect_Shield, "Skill.Effect.Shield");
     UE_DEFINE_GAMEPLAY_TAG(Data_Damage, "Data.Damage");
     UE_DEFINE_GAMEPLAY_TAG(Data_Heal, "Data.Heal");

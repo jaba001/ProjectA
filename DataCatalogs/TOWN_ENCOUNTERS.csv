@@ -29,3 +29,4 @@ Capital_Escape,Town.Encounter.Kind.Linked,Town.Theme.Capital,,,,사라진 왕족
 Snow_Spring,Town.Encounter.Kind.General,Town.Theme.Snow,,,,회복의 샘물,샘물,1,0,본인,,,,,,물을 마신다,,HP와 MP를 같은 비율로 회복합니다. 1G마다 완전 회복 확률이 10%p 오릅니다. 방문당 한 번입니다.
 Goblin_Exchange,Town.Encounter.Kind.Fixed,Town.Theme.GoblinJunk,,,,잡동사니 맞교환,맞교환,3,0,본인,,,,,,맞교환,선택한 장비는 사라집니다. 맞교환할까요?,같은 등급의 다른 장비로 바꿉니다. 가방의 흰색부터 보라색까지 맡길 수 있습니다.
 Dwarf_Forge,Town.Encounter.Kind.Fixed,Town.Theme.DwarfMine,,,,장비 합성,합성,0,0,본인,,,,,,합성,선택한 세 장비는 사라집니다. 합성할까요?,같은 등급의 장비 세 개를 녹여 등급을 높입니다. 대성공하면 세 후보 중 하나를 고릅니다.
+School_Lesson,Town.Encounter.Kind.Fixed,Town.Theme.MagicSchool,,,,특별 수업,선택,1,1,본인,,,,,,배운다,이 주문을 배울까요? 모험이 끝날 때까지 바꿀 수 없습니다.,주문 하나를 무료로 배웁니다. 무기를 바꿔도 MP를 쓰지 않고 시전합니다.

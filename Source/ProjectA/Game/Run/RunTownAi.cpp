@@ -119,7 +119,7 @@ float RunTownAi::ScoreOption(const FRules& Rules, const FRunPartyMember& Member,
     const RunTownEffects::FRule* Effect = RunTownEffects::Find(Option.Effect);
     // A character whose owner left keeps the build that owner made, without new permanent classes or curses.
     // 소유자가 떠난 캐릭터는 소유자가 만든 빌드를 유지하고 영구 전직이나 저주를 새로 받지 않습니다.
-    if (!Effect || Option.Effect.MatchesTag(Class)
+    if (!Effect || Effect->LessonSkill.IsValid() || Option.Effect.MatchesTag(Class)
         || Member.TownGrowth.Effects.HasTagExact(Option.Effect)
         || !RunTownEffects::CanReceive(Member.TownGrowth.Effects, Option.Effect)
         || (bCoop && Option.Effect.MatchesTag(RunTownEffects::GetConstraintTag()))) return 0.f;

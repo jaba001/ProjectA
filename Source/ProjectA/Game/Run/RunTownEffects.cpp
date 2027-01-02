@@ -10,6 +10,7 @@
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffect, "Town.Effect");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffectClass, "Town.Effect.Class");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffectConstraint, "Town.Effect.Constraint");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffectLesson, "Town.Effect.Lesson");
 
 namespace
 {
@@ -76,7 +77,7 @@ namespace
                 TEXT("효과 태그"), TEXT("이름"), TEXT("축복"), TEXT("대가"), TEXT("최대 HP 배율"), TEXT("민첩"), TEXT("지능"), TEXT("크기 배율"),
                 TEXT("주는 직접 피해"), TEXT("받는 피해"), TEXT("치명타 확률"), TEXT("흡혈"), TEXT("초당 HP 감소"), TEXT("충전 시간 배율"),
                 TEXT("이동 속도"), TEXT("시작 이동 속도"), TEXT("시작 시간(초)"), TEXT("먼 적 직접 피해"), TEXT("먼 적 거리(m)"),
-                TEXT("전투 골드 배율"), TEXT("리롤 배율"), TEXT("이자 배율"), TEXT("이자 한도 해제"), TEXT("무작위 대상"), TEXT("같은 스킬 연속 금지")
+                TEXT("전투 골드 배율"), TEXT("리롤 배율"), TEXT("이자 배율"), TEXT("이자 한도 해제"), TEXT("무작위 대상"), TEXT("같은 스킬 연속 금지"), TEXT("수업 스킬")
             };
             if (Rows.Num() < 2 || !ProjectACsv::HasExactHeader(Rows, Headers))
             {
@@ -96,11 +97,17 @@ namespace
                     &Rule.Leech, &Rule.DrainPerSecond, &Rule.ChargeScale, &Rule.MoveSpeed, &Rule.OpeningSpeed, &Rule.OpeningSeconds, &Rule.FarDamage,
                     &Rule.FarCm, &Rule.RewardGoldScale, &Rule.RerollScale, &Rule.InterestScale, &Uncapped, &Random, &NoRepeat
                 };
-                static_assert(UE_ARRAY_COUNT(Values) + 4 == UE_ARRAY_COUNT(Headers));
+                static_assert(UE_ARRAY_COUNT(Values) + 5 == UE_ARRAY_COUNT(Headers));
                 bool bValid = Row.Num() == static_cast<int32>(UE_ARRAY_COUNT(Headers));
                 if (bValid) Rule.Tag = FGameplayTag::RequestGameplayTag(FName(Row[0]), false);
+                if (bValid && *Row.Last())
+                {
+                    Rule.LessonSkill = FGameplayTag::RequestGameplayTag(FName(Row.Last()), false);
+                    bValid = Rule.LessonSkill.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active")));
+                }
                 for (int32 Column = 0; bValid && Column < static_cast<int32>(UE_ARRAY_COUNT(Values)); ++Column) bValid = ProjectACsv::ParseDecimalFloat(Row[Column + 4], *Values[Column]);
                 if (!bValid || !Rule.Tag.MatchesTag(TAG_TownEffect)
+                    || Rule.Tag.MatchesTag(TAG_TownEffectLesson) != Rule.LessonSkill.IsValid()
                     || Rules.Contains(Rule.Tag)
                     || Rule.MaxHPScale <= 0.f || Rule.SizeScale <= 0.f || Rule.ChargeScale <= 0.f
                     || Rule.RewardGoldScale < 1.f || Rule.RerollScale < 1.f || Rule.InterestScale < 1.f)
@@ -380,8 +387,19 @@ bool RunTownEffects::FRule::AllowsItem(const FGameplayTagContainer& ItemTags) co
 
 bool RunTownEffects::CanReceive(const FGameplayTagContainer& Effects, FGameplayTag Effect)
 {
+    if (Effect.MatchesTag(TAG_TownEffectLesson) && Effects.HasTag(TAG_TownEffectLesson)) return false;
     const FRule* Rule = Find(Effect);
     return Rule && !Effects.HasTagExact(Effect) && !Effects.HasAnyExact(Rule->Exclusive) && !Combine(Effects).Exclusive.HasTagExact(Effect);
+}
+
+FGameplayTag RunTownEffects::Lesson(const FGameplayTagContainer& Effects)
+{
+    for (const FGameplayTag& Effect : Effects)
+    {
+        if (!Effect.MatchesTag(TAG_TownEffectLesson)) continue;
+        if (const FRule* Rule = Find(Effect)) return Rule->LessonSkill;
+    }
+    return FGameplayTag();
 }
 
 bool RunTownEffects::CanRestoreHP(const FRunPartyMember& Member)
@@ -429,7 +447,14 @@ int32 RunTownEffects::RerollPrice(const FRunPartyMember* Member, int32 Price, bo
 bool RunTownEffects::ValidateTags(const FGameplayTagContainer& Effects)
 {
     if (Effects.Num() > MaximumEffects) return false;
-    for (const FGameplayTag& Effect : Effects) if (!Effect.MatchesTag(TAG_TownEffect)) return false;
+    bool bLearned = false;
+    for (const FGameplayTag& Effect : Effects)
+    {
+        if (!Effect.MatchesTag(TAG_TownEffect)) return false;
+        if (!Effect.MatchesTag(TAG_TownEffectLesson)) continue;
+        if (bLearned || !Find(Effect)) return false;
+        bLearned = true;
+    }
     return true;
 }
 

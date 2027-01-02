@@ -484,7 +484,9 @@ void ACombatRoundProjectile::FinalBlast()
     float BasePower = Definition.Power;
     if (Source->CharacterEquipment)
     {
-        BasePower = FMath::Max(BasePower, EquipmentCombatRules::ChannelPower(Source->CharacterEquipment->GetEquipment(), FGameplayTag(), ProjectACombatTags::Skill_Attack_Magic));
+        const auto& Gear = Source->CharacterEquipment->GetEquipment();
+        if (Definition.EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_Lesson)) BasePower = EquipmentCombatRules::LessonPower(Gear);
+        else BasePower = FMath::Max(BasePower, EquipmentCombatRules::ChannelPower(Gear, FGameplayTag(), ProjectACombatTags::Skill_Attack_Magic));
     }
     const float Power = (BasePower + Source->GetAttackStatBonus(Definition.Variant.OriginalTags)) * Definition.Variant.PowerScale * 0.35f / 0.9f;
     const auto Params = CombatCollisionPolicy::WorldQuery(GetWorld(), this);

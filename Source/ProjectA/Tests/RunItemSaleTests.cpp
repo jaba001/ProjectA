@@ -571,6 +571,8 @@ bool FRunTacticAllyTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("불완전한 복제 조는 다른 조에서 대상을 빌리지 않는다"), Catalog.ResolveMirrorAllySlot(Mirror, Mirror.Members[2]), INDEX_NONE);
     Party[1].CurrentHP = 0.f;
     TestEqual(TEXT("지정 동료가 사망하면 기본 전술을 쓴다"), RunItemAiRules::ResolveAllySlot(Party[0], Party), INDEX_NONE);
+    TestEqual(TEXT("전멸 후 저장해도 상대는 출전 당시 지정 동료를 유지한다"), Catalog.ResolveMirrorAllySlot(Mirror, Mirror.Members[0]), 1);
+    TestEqual(TEXT("출전하지 않은 동료는 전멸 후에도 지정하지 않는다"), Catalog.ResolveMirrorAllySlot(Mirror, Mirror.Members[2]), INDEX_NONE);
     Command.AllyId.Invalidate();
     TestFalse(TEXT("오래된 장비 버전으로 해제할 수 없다"), Submit());
     Command.ExpectedRevision = Party[0].Equipment.Revision;

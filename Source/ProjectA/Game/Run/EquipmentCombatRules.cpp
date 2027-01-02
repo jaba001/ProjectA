@@ -62,14 +62,14 @@ namespace EquipmentCombatRules
     }
 }
 
-float EquipmentCombatRules::ChannelPower(const TArray<FRunEquipmentVisual>& Equipment, FGameplayTag Slot, FGameplayTag Channel)
+static float CollectChannelPower(const TArray<FRunEquipmentVisual>& Equipment, FGameplayTag Slot, FGameplayTag Channel, bool bSumWeapons)
 {
     float Weapons = 0.f;
     float Others = 0.f;
     int32 Count = 0;
     for (const FRunEquipmentVisual& Item : Equipment)
     {
-        const bool bWeapon = IsHandWeapon(Item);
+        const bool bWeapon = EquipmentCombatRules::IsHandWeapon(Item);
         float Value = 0.f;
         if (Channel == ProjectACombatTags::Skill_Element_Physical)
         {
@@ -94,7 +94,19 @@ float EquipmentCombatRules::ChannelPower(const TArray<FRunEquipmentVisual>& Equi
         Weapons += Value;
         ++Count;
     }
-    return (Count > 0 ? Weapons / Count : 0.f) + Others;
+    return (Count > 0 && !bSumWeapons ? Weapons / Count : Weapons) + Others;
+}
+
+float EquipmentCombatRules::ChannelPower(const TArray<FRunEquipmentVisual>& Equipment, FGameplayTag Slot, FGameplayTag Channel)
+{
+    return CollectChannelPower(Equipment, Slot, Channel, false);
+}
+
+float EquipmentCombatRules::LessonPower(const TArray<FRunEquipmentVisual>& Equipment)
+{
+    const float Physical = CollectChannelPower(Equipment, FGameplayTag(), ProjectACombatTags::Skill_Element_Physical, true);
+    const float Magic = CollectChannelPower(Equipment, FGameplayTag(), ProjectACombatTags::Skill_Attack_Magic, true);
+    return FMath::Max(Physical, Magic);
 }
 
 bool EquipmentCombatRules::ResolveDamage(const TArray<FRunEquipmentVisual>& Equipment, FGameplayTag Slot, float& OutDamage)

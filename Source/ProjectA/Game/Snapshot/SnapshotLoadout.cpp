@@ -100,7 +100,9 @@ int32 FSnapshotItemCatalog::ResolveMirrorAllySlot(const FPartySnapshot& Snapshot
     const TConstArrayView<FRunPartyMember> Party = GetMirrorParty();
     const FRunPartyMember* Source = Party.FindByPredicate([&Member](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.SlotIndex == Member.GetMirrorSourceSlot(); });
     if (!Source) return INDEX_NONE;
-    const int32 AllySlot = RunItemAiRules::ResolveAllySlot(*Source, Party);
+    // Snapshot membership records who deployed, even when a later save already contains the defeat.
+    // 패배가 저장된 뒤에도 출전 당시 생존자는 복제 편성으로 판정합니다.
+    const int32 AllySlot = RunItemAiRules::ResolveAllySlot(*Source, Party, false);
     if (AllySlot == INDEX_NONE) return INDEX_NONE;
     // The nth copy of a source may only use the nth copy of its ally. An incomplete last group falls back to normal tactics.
     // 원본의 n번째 사본은 동료의 n번째 사본만 지정하며 마지막 조에 짝이 없으면 기본 전술로 돌아갑니다.
@@ -195,7 +197,8 @@ bool SnapshotLoadout::Resolve(const FPartySnapshotMember& Member, const TArray<T
     OutBuild.Stats = Member.Stats;
     OutBuild.Skills = InnateSkills;
     const RunTownEffects::FRule Town = RunTownEffects::Combine(Member.TownEffects);
-    const bool bTownLoadout = Town.Look != RunTownEffects::ELook::None || !Town.Skill.IsNull() || !Town.FormSkill.IsNull();
+    const bool bTownLoadout = Town.Look != RunTownEffects::ELook::None || !Town.Skill.IsNull()
+        || !Town.FormSkill.IsNull() || RunTownEffects::Lesson(Member.TownEffects).IsValid();
     if (Member.EquipmentIds.IsEmpty() && !bTownLoadout) return ApplyTownEffects(Member.TownEffects, OutBuild.Stats, OutError);
     FSnapshotItemCatalog OwnCatalog;
     const TArray<FRunItemDefinition>* Catalog = (SharedCatalog ? SharedCatalog : &OwnCatalog)->Get(OutError);

@@ -153,14 +153,14 @@ bool RunItemAiRules::CanAssignAlly(const FRunPartyMember& Member)
         || Rules.Contains(RunItemAiTags::MoveStayNearAlly);
 }
 
-int32 RunItemAiRules::ResolveAllySlot(const FRunPartyMember& Member, TConstArrayView<FRunPartyMember> Party)
+int32 RunItemAiRules::ResolveAllySlot(const FRunPartyMember& Member, TConstArrayView<FRunPartyMember> Party, bool bRequireAlive)
 {
     const FGuid Id = Member.Equipment.TacticAllyId;
     if (!Id.IsValid()
         || Id == Member.CharacterId
         || !CanAssignAlly(Member)) return INDEX_NONE;
     const FRunPartyMember* Ally = Party.FindByPredicate([Id](const FRunPartyMember& Other) { return Other.bCreated && Other.CharacterId == Id; });
-    return Ally && Ally->CurrentHP > 0.f ? Ally->SlotIndex : INDEX_NONE;
+    return Ally && (!bRequireAlive || Ally->CurrentHP > 0.f) ? Ally->SlotIndex : INDEX_NONE;
 }
 
 FGuid RunItemAiRules::ChooseCompanionAlly(const FRunPartyMember& Member, TConstArrayView<FRunPartyMember> Party)
