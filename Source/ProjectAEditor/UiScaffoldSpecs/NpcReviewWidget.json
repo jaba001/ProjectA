@@ -1,0 +1,23 @@
+{
+    "nativeClass": "UNpcReviewWidget",
+    "nativeHeaderPath": "Source/ProjectA/Game/GameModes/NpcReviewGameMode.h",
+    "nativeSourcePath": "Source/ProjectA/Game/GameModes/NpcReviewGameMode.cpp",
+    "blueprintName": "WBP_NpcReviewWidget",
+    "assetPath": "/Game/User_JeHoon/LEVEL/Development",
+    "parentClass": "UUserWidget",
+    "generateNativeSource": false,
+    "widgets": [
+        {"name":"Frame","type":"Overlay","parent":""},
+        {"name":"Info","type":"Border","parent":"Frame","horizontalAlignment":"Left","verticalAlignment":"Top","padding":[24,22,0,0],"color":[0.012,0.021,0.035,0.89]},
+        {"name":"Identity","type":"VerticalBox","parent":"Info","padding":[20,13,24,14]},
+        {"name":"GroupTitle","type":"ProjectATextBlock","parent":"Identity","text":"01 / 45     황금밀밭 마을","fontSize":16,"bind":true,"color":[0.97,0.69,0.33,1]},
+        {"name":"ResidentTitle","type":"ProjectATextBlock","parent":"Identity","text":"무기 상인","fontSize":24,"bind":true,"padding":[0,4,0,4],"color":[1,0.97,0.88,1]},
+        {"name":"ModelDetail","type":"ProjectATextBlock","parent":"Identity","text":"주민 번호와 모델 이름","fontSize":14,"bind":true,"color":[0.7,0.8,0.9,1]},
+        {"name":"Help","type":"Border","parent":"Frame","horizontalAlignment":"Center","verticalAlignment":"Bottom","padding":[14,0,14,20],"color":[0.012,0.021,0.035,0.89]},
+        {"name":"Controls","type":"VerticalBox","parent":"Help","padding":[22,10,22,12]},
+        {"name":"Browse","type":"ProjectATextBlock","parent":"Controls","text":"←  →   주민 선택      ·      Page Up / Down   마을 이동      ·      Tab   모아보기 / 개별 보기",
+         "fontSize":16,"horizontalAlignment":"Center","color":[1,0.84,0.58,1]},
+        {"name":"Inspect","type":"ProjectATextBlock","parent":"Controls","text":"A / D   회전      Space   자동 회전      휠   확대·축소      W / S   위아래      R   초기화      H   안내 숨기기",
+         "fontSize":15,"horizontalAlignment":"Center","padding":[0,5,0,0],"color":[0.83,0.9,0.97,1]}
+    ]
+}

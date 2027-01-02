@@ -29,6 +29,7 @@ public:
     bool IsVillageChief() const { return bVillageChief; }
     bool IsInn() const { return bInn; }
     bool IsEncounterSite() const { return bEncounterSite; }
+    const TArray<TObjectPtr<AActor>>& GetHighlightActors() const { return HighlightActors; }
     bool IsShop() const
     {
         return !bDeparture && !bQuestGiver
