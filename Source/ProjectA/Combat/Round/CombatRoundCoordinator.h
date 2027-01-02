@@ -112,6 +112,7 @@ private:
     friend class FCombatTownConstraintsTest;
     friend class FEquipmentStatusPowerHitTest;
     friend class FCombatEquipmentMovementTest;
+    friend struct FCombatPassiveConditionFixture;
     friend class FCombatEquipmentPresentationTest;
     friend class FCombatAutoTacticsTest;
     friend class FCombatLethalEquipmentTest;
