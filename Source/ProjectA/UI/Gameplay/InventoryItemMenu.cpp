@@ -18,6 +18,13 @@ namespace
     const FName RecipientActions[] = {TEXT("Recipient1"), TEXT("Recipient2"), TEXT("Recipient3")};
 }
 
+int32 UInventoryItemMenu::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Clip, FSlateWindowElementList& Elements,
+    int32 Layer, const FWidgetStyle& Style, bool bEnabled) const
+{
+    const int32 Base = Super::NativePaint(Args, Geometry, Clip, Elements, Layer, Style, bEnabled);
+    return RunItemPresentation::PaintInscription(MenuItemIcon, InscriptionBrush, Elements, Base);
+}
+
 void UInventoryItemMenu::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
@@ -43,7 +50,9 @@ void UInventoryItemMenu::Open(UWidget& Owner, FVector2D Position, const FRunItem
     Close();
     Recipients = Targets;
     SalePrice = RunItemSaleRules::GetPrice(Item);
+    bBreaksWeb = Item.Woven.IsValid();
     RunItemPresentation::SetItemIcon(MenuItemIcon, Item, Rarity);
+    RunItemPresentation::SetInscriptionBrush(InscriptionBrush, Item);
     MenuItemName->SetText(RunItemPresentation::BaseName(Item));
     MenuItemName->SetToolTipText(MenuItemName->GetText());
     MenuItemName->SetColorAndOpacity(Rarity ? Rarity->Color : FLinearColor::White);
@@ -54,8 +63,9 @@ void UInventoryItemMenu::Open(UWidget& Owner, FVector2D Position, const FRunItem
     MenuEquip->SetVisibility(ESlateVisibility::Visible);
     const FText LockReason = RunItemSaleRules::GetLockReason(Item);
     MenuAction1->SetIsEnabled(bAllowSale && SalePrice > 0 && LockReason.IsEmpty());
-    MenuAction2->SetIsEnabled(bAllowTransfer);
-    MenuAction3->SetIsEnabled(bAllowTransfer && !Recipients.IsEmpty());
+    MenuAction2->SetIsEnabled(bAllowTransfer && !Item.IsFutureLoan());
+    MenuAction3->SetIsEnabled(bAllowTransfer && !Item.IsFutureLoan()
+        && !Recipients.IsEmpty());
     if (RunEquipmentRules::IsStartingOutfit(Item)) MenuHint->SetText(FText::FromString(TEXT("시작 의상은 판매·버리기·전달이 불가능합니다.")));
     else if (!LockReason.IsEmpty()) MenuHint->SetText(LockReason);
     else MenuHint->SetText(FText::FromString(bAllowSale ? TEXT("판매·버리기 전 확인합니다.") : TEXT("장비 상점에서만 판매 가능")));
@@ -79,7 +89,7 @@ void UInventoryItemMenu::Close()
 void UInventoryItemMenu::ShowRecipients()
 {
     MenuEquip->SetVisibility(ESlateVisibility::Collapsed);
-    MenuHint->SetText(FText::FromString(TEXT("받을 파티원을 선택하세요.")));
+    MenuHint->SetText(FText::FromString(bBreaksWeb ? TEXT("전달하면 거미줄 연결이 끊깁니다.") : TEXT("받을 파티원을 선택하세요.")));
     MenuHint->SetVisibility(ESlateVisibility::HitTestInvisible);
     UGameplayActionButton* Buttons[] = {MenuAction1.Get(), MenuAction2.Get(), MenuAction3.Get()};
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(Buttons); ++Index)
@@ -115,6 +125,7 @@ void UInventoryItemMenu::ShowConfirmation(bool bSelling)
 {
     MenuEquip->SetVisibility(ESlateVisibility::Collapsed);
     MenuHint->SetText(FText::FromString(bSelling ? TEXT("판매 후 복구할 수 없습니다.") : TEXT("버리면 복구할 수 없습니다.")));
+    if (bBreaksWeb) MenuHint->SetText(FText::FromString(TEXT("처분하면 거미줄 연결도 끊깁니다.")));
     MenuHint->SetVisibility(ESlateVisibility::HitTestInvisible);
     const FText Price = FText::Format(FText::FromString(TEXT("판매 확정   {0}G")), FText::AsNumber(SalePrice));
     MenuAction1->Configure(bSelling ? TEXT("ConfirmSale") : TEXT("ConfirmDiscard"), bSelling ? Price : FText::FromString(TEXT("버리기 확정")));

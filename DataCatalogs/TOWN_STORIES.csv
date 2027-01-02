@@ -5,3 +5,13 @@ Capital_Alms,Alms,2,0,Alms_One|Alms_Two,,King,
 School_Alms,Alms,2,0,Alms_One|Alms_Two,,Scholar,
 Orc_Escape,Escape,2,0,Escape_Protect,,Heir,
 Capital_Escape,Escape,2,0,Escape_Protect,,Royal,
+Wheat_Egg,MysteryEgg,1,1,,Egg,,Egg_Buy
+Mushroom_Egg,MysteryEgg,1,1,,Egg,,Egg_Mushroom
+Harbor_Egg,MysteryEgg,1,1,,Egg,,Egg_Harbor
+Caravan_Egg,MysteryEgg,1,1,,Egg,,Egg_Caravan
+Volcano_Hatch,MysteryEgg,2,0,Egg_Buy|Egg_Mushroom|Egg_Harbor|Egg_Caravan,,Egg,
+Glacier_Hatch,MysteryEgg,2,0,Egg_Buy|Egg_Mushroom|Egg_Harbor|Egg_Caravan,,Egg,
+Skeleton_Hatch,MysteryEgg,2,0,Egg_Buy|Egg_Mushroom|Egg_Harbor|Egg_Caravan,,Egg,
+Moonlight_Hatch,MysteryEgg,2,0,Egg_Buy|Egg_Mushroom|Egg_Harbor|Egg_Caravan,,Egg,
+Abyss_Hatch,MysteryEgg,2,0,Egg_Buy|Egg_Mushroom|Egg_Harbor|Egg_Caravan,,Egg,
+WorldTree_Hatch,MysteryEgg,2,0,Egg_Buy|Egg_Mushroom|Egg_Harbor|Egg_Caravan,,Egg,

@@ -5,11 +5,17 @@
 #include "Game/Run/RunWeaponSkillTypes.h"
 
 class UImage;
+class FSlateWindowElementList;
+struct FSlateBrush;
 class USkillDefinitionDataAsset;
 struct FRunPartyMember;
+struct FGameplayViewState;
 
 namespace RunItemPresentation
 {
+    TArray<FText> Cargo(const FGameplayViewState& View, const FRunPartyMember& Member);
+    void SetInscriptionBrush(FSlateBrush& Brush, const FRunItemDefinition& Item);
+    int32 PaintInscription(const UImage* Icon, const FSlateBrush& Brush, FSlateWindowElementList& Elements, int32 Layer);
     struct FEquipmentComparison
     {
         FText Before;

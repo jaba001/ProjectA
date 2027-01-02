@@ -181,7 +181,11 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
             const FString After = Teaching->EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_TeachingOnly) ? TEXT("이후 사용 종료") : FString::Printf(TEXT("이후 MP %d"), Teaching->MPCost);
             Sources.Add(FText::FromString(TEXT("성직자의 가르침 · 전투당 3회 무료 · ") + After));
         }
-        if (bLesson) Sources.Add(FText::FromString(TEXT("마법학교 특별 수업")));
+        if (bLesson) Sources.Add(FText::FromString(TEXT("마법학교 특별 수업 · 전투 내내 무료")));
+        if (ActiveTag.IsValid() && ActiveTag == RunTownEffects::Soul(Member.TownGrowth.Effects))
+        {
+            Sources.Add(FText::FromString(TEXT("영혼석 · 장착자 MP 사용")));
+        }
         for (const FRunEquipmentSlot& Equipped : Member.Equipment.Slots)
         {
             if (!Member.Items.IsValidIndex(Equipped.ItemIndex)) continue;

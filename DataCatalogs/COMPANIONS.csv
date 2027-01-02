@@ -1,0 +1,6 @@
+﻿동반자 태그,몬스터 ID,평균 체력 배율,전투 횟수,생존 보상 ID,북 주기,북 지속,속도 증가
+Town.Companion.Orc.Hammer,Orc,1,3,Trophy_Orc_Hammer,0,0,0
+Town.Companion.Orc.Axe,RedOrc,1.5,3,Trophy_Orc_Shoulder,0,0,0
+Town.Companion.Orc.Drum,WarDrummer,1.25,3,Trophy_Orc_Drum,8,3,3
+Town.Crate.Companion,Knight,0,3,,0,0,0
+Town.Crate.Mimic,VaultBeast,0,1,,0,0,0

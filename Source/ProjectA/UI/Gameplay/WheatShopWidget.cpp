@@ -54,7 +54,7 @@ void UWheatOfferRow::RefreshOffer(const FRunItemShopOffer& Offer, const FGamepla
     }
     else ProductDetail->SetText(FText::Join(FText::FromString(TEXT(" · ")), Names));
     const FGameplayTag Town = View.ItemShopState.ActiveTownTag;
-    const int32 Price = RunTownShops::Price(Offer.Item, Town);
+    const int32 Price = RunTownShops::Price(Offer.Item, Town) - Offer.InnDiscount;
     const RunTownShops::FCost Cost = RunTownShops::GetCost(Town, Price);
     // A town that charges more shows the usual price next to its own.
     // 더 비싸게 파는 마을은 원래 가격을 함께 보여 줍니다.
@@ -165,7 +165,9 @@ void UWheatShopWidget::RefreshShop(const FGameplayViewState& View, bool bAllowRu
     if (bPending) Message = FText::FromString(TEXT("상점 요청을 처리하고 있습니다."));
     if (Message.IsEmpty() && SelectedId.IsNone()) Message = FText::FromString(TEXT("남은 상품이 없습니다."));
     if (Message.IsEmpty() && Selected && GetCost(*Selected).HP > 0) Message = DescribeHP(*Selected);
-    if (Message.IsEmpty()) Message = FText::FromString(TEXT("상품을 선택하면 착용 중인 장비와 비교합니다."));
+    if (Shop.bBreaksInnPromise) Message = FText::FromString(TEXT("구매하거나 리롤하면 별과의 약속이 깨집니다."));
+    else if (Selected && Selected->InnDiscount > 0) Message = FText::FromString(TEXT("별의 할인권이 다음 본인 구매에 자동 적용됩니다."));
+    else if (Message.IsEmpty()) Message = FText::FromString(TEXT("상품을 선택하면 착용 중인 장비와 비교합니다."));
     StatusText->SetText(FText::FromString(Message.ToString().Replace(TEXT("\n"), TEXT("  "))));
     StatusText->SetToolTipText(Message);
 }
@@ -202,7 +204,7 @@ void UWheatShopWidget::SelectOffer(FName OfferId)
 
 RunTownShops::FCost UWheatShopWidget::GetCost(const FRunItemShopOffer& Offer) const
 {
-    return RunTownShops::GetCost(TownTag, RunTownShops::Price(Offer.Item, TownTag));
+    return RunTownShops::GetCost(TownTag, RunTownShops::Price(Offer.Item, TownTag) - Offer.InnDiscount);
 }
 
 bool UWheatShopWidget::CanPay(const RunTownShops::FCost& Cost) const

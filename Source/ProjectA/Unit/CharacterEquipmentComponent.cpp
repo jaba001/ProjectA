@@ -222,13 +222,15 @@ void UCharacterEquipmentComponent::RefreshForm()
         if (IsValid(EquipmentMeshes[Index])) EquipmentMeshes[Index]->SetHiddenInGame(!bShow);
     }
     if (UCharacterAppearanceComponent* Appearance = Owner->FindComponentByClass<UCharacterAppearanceComponent>()) Appearance->RefreshLayerVisibility();
-    if (!Unit || !Unit->IsTownStealthed()) return;
+    if (!Unit || (!Unit->IsTownStealthed() && !Unit->IsShadowBody())) return;
     const URunEquipmentCatalog& Catalog = URunEquipmentCatalog::Get();
-    const FSoftObjectPath& Path = Unit->GetTeam() == ETeam::Player ? Catalog.StealthAllyMaterial : Catalog.StealthEnemyMaterial;
+    static const FSoftObjectPath Shadow(TEXT("/Game/User_JeHoon/Blueprint/Environment/Abyss/M_ShadowBody.M_ShadowBody"));
+    const FSoftObjectPath& VeilPath = Unit->GetTeam() == ETeam::Player ? Catalog.StealthAllyMaterial : Catalog.StealthEnemyMaterial;
+    const FSoftObjectPath& Path = Unit->IsTownStealthed() ? VeilPath : Shadow;
     UMaterialInterface* Veil = Cast<UMaterialInterface>(Path.TryLoad());
     if (!Veil)
     {
-        UE_LOG(LogCharacterEquipment, Warning, TEXT("은신 재질을 불러올 수 없습니다. %s"), *Path.ToString());
+        UE_LOG(LogCharacterEquipment, Warning, TEXT("은신 또는 그림자 재질을 불러올 수 없습니다. %s"), *Path.ToString());
         return;
     }
     for (UMeshComponent* Mesh : TInlineComponentArray<UMeshComponent*>(Owner))

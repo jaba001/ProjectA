@@ -6,7 +6,7 @@ Unreal Engine 5.9 파티 오토배틀 로그라이트. 게임 규칙·구조는 
 
 1. `ProjectA.uproject`를 열고 `/Game/User_JeHoon/LEVEL/Core/MainMenu`를 연다.
 2. **게임 시작 → 싱글플레이**에서 캐릭터 1~4명을 만들고 Start Game.
-3. 황금밀밭 광장의 **촌장**과 대화해 초보자 지원 세트를 받는다. 각 마을의 **여관**에서 휴식·명상·치료를 선택한다. [마을 이용 규칙](Docs/GAME.md#5-마을과-상점)
+3. 황금밀밭 광장의 **촌장**과 대화해 초보자 지원 세트를 받는다. 일반 **여관**에서 특산 요리나 투숙객의 제안을 고른다. 온천은 별도로 이용한다. [마을 이용 규칙](Docs/GAME.md#5-마을과-상점)
 4. 퀘스트 복귀 후 협동은 성문에서 전원이 준비하면 출발한다. Snapshot 전투 정산 후 [다음 마을](Docs/TOWNS.md#다음-마을-선택)을 고른다. 협동은 한 사람당 한 표다.
 5. `I` 내 캐릭터·가방·장비(상점은 소지칸만), 가방 장비 우클릭으로 판매·버리기·전달. `Esc`/`O` 설정. PIE에서는 `Esc`가 에디터 종료라 독립 게임 창에서 확인한다.
 
@@ -36,8 +36,8 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 
 - 모듈: `Source/ProjectA` 런타임, `Source/ProjectAEditor` 에디터 도구·테스트(런타임에 Editor 의존성 금지).
 - 자동화용 Win64 Development 패키지는 `RunUAT.bat BuildCookRun`에 `-ubtargs=-WithTestsFolder`를 추가해 런타임 모듈의 `Tests`를 포함한다.
-- [전투 분석 자동화](Source/ProjectAEditor/Scripts/README.md#전투-분석)는 장비 408종과 빌드별 전투 결과를 `Saved/BalanceProbes`에 기록한다.
-- 첫 PvE 검사는 패키지 실행 파일에 `-ExecCmds="Automation RunTests ProjectA.Package.PveEntry" -Windowed -ProjectAReviewLeftMonitor`를 지정해 왼쪽 모니터에서 실행한다.
+- [전투 분석 자동화](Source/ProjectAEditor/Scripts/README.md#전투-분석)는 장비와 빌드별 전투 결과를 `Saved/BalanceProbes`에 기록한다.
+- 첫 PvE 검사는 패키지 실행 파일에 `-ExecCmds="Automation RunTests ProjectA.Package.PveEntry" -Windowed -ProjectAReviewLeftMonitor`를 지정해 왼쪽 모니터에서 실행한다. 같은 조건의 독립 실행과 패키지 기록은 [비교 도구](Source/ProjectAEditor/Scripts/ComparePveEntry.py)로 집계한다.
 - 저장은 `-UserDir="<전용 폴더>" -ProjectAPackagedTargetId=<ID> -ProjectASaveSlot=ProjectA_Automation_TargetPackage_<ID>`로 격리한다. 두 ID에는 같은 새 32자리 GUID를 사용한다.
 - 에셋은 `Content/User_JeHoon`, 외부 리소스는 원본을 직접 참조한다.
 - Visual Studio 2022 17.14. C++·리플렉션 변경 후 UE 재시작.

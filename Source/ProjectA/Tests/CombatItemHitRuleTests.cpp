@@ -73,13 +73,20 @@ bool FItemHitRuleCatalogTest::RunTest(const FString& Parameters)
         AddError(Error.ToString());
         return false;
     }
-    TestEqual(TEXT("적중 효과를 가진 장비 수"), RunItemHitRules::Items().Num(), 41);
+    TestEqual(TEXT("적중·피격 효과를 가진 장비 수"), RunItemHitRules::Items().Num(), 492);
     for (const TPair<FName, FGameplayTag>& Entry : RunItemHitRules::Items())
     {
         const FRunItemDefinition* Item = Items.FindByPredicate([&Entry](const FRunItemDefinition& Candidate) { return Candidate.ItemId == Entry.Key; });
         const FString Label = Entry.Key.ToString();
         if (!TestNotNull(*FString::Printf(TEXT("%s: 장비 카탈로그에 있는 아이템"), *Label), Item)) continue;
         TestTrue(*FString::Printf(TEXT("%s: 아이템이 효과 태그를 가짐"), *Label), Item->Tags.HasTagExact(Entry.Value));
+        const FName SourceId = RunItemHitRules::IconSource(Entry.Key);
+        if (SourceId != Entry.Key)
+        {
+            const auto* Icon = Items.FindByPredicate([SourceId](const auto& Candidate) { return Candidate.ItemId == SourceId; });
+            TestTrue(Label + TEXT(" 같은 외형의 기존 아이콘 사용"), Icon && Icon->Asset == Item->Asset);
+            TestTrue(Label + TEXT(" 몬스터 고유 장비의 출처"), Item->Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag()) && !Item->DropMonsterId.IsNone());
+        }
         const TConstArrayView<RunItemHitRules::FRule> Rules = RunItemHitRules::Find(Entry.Value);
         TestTrue(*FString::Printf(TEXT("%s: 효과 행이 있음"), *Label), !Rules.IsEmpty());
         for (const RunItemHitRules::FRule& Rule : Rules)
@@ -87,6 +94,51 @@ bool FItemHitRuleCatalogTest::RunTest(const FString& Parameters)
             const FString Text = RunItemHitRules::Description(Rule).ToString();
             TestTrue(*FString::Printf(TEXT("%s: 설명의 수치가 모두 채워짐"), *Label), !Text.IsEmpty() && !Text.Contains(TEXT("{")));
         }
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownSpecialtyHitTest, "ProjectA.Combat.Round.Equipment.TownSpecialties", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownSpecialtyHitTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatItemHitRuleTests;
+    using namespace ProjectACombatTags;
+    FCombatRoundUnitView Enemy;
+    Enemy.UnitId = 2;
+    int32 Added = 0;
+    FWearer Coral("Local_Atlantis", TEXT("Skill.Active.Strike"), 0, FGameplayTag());
+    Coral.Cast();
+    Coral.Hit(Enemy, Status_Chilled, Added);
+    TestEqual(TEXT("산호 왕관의 적별 첫 냉각"), Added, 2);
+    Coral.Cast();
+    Coral.Hit(Enemy, Status_Chilled, Added);
+    TestEqual(TEXT("같은 적에게 두 번째 냉각 없음"), Added, 0);
+    FWearer Current("Trade_Atlantis", TEXT("Skill.Active.Strike"), 0, FGameplayTag());
+    Enemy.Statuses.Add({Status_Chilled, 3, 2});
+    Current.Cast();
+    TestEqual(TEXT("조류의 장갑 냉각 피해"), Current.Hit(Enemy, Status_Chilled, Added), 22.f);
+    TestEqual(TEXT("냉각 2만 소모"), CombatStatusRules::GetValue(Enemy.Statuses, Status_Chilled), 1);
+    TestEqual(TEXT("냉각이 부족하면 원래 피해"), Current.Hit(Enemy, Status_Chilled, Added), 10.f);
+    FWearer Badge("Local_Outlaw", TEXT("Skill.Active.Strike"), 0, FGameplayTag());
+    Badge.Cast();
+    Badge.State.bIsolatedTarget = true;
+    TestTrue(TEXT("보안관 배지 고립 대상"), FMath::IsNearlyEqual(Badge.Hit(Enemy, Status_Chilled, Added), 11.5f));
+    Badge.State.bIsolatedTarget = false;
+    TestEqual(TEXT("다른 적이 가까우면 증가 없음"), Badge.Hit(Enemy, Status_Chilled, Added), 10.f);
+    FWearer Spurs("Trade_Outlaw", TEXT("Skill.Active.Strike"), 0, FGameplayTag());
+    Spurs.Cast();
+    Spurs.State.WalkTotal = 399.f;
+    TestEqual(TEXT("박차 4m 미만"), Spurs.Hit(Enemy, Status_Chilled, Added), 10.f);
+    Spurs.State.WalkTotal = 400.f;
+    TestEqual(TEXT("박차 4m 도달"), Spurs.Hit(Enemy, Status_Chilled, Added), 22.f);
+    TestEqual(TEXT("같은 거리를 한 번만 사용"), Spurs.Hit(Enemy, Status_Chilled, Added), 10.f);
+    FWearer Overheat("Trade_Steam", TEXT("Skill.Active.Strike"), 0, FGameplayTag());
+    for (int32 Attack = 1; Attack <= 4; ++Attack)
+    {
+        Overheat.Cast();
+        TestTrue(TEXT("과열 건틀릿 세 번째 적중 시전"), FMath::IsNearlyEqual(Overheat.Hit(Enemy, Status_Burning, Added), Attack == 3 ? 13.f : 10.f));
+        TestEqual(TEXT("과열 건틀릿 화상 부여"), Added, Attack == 3 ? 5 : 0);
     }
     return true;
 }
@@ -311,6 +363,69 @@ bool FItemHitRuleTimingTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterItemHitTest, "ProjectA.Combat.Round.Equipment.MonsterItemEffects", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMonsterItemHitTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatItemHitRuleTests;
+    using namespace ProjectACombatTags;
+    if (!TestTrue(TEXT("몬스터 장비 효과 표 로드"), RunItemHitRules::IsLoaded())) return false;
+    const FGameplayTag Main = URunEquipmentCatalog::GetWeaponSlot(0);
+    FCombatRoundUnitView Enemy, Other;
+    Enemy.UnitId = 2;
+    Other.UnitId = 3;
+    int32 Added = 0;
+    FWearer Twin("Drop_PincerSpider_A", TEXT("Skill.Active.Twin"), 0, Main);
+    Enemy.Statuses.Add({Status_Poisoned, 3, 0});
+    Twin.Cast();
+    Twin.Hit(Other, Status_Stunned, Added);
+    Twin.Hit(Enemy, Status_Stunned, Added);
+    TestEqual(TEXT("집게날은 서로 다른 적에게 맞은 두 타에는 발동하지 않음"), Added, 0);
+    Twin.Cast();
+    Twin.Hit(Enemy, Status_Stunned, Added);
+    TestEqual(TEXT("첫 칼날은 중독을 보존"), CombatStatusRules::GetValue(Enemy.Statuses, Status_Poisoned), 3);
+    Twin.Hit(Enemy, Status_Stunned, Added);
+    TestEqual(TEXT("같은 적의 둘째 타만 스턴"), Added, 1);
+    TestEqual(TEXT("중독 2 소모"), CombatStatusRules::GetValue(Enemy.Statuses, Status_Poisoned), 1);
+    Twin.Cast();
+    Twin.Hit(Enemy, Status_Stunned, Added);
+    Twin.Hit(Enemy, Status_Stunned, Added);
+    TestEqual(TEXT("남은 중독 1로는 스턴 불가"), Added, 0);
+
+    FWearer Ember("Drop_FurnaceGrunt_A", TEXT("Skill.Active.Strike"), 0, Main);
+    Enemy.Statuses.Add({Status_Burning, 4, 2});
+    Ember.Cast();
+    TestEqual(TEXT("화상 4부터 검 피해 12 증가"), Ember.Hit(Enemy, Status_Burning, Added), 22.f);
+    TestEqual(TEXT("화상 2만 소모"), CombatStatusRules::GetValue(Enemy.Statuses, Status_Burning), 2);
+    Ember.Cast();
+    TestEqual(TEXT("화상 조건을 다시 평가"), Ember.Hit(Enemy, Status_Burning, Added), 10.f);
+
+    FWearer Step("Drop_FrostRaptor_A", TEXT("Skill.Active.Strike"), 0, Main);
+    Step.State.Walked = 299.f;
+    Step.Cast();
+    Step.Hit(Enemy, Status_Chilled, Added);
+    TestEqual(TEXT("3m 미만 접근"), Added, 0);
+    Step.State.Walked = 300.f;
+    Step.Cast();
+    Step.Hit(Enemy, Status_Chilled, Added);
+    TestEqual(TEXT("3m 접근 후 첫 적중"), Added, 2);
+    Step.Hit(Other, Status_Chilled, Added);
+    TestEqual(TEXT("같은 시전의 다음 대상에는 미적용"), Added, 0);
+
+    FWearer Ash("Drop_AshGunner_A", TEXT("Skill.Active.Shot"), 1, FGameplayTag());
+    for (int32 Count = 1; Count <= 8; ++Count)
+    {
+        Ash.Cast();
+        Ash.Hit(Enemy, Status_Burning, Added);
+        TestEqual(TEXT("네 번째 사격을 주기로 화상 부여"), Added, Count % 4 == 0 ? 5 : 0);
+    }
+    FWearer Arrows("Drop_BoneCrossbowman_B", TEXT("Skill.Active.Shot"), 1, FGameplayTag());
+    Arrows.Cast();
+    TestEqual(TEXT("첫 화살 대상 피해 20% 증가"), Arrows.Hit(Enemy, Status_Burning, Added), 12.f);
+    TestEqual(TEXT("관통으로 맞은 적 피해 20% 감소"), Arrows.Hit(Other, Status_Burning, Added), 8.f);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FItemHitRuleConditionTest, "ProjectA.Combat.Round.Equipment.HitRuleConditions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FItemHitRuleConditionTest::RunTest(const FString& Parameters)
@@ -371,6 +486,35 @@ bool FItemHitRuleConditionTest::RunTest(const FString& Parameters)
     Hero->GetAttributeSet()->SetShield(8.f);
     Royal.Cast();
     TestEqual(TEXT("의장검: 보호막 보유"), Royal.Hit(Target, Status_Poisoned, Added), 12.f);
+
+    FWearer Guard("Drop_ArmoredGolem_A", TEXT("Skill.Active.Strike"), 0, Main);
+    Guard.Unit.Unit = Hero;
+    Guard.Unit.HP = 100.f;
+    for (int32 Hit = 1; Hit <= 5; ++Hit)
+    {
+        if (Hit == 3) Guard.State.StillSince = 2.5;
+        float Power = 30.f;
+        CombatItemPassives::GuardHitRules(Guard.State, Guard.Unit, Target, Guard.Skill, Power, Hit);
+        TestEqual(TEXT("정지 피격 횟수는 이동하면 초기화"), Power, Hit == 5 ? 10.f : 30.f);
+    }
+    FWearer Ember("Drop_EmberGolem_B", TEXT("Skill.Active.Strike"), 0, Main);
+    Ember.Unit.Unit = Hero;
+    Ember.Unit.HP = 100.f;
+    int32 Counter = 0;
+    const auto HitShield = [&](float Before, float After)
+    {
+        Hero->GetAttributeSet()->SetShield(After);
+        CombatItemPassives::ResolveHitRules(Ember.State, Ember.Unit, Target, Ember.Skill, true, 100.f, Before, ++Ember.Now, [&](const RunItemHitRules::FRule& Rule)
+        {
+            if (Rule.Status == Status_Burning) Counter += Rule.Value;
+        });
+    };
+    HitShield(8.f, 2.f);
+    TestEqual(TEXT("보호막이 남으면 반격하지 않음"), Counter, 0);
+    HitShield(2.f, 0.f);
+    TestEqual(TEXT("첫 보호막 파괴에만 화상 6 반격"), Counter, 6);
+    HitShield(5.f, 0.f);
+    TestEqual(TEXT("새 보호막 파괴 시 중복 발동하지 않음"), Counter, 6);
     return true;
 }
 
@@ -475,6 +619,48 @@ bool FCombatGearStatusTickTest::RunTest(const FString& Parameters)
     ChillAt(6.25, 0);
     ChillAt(6.5, 0);
     CheckChill(7.5, 0, 0);
+    // A ward consumes its one block before reflecting, so a second application lands normally.
+    // 반사를 처리하기 전에 1회 방어를 소비하고 두 번째 상태는 그대로 받습니다.
+    const auto EquipMonster = [&](int32 Index, FName Id)
+    {
+        FGameplayTagContainer Effects;
+        RunItemHitRules::AppendTags(Id, Effects);
+        Coordinator->Passives[Index].EquipHitRules(Effects, URunEquipmentCatalog::GetWeaponSlot(0));
+    };
+    EquipMonster(2, "Drop_MarshReptile_A");
+    Hit.StatusApplications.Reset();
+    AddStatus(Status_Poisoned, 2);
+    Coordinator->ApplyStatusesFromHit(2, Hit, 0);
+    TestEqual(TEXT("첫 중독을 건 적에게 중독 3 반사"), CombatStatusRules::GetValue(Coordinator->View.Units[0].Statuses, Status_Poisoned), 3);
+    TestEqual(TEXT("첫 중독 무효"), CombatStatusRules::GetValue(Coordinator->View.Units[2].Statuses, Status_Poisoned), 0);
+    Coordinator->ApplyStatusesFromHit(2, Hit, 0);
+    TestEqual(TEXT("두 번째 중독 수신"), CombatStatusRules::GetValue(Coordinator->View.Units[2].Statuses, Status_Poisoned), 2);
+    Coordinator->Passives[2].Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Defense.GasMask")));
+    Hit.StatusApplications.Reset();
+    AddStatus(Status_Poisoned, 5);
+    Coordinator->ApplyStatusesFromHit(2, Hit, 0);
+    TestEqual(TEXT("방독면은 새 중독 5만 올림한 절반으로 받음"), CombatStatusRules::GetValue(Coordinator->View.Units[2].Statuses, Status_Poisoned), 5);
+    EquipMonster(3, "Drop_GlacierGrunt_A");
+    FCombatRoundSkill Ice;
+    Ice.EffectTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Icicle")));
+    Ice.Variant.PierceCount = 1;
+    Coordinator->TriggerMonsterRules(RunItemHitRules::EEvent::Cast, 3, 1, FGameplayTag(), 0, &Ice);
+    TestEqual(TEXT("실제 시전하는 고드름 관통 +1"), Ice.Variant.PierceCount, 2);
+    Ice.EffectTags.Reset();
+    Coordinator->TriggerMonsterRules(RunItemHitRules::EEvent::Cast, 3, 1, FGameplayTag(), 0, &Ice);
+    TestEqual(TEXT("다른 주문에는 관통 추가 없음"), Ice.Variant.PierceCount, 2);
+    // Two separate equipped items react to one status and one actual shield grant, respectively.
+    // 서로 다른 두 장착물이 한 번의 상태 부여와 그에 따른 실제 보호막 획득에 각각 반응합니다.
+    EquipMonster(3, "Drop_EmberRiderMecha_B");
+    EquipMonster(3, "Drop_VaultBeast_B");
+    Hit.StatusApplications.Reset();
+    AddStatus(Status_Burning, 5);
+    Coordinator->ApplyStatusesFromHit(3, Hit, 2);
+    const auto& Guard = Coordinator->View.Units[3];
+    TestEqual(TEXT("자신의 화상 5를 소모"), CombatStatusRules::GetValue(Guard.Statuses, Status_Burning), 0);
+    TestEqual(TEXT("보호막 20과 첫 보호막 복사 상한 15"), Guard.Unit->GetAttributeSet()->GetShield(), 35.f);
+    Coordinator->ApplyStatusesFromHit(3, Hit, 2);
+    TestEqual(TEXT("두 번째 보호막은 복사하지 않음"), Guard.Unit->GetAttributeSet()->GetShield(), 55.f);
     Coordinator->CleanupUnits();
     return true;
 }

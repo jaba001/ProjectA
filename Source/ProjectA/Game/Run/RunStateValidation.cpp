@@ -118,13 +118,14 @@ namespace
                 && !RunPveDifficulty::IsSkipped(Save->TargetRun, Save->CompletedNodes.Num() / 2)
                 && !Save->TargetRun.IsLostCombat(CombatIndex);
             FText RewardError;
+            const int32 InnTarget = RunCombatRewards::InnTarget(Save->TargetRun, OwnerId, CombatIndex);
             if (Reward.IsPlunder())
             {
                 const FPartySnapshot* Opponent = Save->TargetRun.FindPvpOpponent(CombatIndex);
                 if (!bWon
                     || !Opponent
                     || !RunCombatRewards::AllowsPlunder(Save->TargetRun, CombatIndex)
-                    || !RunCombatRewards::ValidatePlunder(Reward, Save->ItemShopState, Save->WeaponSkillRules, *Opponent, RewardError)) return false;
+                    || !RunCombatRewards::ValidatePlunder(Reward, Save->ItemShopState, Save->WeaponSkillRules, *Opponent, RewardError, InnTarget)) return false;
             }
             else if (!bPveReward) return Reward.SchemaVersion == 0 && bEmpty;
             else
@@ -134,7 +135,7 @@ namespace
                 if (!RunPveDifficulty::Resolve(Save->TargetRun, CombatIndex, Roster, GoldChoices, RewardError)) return false;
                 if (Reward.IsLoot())
                 {
-                    const RunCombatRewards::FLootEncounter Encounter{Roster, RunPveDifficulty::GetSelectedTag(Save->TargetRun, CombatIndex)};
+                    const RunCombatRewards::FLootEncounter Encounter{Roster, RunPveDifficulty::GetSelectedTag(Save->TargetRun, CombatIndex), InnTarget != INDEX_NONE};
                     if (!RunCombatRewards::ValidateLoot(Reward, Save->ItemShopState, Save->WeaponSkillRules, GoldChoices, Encounter, RewardError)) return false;
                 }
                 else if (bItemReward)
@@ -152,12 +153,18 @@ namespace
             || Save->Phase == ERunPhase::Complete;
         if (bEmpty) return !bPostVictory;
         const int32 ChoiceCount = Reward.GetChoiceCount();
+        const int32 LootCount = ChoiceCount - (Reward.IsPortrait() ? 1 : 0);
+        if (Reward.IsPortrait() && !Reward.Claims.IsEmpty())
+        {
+            if (!Reward.CanPick(Reward.Claims[0].ChoiceIndex)) return false;
+            if (Reward.Claims.Num() == 2 && Reward.Claims[1].ChoiceIndex != 2) return false;
+        }
         if (Save->Result != ECombatResult::Victory
             || Save->CompletedNodes.IsEmpty()
             || Reward.NodeId != Save->CompletedNodes.Last()
             || Reward.NodeId != Save->CurrentNode
             || !Reward.HasValidChoiceCount()
-            || (Reward.IsLoot() ? !Reward.Claims.IsEmpty() && Reward.Claims.Num() != ChoiceCount : Reward.Claims.Num() > Save->Party.Num())
+            || (Reward.IsLoot() ? !Reward.Claims.IsEmpty() && Reward.Claims.Num() != LootCount : Reward.Claims.Num() > Save->Party.Num())
             || (!bPostVictory
                 && Save->Phase != ERunPhase::Map)) return false;
         for (int32 Amount : Reward.GoldChoices)
@@ -204,10 +211,15 @@ namespace
                     for (const FRunItemDefinition& Item : Member.Items)
                     {
                         if (Item.ItemInstanceId != Choice.ItemInstanceId) continue;
+                        FRunItemDefinition ClaimedCopy = Item;
+                        ClaimedCopy.Inscription = {};
+                        ClaimedCopy.Upgrade = {};
+                        ClaimedCopy.LakeMetal = {};
+                        ClaimedCopy.Woven = {};
                         if (!Claim
                             || Claim->IsRemoved()
                             || Claim->GetHolderId() != Member.CharacterId
-                            || !RunItemShopCatalog::IsSameDefinition(Choice, Item)) return false;
+                            || !RunItemShopCatalog::IsSameDefinition(Choice, ClaimedCopy)) return false;
                         ++OwnedCount;
                     }
                 }
@@ -390,8 +402,8 @@ namespace
                     const int32 Index = ItemIndex.Find(Item);
                     if (!Save->ItemShopState.Catalog.IsValidIndex(Index)) return false;
                     const FRunItemDefinition& CatalogItem = Save->ItemShopState.Catalog[Index];
-                    // Only owned copies can differ from their frozen definition: by spent arrows within a quiver's capacity or by the sale lock.
-                    // 보유한 사본만 용량 이내의 화살 소모량과 판매 제한이 고정된 원본과 다를 수 있습니다.
+                    // Reconcile inscriptions against their town receipts separately from the frozen catalog.
+                    // 각인은 고정된 원본과 별도로 마을의 이용 내역과 대조합니다.
                     TOptional<FRunItemDefinition> Clean;
                     if (Item.AmmoSpent != 0)
                     {
@@ -406,6 +418,31 @@ namespace
                         if (!Save->TargetRun.IsTownRun()) return false;
                         if (!Clean.IsSet()) Clean.Emplace(Item);
                         Clean->bSaleLocked = false;
+                    }
+                    if (Item.Upgrade.IsValid())
+                    {
+                        if (!Save->TargetRun.IsTownRun()) return false;
+                        if (!Clean.IsSet()) Clean.Emplace(Item);
+                        Clean->Upgrade = {};
+                    }
+                    if (Item.Inscription.IsValid())
+                    {
+                        if (!Save->TargetRun.IsTownRun()) return false;
+                        if (!Clean.IsSet()) Clean.Emplace(Item);
+                        Clean->Inscription = {};
+                    }
+                    if (Item.LakeMetal.IsValid() || Item.Woven.IsValid())
+                    {
+                        if (!Save->TargetRun.IsTownRun()) return false;
+                        if (!Clean.IsSet()) Clean.Emplace(Item);
+                        Clean->LakeMetal = {};
+                        Clean->Woven = {};
+                    }
+                    if (Item.FutureWinsNeeded != INDEX_NONE)
+                    {
+                        if (!Save->TargetRun.IsTownRun() || !FMath::IsWithinInclusive(Item.FutureWinsNeeded, 0, 3)) return false;
+                        if (!Clean.IsSet()) Clean.Emplace(Item);
+                        Clean->FutureWinsNeeded = INDEX_NONE;
                     }
                     const FRunItemDefinition& Original = Clean.IsSet() ? Clean.GetValue() : Item;
                     if (!RunItemShopCatalog::IsSameBaseDefinition(CatalogItem, Original)) return false;
@@ -526,7 +563,8 @@ namespace
             return false;
         }
         FText CheckpointError;
-        if (!UCombatCheckpointLibrary::Validate(Checkpoint, Save->Party, CheckpointError, &Save->WeaponSkillRules))
+        const FGuid Duelist = RunNoonDuel::Participant(Save->TargetRun, Save->CompletedNodes.Num());
+        if (!UCombatCheckpointLibrary::Validate(Checkpoint, Save->Party, CheckpointError, &Save->WeaponSkillRules, nullptr, Duelist))
         {
             if (!CheckpointError.IsEmpty()) OutError = CheckpointError;
             return false;

@@ -203,6 +203,9 @@ bool RunItemShopCatalog::IsUngeneratedBase(const FRunItemDefinition& Item)
     return Item.GenerationVersion == 0
         && Item.AmmoSpent == 0
         && !Item.bSaleLocked
+        && !Item.Inscription.IsValid() && !Item.Upgrade.IsValid()
+        && !Item.LakeMetal.IsValid() && !Item.Woven.IsValid()
+        && Item.FutureWinsNeeded == INDEX_NONE
         && !Item.ItemInstanceId.IsValid()
         && !Item.RarityTag.IsValid()
         && Item.GrantedSkills.IsEmpty()
@@ -220,7 +223,7 @@ bool RunItemShopCatalog::IsTopLevelGameObjectPath(const FSoftObjectPath& Path)
 // 마을이 지정되지 않은 공통 보상과 이전 카탈로그의 진열에서는 특산품을 제외합니다.
 bool RunItemShopCatalog::MatchesStockSource(const FRunItemDefinition& Item, FGameplayTag TownTag)
 {
-    if (Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag())) return false;
+    if (Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag()) || Item.Tags.HasTag(RunItemCatalog::GetTrophyTag())) return false;
     return !Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()) || Item.Tags.HasTagExact(TownTag);
 }
 
@@ -228,6 +231,9 @@ bool RunItemShopCatalog::ValidateItem(const FRunItemDefinition& Item)
 {
     const bool bUnique = Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag());
     const bool bSpecialty = Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag());
+    if (Item.Tags.HasTag(RunItemCatalog::GetTrophyTag())
+        && (bSpecialty || bUnique || Item.Tags.HasTag(RunItemCatalog::GetCommonTag())
+            || !Item.Tags.HasTagExact(RunItemCatalog::GetDrawSuspendedTag()))) return false;
     if (bUnique == Item.DropMonsterId.IsNone()
         || (bUnique
             && bSpecialty)) return false;

@@ -109,7 +109,7 @@ namespace RunWeaponActionRules
         if (!bNet && !bStorm
             && !bEmbers) return;
         if (bEmbers && !CombatStatusRules::Has(Center.Statuses, Status_Burning)) return;
-        const double Radius = bStorm ? 400.0 : bEmbers ? 300.0 : 150.0;
+        const double Radius = bStorm ? 400.0 : bEmbers ? 300.0 : 150.0 + Skill.Variant.WidthCm;
         const FVector Origin = Center.Unit->GetActorLocation();
         if (bNet) Source.Unit->MulticastSkillFootprint(FCombatSkillFootprint::MakeCircle(Radius), Origin);
         const auto Params = CombatCollisionPolicy::WorldQuery(Source.Unit->GetWorld(), Source.Unit);

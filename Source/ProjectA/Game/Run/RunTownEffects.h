@@ -74,6 +74,7 @@ namespace RunTownEffects
     {
         FGameplayTag Tag;
         FGameplayTag LessonSkill;
+        FGameplayTag SoulSkill;
         FGameplayTag TeachingActive;
         FSoftObjectPath TeachingAsset;
         float TeachingCooldown = 0.f;
@@ -173,6 +174,7 @@ namespace RunTownEffects
     // 쓸 수 있는 무기가 서로 다른 전직처럼 함께 가질 수 없는 효과가 있습니다.
     PROJECTA_API bool CanReceive(const FGameplayTagContainer& Effects, FGameplayTag Effect);
     PROJECTA_API const FRule* Teaching(const FGameplayTagContainer& Effects);
+    PROJECTA_API FGameplayTag Soul(const FGameplayTagContainer& Effects);
     PROJECTA_API FGameplayTag Lesson(const FGameplayTagContainer& Effects);
     // Vampires regain HP only by leeching, so rest, inns and springs restore nothing.
     // 뱀파이어는 흡혈로만 HP를 회복하므로 휴식·여관·온천으로는 회복하지 않습니다.

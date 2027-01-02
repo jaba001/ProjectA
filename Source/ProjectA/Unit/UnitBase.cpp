@@ -121,6 +121,7 @@ void AUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
     DOREPLIFETIME(AUnitBase, TownEffects);
     DOREPLIFETIME(AUnitBase, TownBond);
     DOREPLIFETIME(AUnitBase, TownForm);
+    DOREPLIFETIME(AUnitBase, bShadowBody);
     DOREPLIFETIME(AUnitBase, bTownStealth);
     DOREPLIFETIME(AUnitBase, bIsDead);
     DOREPLIFETIME(AUnitBase, DeathImpulse);
@@ -158,6 +159,14 @@ void AUnitBase::OnRep_TownEffects()
     if (ConstraintVisual || GetNetMode() == NM_DedicatedServer || !UTownConstraintVisualComponent::IsNeeded(*this)) return;
     ConstraintVisual = NewObject<UTownConstraintVisualComponent>(this);
     ConstraintVisual->RegisterComponent();
+}
+
+void AUnitBase::SetShadowBody(bool bEnabled)
+{
+    if (!HasAuthority() || bShadowBody == bEnabled) return;
+    bShadowBody = bEnabled;
+    OnRep_TownForm();
+    ForceNetUpdate();
 }
 
 void AUnitBase::SetTownForm(ETownForm Form, bool bStealth)

@@ -1223,6 +1223,10 @@ void FCombatPassiveConditionFixture::Team()
     Expect(TEXT("화상 없이 사망"), Stats(0)->GetShield(), 0.f);
     Status(1, Status_Burning);
     Round->SpreadBurnOnDeath(1);
+    Expect(TEXT("같은 사망을 두 번 처리하지 않음"), Stats(0)->GetShield(), 0.f);
+    Reset("IgniteDeath");
+    Status(1, Status_Burning);
+    Round->SpreadBurnOnDeath(1);
     Expect(TEXT("근처 적이 없으면 보호막"), Stats(0)->GetShield(), 8.f);
     for (const FName Name : {FName("Rescue"), FName("PartyHeal")})
     {

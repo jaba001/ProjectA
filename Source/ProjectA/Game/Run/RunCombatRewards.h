@@ -17,8 +17,10 @@ namespace RunCombatRewards
     {
         TConstArrayView<FRunMonsterDefinition> Roster;
         FGameplayTag DifficultyTag;
+        bool bPortrait = false;
     };
 
+    PROJECTA_API int32 InnTarget(const FRunTargetState& State, FGuid CharacterId, int32 CombatIndex);
     PROJECTA_API bool LoadDropRules(FRunItemShopState& Shop, FText& OutError);
     PROJECTA_API bool LoadDropRulesFromString(FString DropCsv, FString RateCsv, FRunItemShopState& Shop, FText& OutError);
     PROJECTA_API bool ValidateDropRules(const FRunItemShopState& Shop, FText& OutError);
@@ -39,8 +41,9 @@ namespace RunCombatRewards
     // Leaves an empty state when the opponent mirrors the party or wears nothing that can be drawn.
     // 상대가 자기 파티의 복제이거나 추첨할 착용 장비가 없으면 빈 보상을 남깁니다.
     PROJECTA_API bool BuildPlunder(FName NodeId, const FRunItemShopState& Shop, const FRunWeaponSkillRulesState& Rules, const FPartySnapshot& Opponent,
-        FRandomStream& Random, FRunGoldRewardState& OutState, FText& OutError);
-    PROJECTA_API bool ValidatePlunder(const FRunGoldRewardState& State, const FRunItemShopState& Shop, const FRunWeaponSkillRulesState& Rules, const FPartySnapshot& Opponent, FText& OutError);
+        FRandomStream& Random, FRunGoldRewardState& OutState, FText& OutError, int32 PreferredSlot = INDEX_NONE);
+    PROJECTA_API bool ValidatePlunder(const FRunGoldRewardState& State, const FRunItemShopState& Shop, const FRunWeaponSkillRulesState& Rules, const FPartySnapshot& Opponent,
+        FText& OutError, int32 PreferredSlot = INDEX_NONE);
     // The battle whose victory reaches the PvP win goal ends the Run, so it leaves nothing to take.
     // 목표 승수에 도달한 PvP는 Run을 끝내므로 약탈할 것이 없습니다.
     PROJECTA_API bool AllowsPlunder(const FRunTargetState& State, int32 CombatIndex);

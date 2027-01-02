@@ -102,6 +102,7 @@ bool RunGladiators::Prepare(URunSaveGame& Save, FText& Error)
 
 bool RunGladiators::Allows(const FRunTargetState& State, int32 Index, FGameplayTag Choice)
 {
+    if (RunCompanions::IsTrial(State, Index)) return Choice == RunPveDifficulty::GetLowTag();
     const FRunGladiatorSeries& Series = State.Gladiators;
     if (!Series.IsOpen(Index)) return true;
     return State.PveDifficulty.Rules.IsValidIndex(Series.Card()) && State.PveDifficulty.Rules[Series.Card()].DifficultyTag == Choice;

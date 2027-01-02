@@ -201,7 +201,7 @@ bool RunPersonalRules::Validate(const URunSaveGame& Save, FText& OutError)
     const FRunQuestVoteState& Quest = Save.QuestVote;
     const auto IsChoice = [&Save](FGameplayTag Choice)
     {
-        if (Choice == RunPveDifficulty::GetSkippedTag()) return true;
+        if (Choice == RunPveDifficulty::GetSkippedTag()) return !RunCompanions::IsTrial(Save.TargetRun, Save.CompletedNodes.Num());
         if (!RunGladiators::Allows(Save.TargetRun, Save.CompletedNodes.Num(), Choice)) return false;
         return Save.TargetRun.PveDifficulty.Rules.ContainsByPredicate([Choice](const FRunPveDifficultyRule& Rule) { return Rule.DifficultyTag == Choice; });
     };

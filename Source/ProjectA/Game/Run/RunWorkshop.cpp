@@ -2,6 +2,7 @@
 #include "Game/Run/RunBagItemRules.h"
 #include "Game/Run/RunChoiceLog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunInnTable.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunSaveGame.h"
@@ -133,6 +134,8 @@ bool RunWorkshop::CanOffer(const FRunPartyMember& Member, int32 Index, bool bFor
     if (!Member.Items.IsValidIndex(Index) || RunEquipmentRules::IsItemEquipped(Member, Index)) return false;
     const FRunItemDefinition& Item = Member.Items[Index];
     return Item.ItemInstanceId.IsValid() && !Item.ItemId.IsNone()
+        && !Item.IsFutureLoan() && !Item.IsSealed()
+        && !Item.Tags.HasTag(RunItemCatalog::GetTrophyTag())
         && !RunEquipmentRules::IsStartingOutfit(Item) && IsGradeAllowed(Rank(Item), bForge)
         && Item.Tags.HasTag(RunItemCatalog::GetEquipmentTag());
 }
@@ -167,6 +170,11 @@ bool RunWorkshop::Apply(URunSaveGame& Save, FRunPartyMember& Buyer, const FRunTo
     TSet<FGuid> Seen;
     for (const FGuid& Id : Command.Materials)
     {
+        if (RunInnTable::Locked(Save.TargetRun.InnTable, Buyer.CharacterId, Id))
+        {
+            OutError = FText::FromString(TEXT("여관에 맡긴 장비는 교환이나 합성 재료로 쓸 수 없습니다."));
+            return false;
+        }
         const int32 Index = Buyer.Items.IndexOfByPredicate([&](const FRunItemDefinition& Item) { return Item.ItemInstanceId == Id; });
         if (Seen.Contains(Id) || !CanOffer(Buyer, Index, bForge)) return false;
         Seen.Add(Id);

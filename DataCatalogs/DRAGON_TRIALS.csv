@@ -1,0 +1,4 @@
+﻿몬스터 ID,이름,전용 장비 태그,적중 상태,상태량,추가 방어도,추가 힘,위험
+CinderDragon,잿불의 용,Item.Trophy.Trial.CinderDragon,Status.Burning,4,0,0,적중마다 화상 4
+OnyxDragon,흑요석의 용,Item.Trophy.Trial.OnyxDragon,,0,30,12,방어도 +30 · 힘 +12의 강한 한 방
+SoulEaterDragon,혼을 삼키는 용,Item.Trophy.Trial.SoulEaterDragon,Status.Poisoned,3,0,0,적중마다 중독 3 · 길어질수록 중독 누적

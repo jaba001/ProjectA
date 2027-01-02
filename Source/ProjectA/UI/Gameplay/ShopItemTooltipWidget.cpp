@@ -79,6 +79,13 @@ void UShopItemTooltipWidget::UpdateMaximumHeight()
     TooltipBounds->SetMaxDesiredHeight(MaximumHeight);
 }
 
+int32 UShopItemTooltipWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Clip, FSlateWindowElementList& Elements,
+    int32 Layer, const FWidgetStyle& Style, bool bEnabled) const
+{
+    const int32 Base = Super::NativePaint(Args, Geometry, Clip, Elements, Layer, Style, bEnabled);
+    return RunItemPresentation::PaintInscription(ItemIcon, InscriptionBrush, Elements, Base);
+}
+
 void UShopItemTooltipWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
@@ -118,6 +125,7 @@ void UShopItemTooltipWidget::NativeOnInitialized()
     UVerticalBox* Identity = WidgetTree->ConstructWidget<UVerticalBox>();
     Header->AddChildToHorizontalBox(Identity)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     ItemName = AddText(Identity, 18, HeaderWidth, true);
+    CastChecked<UProjectATextBlock>(ItemName)->EnableItemLabel();
     PriceStatus = AddText(Identity, 16, HeaderWidth);
     EquipmentText = AddText(Content, 16, ContentWidth);
     SkillList = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -154,9 +162,10 @@ void UShopItemTooltipWidget::ConfigureDetails(const FRunItemDefinition& Item, co
     UpdateMaximumHeight();
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     RunItemPresentation::SetItemIcon(ItemIcon, Item, RunItemPresentation::FindRarity(Item, Rarities));
+    RunItemPresentation::SetInscriptionBrush(InscriptionBrush, Item);
     Theme.StyleText(ItemName, true, 18);
-    ItemName->SetText(RunItemPresentation::Name(Item, Rarities));
     if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Item, Rarities)) ItemName->SetColorAndOpacity(Rarity->Color);
+    ItemName->SetText(RunItemPresentation::Name(Item, Rarities));
     PriceStatus->SetText(Summary);
     PriceStatus->SetVisibility(Summary.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
     const FText Equipment = RunItemPresentation::EquipmentDetails(Item);

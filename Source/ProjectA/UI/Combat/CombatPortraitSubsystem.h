@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/TimerHandle.h"
+#include "RenderCommandFence.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "CombatPortraitSubsystem.generated.h"
 
@@ -50,6 +51,7 @@ private:
     int32 NextPhoto = 0;
     int32 NextDetail = 0;
     TSharedPtr<FSnapshotPortraitSession> Session;
+    FRenderCommandFence PhotoFence;
     FTimerHandle FinishTimer;
     FGuid CombatId;
     int32 Revision = 0;

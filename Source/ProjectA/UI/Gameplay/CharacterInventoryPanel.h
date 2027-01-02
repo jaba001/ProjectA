@@ -60,6 +60,11 @@ public:
 
 protected:
     virtual void NativeOnInitialized() override;
+    virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Clip, FSlateWindowElementList& Elements,
+        int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override;
+
+    UPROPERTY(Transient)
+    FSlateBrush InscriptionBrush;
     virtual void NativeDestruct() override;
     virtual bool NativeOnDrop(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent, UDragDropOperation* Operation) override;
 
@@ -90,6 +95,8 @@ private:
 
     UPROPERTY(Transient)
     TArray<FRunWeaponRarityRule> DisplayedRarities;
+
+    TArray<FText> DisplayedCargo;
 
     UPROPERTY(Transient)
     TObjectPtr<UInventoryItemMenu> ItemMenu;

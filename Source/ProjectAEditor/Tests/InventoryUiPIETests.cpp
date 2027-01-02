@@ -293,7 +293,7 @@ public:
         {
             URunEncounterWidget* Screen = Active<URunEncounterWidget>(World);
             if (!RunEncounterPIE::PresentationReady(Controller.Get(), Screen) || !Warm()) return false;
-            if (!Check(Run->GetItemShopState().Catalog.Num() == 408 && Run->GetItemShopState().Offers.Num() == 5, TEXT("The shop loads 408 catalog items and five offers."))) return End();
+            if (!Check(Run->GetItemShopState().Catalog.Num() == 870 && Run->GetItemShopState().Offers.Num() == 5, TEXT("상점에 장비 870종과 상품 5개 표시"))) return End();
             if (!Capture(TEXT("Shop"))) return End();
             if (!Purchase(Screen, Run)) return End();
             SendKey(EKeys::I);
@@ -510,7 +510,7 @@ private:
     bool InstallFixture(URunStateSubsystem* Run)
     {
         FText Error;
-        if (!Check(RunItemShopCatalog::Load(Catalog, Error) && Catalog.Num() == 408, TEXT("The real runtime CSV loader reads all 408 designed catalog definitions."))) return false;
+        if (!Check(RunItemShopCatalog::Load(Catalog, Error) && Catalog.Num() == 870, TEXT("실제 기획 CSV에서 장비 870종을 모두 불러옴"))) return false;
         TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0)));
         FRunPartyMember* Member = Saved.IsValid() ? Saved->Party.FindByPredicate([](const FRunPartyMember& Item) { return Item.bCreated && Item.bPlayerControlled; }) : nullptr;
         if (!Check(Member && Saved->WeaponSkillAcquisitionVersion == 0 && Saved->WeaponSkillRules.SchemaVersion == 0 && Saved->Party.FilterByPredicate([](const FRunPartyMember& Item) { return Item.bCreated; }).Num() == 4, TEXT("The explicit legacy0 prototype durably retains the menu-created four-character party."))) return false;

@@ -171,6 +171,11 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     Bow.PreferredSlot = TAG_EquipmentOffHand;
     Profiles.Add(MoveTemp(Bow));
 
+    FRunEquipmentProfile Pistol = MakeWeaponProfile(TEXT("Firearm"), TEXT("Item.Weapon.Firearm"));
+    Pistol.Attachments[0].RelativeTransform = RightFist();
+    Pistol.Attachments[1].RelativeTransform = LeftFist();
+    Profiles.Add(MoveTemp(Pistol));
+
     FRunEquipmentProfile OneHandedSword = MakeWeaponProfile(TEXT("OneHandedSword"), TEXT("Item.Weapon.Sword"));
     const TCHAR* CenteredSwords[] =
     {
@@ -250,6 +255,7 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignTwoHandedSword"), TEXT("Item.Weapon.Sword"), TAG_EquipmentMainHand));
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignStaff"), TEXT("Item.Weapon.StaffWand"), TAG_EquipmentMainHand));
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignTowerShield"), TEXT("Item.Weapon.Shield"), TAG_EquipmentOffHand));
+    TwoHanded.Add(MakeTwoHanded(TEXT("LongFirearm"), TEXT("Item.Weapon.Firearm"), TAG_EquipmentMainHand));
     const FTransform TowerGrip = GetShieldHand(true).Inverse();
     AddAssetGrip(TwoHanded[2], TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Shield_Purple.SM_Shield_Purple"), TAG_EquipmentOffHand, TEXT("hand_l"), TowerGrip);
     for (const TCHAR* Asset : DesignStaves) AddAssetGrip(TwoHanded[1], Asset, TAG_EquipmentMainHand, TEXT("hand_r"), StaffFist());

@@ -6,7 +6,9 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Game/Town/TownBuilding.h"
 #include "Game/Town/TownLevelSubsystem.h"
+#include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
@@ -89,6 +91,18 @@ void AGameplayPlayerController::BeginPlay()
         return;
     }
 
+    if (FApp::CanEverRender())
+    {
+        // Retain the shared board and combat assets during this visit so a click does not start a synchronous load.
+        // 게시판과 전투에서 공유하는 에셋은 방문 중 미리 읽어 두어 클릭할 때 동기 로드를 줄입니다.
+        TArray<FSoftObjectPath> Assets;
+        Assets.Emplace(TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_CompanionLogWidget.WBP_CompanionLogWidget_C"));
+        Assets.Emplace(TEXT("/Game/User_JeHoon/Audio/Combat/DA_CombatSounds.DA_CombatSounds"));
+        Assets.Emplace(TEXT("/HairStrands/Emitters/StableSpringsSystem.StableSpringsSystem"));
+        Assets.Emplace(TEXT("/HairStrands/Emitters/StableRodsSystem.StableRodsSystem"));
+        TownPresentation = UAssetManager::GetStreamableManager().RequestAsyncLoad(Assets);
+    }
+
     if (UGameInstance* GameInstance = GetGameInstance())
     {
         // Clear the legacy UIOnly viewport lock carried across travel from MainMenu.
@@ -146,6 +160,7 @@ void AGameplayPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 {
     bPresentationEnding = true;
     if (BagNotice) BagNotice->RemoveFromParent();
+    TownPresentation.Reset();
     if (CompanionLog) CompanionLog->RemoveFromParent();
     SetFocusedTownBuilding(nullptr);
     ResetEncounterPresentation();
@@ -1096,22 +1111,9 @@ bool AGameplayPlayerController::CanInteractInTown(const FGameplayViewState& View
 
 bool AGameplayPlayerController::UsesTownEventMenu(FGameplayTag TownTag) const
 {
-    // Only these towns offer events from the overview. A dedicated site always takes precedence.
-    // 이 마을들만 전경에서 사건 메뉴를 제공하며 전용 장소가 있으면 그 장소가 우선입니다.
-    static const FGameplayTagContainer MenuTowns = []()
-    {
-        FGameplayTagContainer Tags;
-        Tags.AddTag(RunTownLayout::GetHotSpringTownTag());
-        Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.DwarfMine")));
-        Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.GoblinJunk")));
-        for (const TCHAR* Name : {TEXT("Town.Theme.Basic"), TEXT("Town.Theme.DesertOasis"), TEXT("Town.Theme.MagicSchool"),
-            TEXT("Town.Theme.Sanctuary"), TEXT("Town.Theme.OrcTribe"), TEXT("Town.Theme.Capital")})
-        {
-            Tags.AddTag(FGameplayTag::RequestGameplayTag(FName(Name)));
-        }
-        return Tags;
-    }();
-    return MenuTowns.HasTagExact(TownTag) && !FindTownEncounterSite(TownTag);
+    // The overview already requires a server offer. Dedicated sites keep their own entrance.
+    // 서버가 제시한 사건이 있는 마을만 전경에 메뉴를 띄우며 전용 장소는 자체 입구를 유지합니다.
+    return TownTag.IsValid() && !FindTownEncounterSite(TownTag);
 }
 
 bool AGameplayPlayerController::OpenTownEvents()

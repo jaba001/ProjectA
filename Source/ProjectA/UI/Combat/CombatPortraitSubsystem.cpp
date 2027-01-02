@@ -90,13 +90,21 @@ void UCombatPortraitSubsystem::Prepare(const ACombatRoundCoordinator& Coordinato
     {
         Models.Add(Units[Index].MonsterId.IsNone() ? View.Units[Index].Unit.Get() : nullptr);
     }
-    // Wait until the spawn frame has been presented, then photograph one character per frame.
-    // 생성 프레임이 표시된 뒤부터 프레임마다 캐릭터 한 명씩 촬영합니다.
+    // Let the renderer consume the spawn commands before touching the shared preview scene.
+    // 공유 촬영 무대를 변경하기 전에 렌더러가 유닛 생성 명령을 처리하도록 합니다.
+    PhotoFence.BeginFence(FRenderCommandFence::ESyncDepth::RHIThread);
     FinishTimer = GetGameInstance()->GetTimerManager().SetTimerForNextTick(this, &UCombatPortraitSubsystem::CaptureNext);
 }
 
 void UCombatPortraitSubsystem::CaptureNext()
 {
+    // Never block the game thread when the previous portrait is still being rendered.
+    // 앞선 초상화가 렌더링 중이면 게임 스레드를 멈추지 않고 다음 틱에 다시 확인합니다.
+    if (!PhotoFence.IsFenceComplete())
+    {
+        FinishTimer = GetGameInstance()->GetTimerManager().SetTimerForNextTick(this, &UCombatPortraitSubsystem::CaptureNext);
+        return;
+    }
     while (NextPhoto < Models.Num())
     {
         const int32 Index = NextPhoto++;
@@ -111,6 +119,7 @@ void UCombatPortraitSubsystem::CaptureNext()
         if (Model)
         {
             Photos[Index] = Session->AddModel(Index, *Model, FIntPoint(PhotoSize, PhotoSize));
+            PhotoFence.BeginFence(FRenderCommandFence::ESyncDepth::RHIThread);
             ++Revision;
         }
         UE_LOG(LogProjectA, Log, TEXT("[Perf] 전투 초상화 %d 촬영 %.1fms"), Index, (FPlatformTime::Seconds() - Started) * 1000.0);
@@ -130,7 +139,7 @@ void UCombatPortraitSubsystem::BeginDetails()
 void UCombatPortraitSubsystem::Finish()
 {
     if (!Session) return;
-    if (Session->IsStreaming())
+    if (!PhotoFence.IsFenceComplete() || Session->IsStreaming())
     {
         GetGameInstance()->GetTimerManager().SetTimer(FinishTimer, this, &UCombatPortraitSubsystem::Finish, 0.12f, false);
         return;
@@ -142,6 +151,7 @@ void UCombatPortraitSubsystem::Finish()
         const int32 Index = NextDetail++;
         if (!Photos[Index]) continue;
         Session->Photograph(Index, Photos[Index]);
+        PhotoFence.BeginFence(FRenderCommandFence::ESyncDepth::RHIThread);
         FinishTimer = GetGameInstance()->GetTimerManager().SetTimerForNextTick(this, &UCombatPortraitSubsystem::Finish);
         return;
     }

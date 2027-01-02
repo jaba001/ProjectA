@@ -43,6 +43,7 @@
 #include "Misc/ScopeExit.h"
 #include "Profession/ProfessionBase.h"
 #include "ShaderPipelineCache.h"
+#include "Tests/PveEntryTrace.h"
 #include "TextureResource.h"
 #include "UI/Combat/CombatPortraitSubsystem.h"
 #include "UI/Gameplay/InventoryWidget.h"
@@ -541,6 +542,8 @@ namespace StandaloneEntry
                 const double BoardStarted = FPlatformTime::Seconds();
                 Controller->RequestLeaveRunEncounter();
                 const double BoardMs = (FPlatformTime::Seconds() - BoardStarted) * 1000.0;
+                Trace.BoardMs = BoardMs;
+                Trace.BoardLoads = SyncLoads.Num();
                 Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] BoardRequestMs=%.2f BoardSyncLoads=%d"), BoardMs, SyncLoads.Num()));
                 if (!SyncLoads.IsEmpty()) Test->AddInfo(TEXT("[StandalonePVE] BoardPackages=") + FString::Join(SyncLoads, TEXT(", ")));
                 for (const FString& Package : SyncLoads)
@@ -571,6 +574,7 @@ namespace StandaloneEntry
             EntryFrames.Intervals.Reserve(128);
             ActionFrames.Intervals.Reserve(2048);
             PendingPSOs = FShaderPipelineCache::NumPrecompilesRemaining();
+            if (Scenario == EScenario::PveEntry) Trace.Begin();
             Requested = FPlatformTime::Seconds();
             Controller->RequestStartNode(Node, Difficulty);
             if (State->GetPhase() != ERunPhase::Preparing || State->GetCurrentNodeId() != Node) return End(TEXT("첫 PvE 요청이 배경 준비 단계로 진입하지 않았습니다."));
@@ -1093,6 +1097,7 @@ namespace StandaloneEntry
             const uint32 Remaining = FShaderPipelineCache::NumPrecompilesRemaining();
             FFrameWindow& Window = CombatReady == 0.0 ? EntryFrames : ActionFrames;
             Window.Record(Interval, Now - Requested, PendingPSOs, Remaining);
+            if (Scenario == EScenario::PveEntry) Trace.Record(Interval, Now - Requested, CombatReady == 0.0, SyncLoads.Num(), PendingPSOs, Remaining);
             PendingPSOs = Remaining;
             if (!Run.IsValid() || !Controller.IsValid()) return;
             if (Run->GetPhase() == ERunPhase::Preparing)
@@ -1196,6 +1201,15 @@ namespace StandaloneEntry
                 (CombatReady - Requested) * 1000.0, (FirstAction - Requested) * 1000.0, EntryFrames.Peak * 1000.0, ActionFrames.Peak * 1000.0, Frames, *FirstSkill.ToString()));
             EntryFrames.Report(*Test, TEXT("Entry"));
             ActionFrames.Report(*Test, TEXT("Action"));
+            if (Scenario == EScenario::PveEntry)
+            {
+                TArray<FString> Roster;
+                for (const auto& Member : Run->GetPartyMembers()) if (Member.bCreated) Roster.Add(Member.ClassId.ToString());
+                for (const auto& Enemy : PreviewClasses) Roster.Add(Enemy.ToString());
+                FIntPoint Size;
+                Controller->GetViewportSize(Size.X, Size.Y);
+                Trace.Save(*Test, RunId, Size, FString::Join(Roster, TEXT("|")), FirstSkill, SyncLoads);
+            }
             if (FParse::Param(FCommandLine::Get(), TEXT("ProjectAResultPortraits"))) CheckRestoredPortraits();
             return End();
         }
@@ -1287,6 +1301,7 @@ namespace StandaloneEntry
         double FirstAction = 0.0;
         FFrameWindow EntryFrames;
         FFrameWindow ActionFrames;
+        FEntryTrace Trace;
         uint32 PendingPSOs = 0;
         FName FirstSkill;
         double PreviewStarted = 0.0;

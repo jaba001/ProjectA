@@ -55,18 +55,28 @@ public:
     // 서버 조정자만 시뮬레이션 간격을 전달하며 액터 Tick은 피해를 적용하지 않습니다.
     void AdvanceProjectile(float DeltaSeconds, double PresentationTime = -1.0);
     bool HasResolved() const { return bResolved; }
+    bool IsReflected() const { return bFairReturn; }
+    void InterceptFirstShot(bool bReverse)
+    {
+        bFairReverse = bReverse;
+        bFairCancel = !bReverse;
+    }
     bool CrossedCapsule(const AUnitBase* Unit, FVector Origin) const;
     AUnitBase* PredictStraightHit(AUnitBase* Target, float Horizon, FVector& OutDirection, float& OutTime) const;
     bool CanSidestep(const AUnitBase* Target, FVector Destination, float Duration) const;
 
     void DelayRepeat(float DelaySeconds);
     void MarkPrimary() { bPrimary = true; }
+    void SetEquipmentShot(float SplitAt, float ForkScale, float ImpactScale, float ExtraScale, float ReplayScale, bool bPierceOnKill);
     // True only while a returning projectile reports a unit its cast had not hit before.
     // 돌아오는 투사체가 그 시전에서 아직 맞지 않은 유닛의 적중을 알리는 동안에만 참입니다.
     static bool IsReportingReturnHit() { return bReportingReturnHit; }
     TSharedPtr<FCombatProjectileCast> SharedCast;
     FOnCombatRoundProjectileResolved OnBranch;
     FOnCombatRoundProjectileImpact OnImpact;
+    TFunction<bool()> TryMealPierce;
+    TOptional<FVector> MiddleStone;
+    FOnCombatRoundProjectileImpact OnMealImpact;
     FOnCombatRoundProjectileResolved OnResolved;
 
 private:
@@ -75,7 +85,13 @@ private:
     void PropagateHit(AUnitBase* Unit);
     bool HasFinalBlast() const;
     void FinalBlast();
-    void SpawnBranch(FVector Aim, float Scale, bool bTerminal, bool bReturn);
+    void SpawnBranch(FVector Aim, float Scale, bool bTerminal, bool bReturn, bool bIndependent = false, float Delay = 0.f);
+    float SplitDistance = 0.f;
+    float SplitScale = 0.f;
+    float BranchScale = 0.f;
+    float BonusScale = 0.f;
+    float RepeatScale = 0.f;
+    bool bKillPierce = false;
     void BeginReturn();
     void ResolveProjectile(AUnitBase* HitUnit = nullptr, bool bDestroyActor = true);
 
@@ -148,12 +164,16 @@ private:
     float RepeatDelay = 0.f;
     bool bRepeatedShot = false;
     bool bTerminalBranch = false;
+    bool bFairReverse = false;
+    bool bFairReturn = false;
+    bool bFairCancel = false;
     bool bReturning = false;
     bool bNativeReturn = false;
     static bool bReportingReturnHit;
     bool bPrimary = false;
     TOptional<FVector> FinalContact;
     bool bHasPierced = false;
+    bool bMealContact = false;
     int32 RemainingPierces = 0;
     FGameplayTagQuery TargetTagQuery;
     FGameplayTagContainer TargetRequiredTags;

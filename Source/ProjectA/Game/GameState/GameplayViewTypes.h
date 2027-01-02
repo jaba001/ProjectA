@@ -8,6 +8,7 @@
 #include "Game/Run/RunWeaponSkillTypes.h"
 #include "Game/Run/RunGoldRewardTypes.h"
 #include "Game/Run/RunPersonalTypes.h"
+#include "Game/Run/RunInnTypes.h"
 #include "Game/Run/RunPveDifficultyTypes.h"
 #include "Game/Rating/PlayerRatingRules.h"
 #include "Game/Snapshot/PartySnapshotTypes.h"
@@ -58,6 +59,15 @@ struct PROJECTA_API FRunShopBuyerView
 
     UPROPERTY()
     int32 HotSpringStacks = 0;
+
+    UPROPERTY()
+    FRunInnView Inn;
+
+    UPROPERTY()
+    FText CompanionStatus;
+
+    UPROPERTY()
+    FText CompanionQuote;
 
     // Special encounters of the current town as this character sees them.
     // 이 캐릭터가 보는 현재 마을의 특수 인카운터입니다.
@@ -114,6 +124,12 @@ struct PROJECTA_API FGameplayPersonalView
 
     UPROPERTY()
     FRunGoldRewardState Reward;
+
+    UPROPERTY()
+    FRunInnView Inn;
+
+    UPROPERTY()
+    TArray<FRunTownEncounterView> StockEvents;
 
     static FGameplayPersonalView FromRun(URunStateSubsystem* Run, FGuid CharacterId);
     void ApplyTo(FGameplayViewState& View) const;

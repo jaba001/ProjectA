@@ -436,6 +436,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     for (const FRunItemDefinition& Base : Fixture.Catalog)
     {
         const FString Id = Base.ItemId.ToString();
+        if (Base.Tags.HasTagExact(RunItemCatalog::GetCoreTag())) continue;
         AUnitBase* Wearer = Fixture.Spawn();
         if (!TestNotNull(Id + TEXT(" 착용자"), Wearer)) return false;
         const bool bDagger = Base.Tags.HasTag(Dagger);
@@ -573,9 +574,9 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
         TestFalse(Id + TEXT(" 다음 장비 검사에 이전 착용자가 남지 않음"), IsValid(Wearer));
         Items.Add(Base.ItemId);
     }
-    TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 408);
-    TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 88);
-    TestEqual(TEXT("쌍수 전용을 포함해 적중한 무기 액티브"), Actives.Num(), 63);
+    TestEqual(TEXT("동력핵을 제외하고 장착부터 사망까지 확인한 장비"), Items.Num(), 869);
+    TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 218);
+    TestEqual(TEXT("쌍수 전용을 포함해 적중한 무기 액티브"), Actives.Num(), 66);
     TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 241);
     if (bAudit)
     {

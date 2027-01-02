@@ -1,5 +1,6 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "GAS/CombatGameplayTags.h"
+#include "Game/Run/RunItemHitRules.h"
 #include "Unit/UnitBase.h"
 
 int32 ACombatRoundCoordinator::FindAdjacentUnit(int32 Index, float Range) const
@@ -89,6 +90,8 @@ void ACombatRoundCoordinator::UpdateEquipmentAuras(int32 Index)
 {
     using namespace ProjectACombatTags;
     using namespace CombatItemPassives;
+    UpdateMonsterRules(Index);
+    UpdateMonsterPulses(Index);
     auto& State = Passives[Index];
     auto& Entry = View.Units[Index];
     if (State.Has("Release"))
@@ -134,6 +137,15 @@ void ACombatRoundCoordinator::UpdateEquipmentAuras(int32 Index)
 void ACombatRoundCoordinator::SpreadBurnOnDeath(int32 Index)
 {
     using namespace ProjectACombatTags;
+    using RunItemHitRules::EEvent;
+    if (Passives.IsValidIndex(Index) && Passives[Index].bReactedToDeath) return;
+    if (Passives.IsValidIndex(Index)) Passives[Index].bReactedToDeath = true;
+    for (int32 OtherIndex = 0; OtherIndex < Passives.Num(); ++OtherIndex)
+    {
+        if (OtherIndex == Index || Passives[OtherIndex].HitRules.IsEmpty()) continue;
+        const bool bAlly = View.Units[OtherIndex].bEnemy == View.Units[Index].bEnemy;
+        TriggerMonsterRules(bAlly ? EEvent::AllyDeath : EEvent::EnemyDeath, OtherIndex, Index);
+    }
     if (!CombatStatusRules::Has(View.Units[Index].Statuses, Status_Burning)) return;
     const int32 Other = FindAdjacentUnit(Index, 400.f);
     for (int32 EffectOwnerIndex = 0; EffectOwnerIndex < Passives.Num(); ++EffectOwnerIndex)
@@ -191,9 +203,11 @@ bool ACombatRoundCoordinator::PreventFatal(int32 Index, float& Amount)
     if (!bAutoBattle || !Passives.IsValidIndex(Index)) return false;
     auto& Defense = Passives[Index];
     auto& Entry = View.Units[Index];
-    if (Defense.bSpentLife || !Entry.Unit->GetAttributeSet()) return false;
+    if (!Entry.Unit->GetAttributeSet()) return false;
     const float Total = Entry.Unit->GetAttributeSet()->GetHP() + Entry.Unit->GetAttributeSet()->GetShield();
     if (Amount < Total || Total <= 0.f) return false;
+    if (Companions.Protect(*this, Index, Amount)) return true;
+    if (Defense.bSpentLife) return false;
     if (Defense.Use("FatalGuard", SimulationTime))
     {
         CombatItemPassives::Grant(Entry, Defense.Amount("FatalGuard"));
@@ -223,6 +237,12 @@ void ACombatRoundCoordinator::HandleEquipmentHealing(int32 SourceId, FName Skill
         Grant(Target, Converted);
     }
     if (Healed <= 0.f) return;
+    for (int32 Other = 0; Other < Passives.Num(); ++Other)
+    {
+        if (!Passives[Other].bReceivesTeamHeal || Other == TargetIndex
+            || View.Units[Other].bEnemy != Target.bEnemy) continue;
+        TriggerMonsterRules(RunItemHitRules::EEvent::TeamHeal, Other, TargetIndex, FGameplayTag(), FMath::RoundToInt(Healed));
+    }
     if (const FRule* Hide = Recipient.FindEquippedRule("HealShield"))
     {
         const float Converted = FMath::Min(Hide->Amount - Recipient.Converted, FMath::FloorToFloat(Healed * 0.5f));
@@ -252,6 +272,8 @@ void ACombatRoundCoordinator::HandleShieldAbsorbed(float Absorbed, int32 Index)
         || View.Phase != ECombatRoundPhase::Resolving
         || !Passives.IsValidIndex(Index)) return;
     CombatItemPassives::FState& State = Passives[Index];
+    Inn.ShieldBreak(Index, Absorbed);
+    EarlyEvents.ShieldBreak(Index, Absorbed);
     if (const CombatItemPassives::FRule* Robe = State.FindEquippedRule("StoreMagic")) State.StoredMagic = FMath::Min(Robe->Amount, State.StoredMagic + Absorbed * Robe->Extra);
     if (!View.Units.IsValidIndex(Index) || !IsValid(View.Units[Index].Unit)) return;
     CombatItemPassives::FShieldLinks& Links = State.ShieldLinks;
@@ -305,6 +327,133 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
         }
         return;
     }
+    FCombatRoundSkill Counter;
+    const auto ApplyItemResponse = [&](const RunItemHitRules::FRule& Rule)
+    {
+        using RunItemHitRules::EBonus;
+        const int32 WearerIndex = Rule.IsDefensive() ? Index : SourceIndex;
+        const int32 EnemyIndex = Rule.IsDefensive() ? SourceIndex : Index;
+        auto& Wearer = View.Units[WearerIndex];
+        if (Rule.Bonus == EBonus::GroundEcho || Rule.Bonus == EBonus::Vine
+            || Rule.Bonus == EBonus::Afterburn || Rule.Bonus == EBonus::HeavyEcho
+            || Rule.Bonus == EBonus::MeleeEcho || Rule.Bonus == EBonus::AllyRegen
+            || Rule.Bonus == EBonus::WeakerAid)
+        {
+            ResolveMonsterStrike(WearerIndex, EnemyIndex, Rule, HitSkill);
+            return;
+        }
+        if (Rule.Bonus == EBonus::Reflect || Rule.Bonus == EBonus::Thorns)
+        {
+            ApplyStatusDamage(EnemyIndex, Wearer.Unit, Skill_Element_Physical, Rule.Amount, TEXT("장비 반사"), nullptr, ECombatReportOrigin::Reflect);
+        }
+        if (Rule.Bonus == EBonus::WeakenHeal) Passives[EnemyIndex].HealScale = Rule.Amount * 0.01f;
+        if (Rule.Bonus == EBonus::WeakenWard) Passives[EnemyIndex].WardPenaltyUntil = SimulationTime + Rule.Amount;
+        if (Rule.Bonus == EBonus::PullAttacker) StartKnockback(EnemyIndex, Wearer.Unit, -Rule.Amount);
+        if (Rule.Bonus == EBonus::PullOther || Rule.Bonus == EBonus::PullNext)
+        {
+            const int32 Other = FindAdjacentUnit(EnemyIndex, Rule.Radius);
+            if (Other != INDEX_NONE) StartKnockback(Other, Rule.Bonus == EBonus::PullOther ? View.Units[EnemyIndex].Unit.Get() : Wearer.Unit.Get(), -Rule.Amount);
+        }
+        if (Rule.Bonus == EBonus::CoHeal || Rule.Bonus == EBonus::CoShield)
+        {
+            const int32 Other = Passives[WearerIndex].Partner;
+            if (View.Units.IsValidIndex(Other)) Grant(View.Units[Other], Rule.Amount, Rule.Bonus == EBonus::CoHeal, Wearer.Unit);
+            if (Rule.Bonus == EBonus::CoShield) Grant(Wearer, Rule.Amount);
+        }
+        if (Rule.Bonus == EBonus::AllyDamage)
+        {
+            const int32 Other = FindAdjacentUnit(WearerIndex, MAX_flt);
+            if (Other != INDEX_NONE) Passives[Other].NextDamage += Rule.Amount;
+        }
+        if (Rule.Bonus == EBonus::GroupShield || Rule.Bonus == EBonus::PartyCharge
+            || Rule.Bonus == EBonus::IcePush)
+        {
+            for (int32 Other = 0; Other < Passives.Num(); ++Other)
+            {
+                auto& Candidate = View.Units[Other];
+                if (!IsValid(Candidate.Unit) || !Candidate.Unit->IsUnitAlive()) continue;
+                if (Candidate.bEnemy == Wearer.bEnemy)
+                {
+                    if (Rule.Bonus == EBonus::GroupShield) Grant(Candidate, Rule.Amount, false, Wearer.Unit);
+                    if (Rule.Bonus == EBonus::PartyCharge) Passives[Other].ChargeCredit += Rule.Amount * 0.01f;
+                }
+                else if (Rule.Bonus == EBonus::IcePush && CombatStatusRules::Has(Candidate.Statuses, Status_Chilled)
+                    && FVector::Dist2D(Candidate.Unit->GetActorLocation(), Wearer.Unit->GetActorLocation()) <= Rule.Radius) StartKnockback(Other, Wearer.Unit, Rule.Amount);
+            }
+        }
+        if (Rule.Bonus == EBonus::WeakenHit) Passives[EnemyIndex].NextPenalty += Rule.Amount;
+        if (Rule.Bonus == EBonus::SlowCharge) Passives[EnemyIndex].ChargeCredit -= Rule.Amount * 0.01f;
+        if (Rule.Bonus == EBonus::ExtraDamage) ApplyStatusDamage(EnemyIndex, Wearer.Unit, Skill_Element_Physical, Rule.Amount, TEXT("장비 추가 피해"), nullptr, ECombatReportOrigin::Passive);
+        if (Rule.Bonus == EBonus::AllyCharge)
+        {
+            const int32 Other = FindAdjacentUnit(WearerIndex, MAX_flt);
+            if (Other != INDEX_NONE) Passives[Other].ChargeCredit += Rule.Amount * 0.01f;
+        }
+        if (Rule.Bonus == EBonus::PushNearby)
+        {
+            const int32 Other = FindAdjacentUnit(EnemyIndex, MAX_flt);
+            if (Other != INDEX_NONE) StartKnockback(Other, Wearer.Unit, Rule.Amount);
+        }
+        if (Rule.Bonus == EBonus::AllyHeal || Rule.Bonus == EBonus::AllyShield)
+        {
+            int32 Lowest = INDEX_NONE;
+            for (int32 Other = 0; Other < View.Units.Num(); ++Other)
+            {
+                const auto& Ally = View.Units[Other];
+                if (Ally.bEnemy != Wearer.bEnemy || Other == WearerIndex
+                    || !IsValid(Ally.Unit) || !Ally.Unit->IsUnitAlive()) continue;
+                if (Lowest == INDEX_NONE || Fraction(Ally) < Fraction(View.Units[Lowest])) Lowest = Other;
+            }
+            if (Lowest != INDEX_NONE) Grant(View.Units[Lowest], Rule.Amount, Rule.Bonus == EBonus::AllyHeal, Wearer.Unit);
+        }
+        if (Rule.Bonus == EBonus::NearHeal || Rule.Bonus == EBonus::NearShield)
+        {
+            const int32 Other = FindAdjacentUnit(WearerIndex, MAX_flt);
+            if (Other != INDEX_NONE) Grant(View.Units[Other], Rule.Amount, Rule.Bonus == EBonus::NearHeal, Wearer.Unit);
+        }
+        if (Rule.Bonus == EBonus::SelfStatus)
+        {
+            FCombatRoundSkill Self;
+            Add(Self, Rule.Status, Rule.Value);
+            ApplyStatusesFromHit(WearerIndex, Self, WearerIndex);
+        }
+        else if (Rule.Bonus == EBonus::HalfNearby || Rule.Bonus == EBonus::HalfBehind) ApplyMonsterSplash(Rule, WearerIndex, Index, HitSkill.Power);
+        else if (Rule.Bonus == EBonus::Splash || Rule.Bonus == EBonus::Sides
+            || Rule.Bonus == EBonus::Centered || Rule.Bonus == EBonus::Carry
+            || Rule.Bonus == EBonus::Behind || Rule.Bonus == EBonus::Weakest) ApplyMonsterSplash(Rule, WearerIndex, Index);
+        else if (Rule.IsDefensive() && Rule.Status.IsValid()) Add(Counter, Rule.Status, Rule.Value);
+        else if (Rule.Status.IsValid()) Add(HitSkill, Rule.Status, Rule.Value);
+    };
+    if (!Offense.HitRules.IsEmpty()) ResolveHitRules(Offense, Source, Target, HitSkill, false, Health, Shield, SimulationTime, ApplyItemResponse);
+    if (!Defense.HitRules.IsEmpty()) ResolveHitRules(Defense, Target, Source, HitSkill, true, Health, Shield, SimulationTime, ApplyItemResponse);
+    Offense.AttackTimes.Add(Target.UnitId, SimulationTime);
+    Offense.LastDirectTarget = Target.UnitId;
+    Offense.bCastKilled |= !Target.Unit->IsUnitAlive();
+    Offense.CastPower = FMath::Max(Offense.CastPower, HitSkill.Power);
+    for (int32 Other = 0; Other < Passives.Num(); ++Other)
+    {
+        if (View.Units[Other].bEnemy != Target.bEnemy)
+        {
+            if (HitSkill.EffectTags.HasTag(Skill_Attack_Melee)) Passives[Other].bFirstMelee = false;
+            continue;
+        }
+        auto& Ally = Passives[Other];
+        Ally.bPartyHurt = true;
+        if (Other != Index && Ally.bReceivesTeamHurt) TriggerMonsterRules(RunItemHitRules::EEvent::TeamHurt, Other, Index, FGameplayTag(), Source.UnitId);
+    }
+    for (const auto& Pair : Defense.CounterEffects) Add(Counter, Pair.Value.Status, Pair.Value.Value);
+    Defense.CounterEffects.Reset();
+    if (Defense.PendingChill > 0)
+    {
+        Add(HitSkill, Status_Chilled, Defense.PendingChill);
+        Defense.PendingChill = 0;
+    }
+    if (Defense.PendingReflect > 0.f)
+    {
+        const float Value = Defense.PendingReflect;
+        Defense.PendingReflect = 0.f;
+        ApplyStatusDamage(SourceIndex, Target.Unit, Skill_Element_Physical, Value, TEXT("장비 반사"), nullptr, ECombatReportOrigin::Reflect);
+    }
     AfterHit(Offense, Defense, Source, Target, HitSkill, SimulationTime, Health, Shield);
     const bool bMelee = HitSkill.EffectTags.HasTag(Skill_Attack_Melee);
     // A guardian ward that direct damage wore out heals its carrier once per ally.
@@ -345,7 +494,6 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
         }
         Grant(View.Units[Lowest], Offense.Amount("MendBolt"), true, Source.Unit);
     }
-    FCombatRoundSkill Counter;
     if (bMelee)
     {
         if (Defense.Use("BurnCounter", SimulationTime)) Add(Counter, Status_Burning, 5);
@@ -388,16 +536,17 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
         // 반격으로 거는 상태도 다른 부여와 같이 착용자의 추가량과 공격자의 상태 방어를 거칩니다.
         LimitStatuses(Defense, Offense, Source, Counter.StatusApplications, SimulationTime);
         if (!Counter.StatusApplications.IsEmpty()) ApplyStatusesFromHit(SourceIndex, Counter, Index);
-        if (Offense.bSelfBurnPending)
+        if (Offense.bSelfBurnPending || Offense.PendingBurn > 0)
         {
             // The self-burn is a cost, so only the wearer's own status protection changes it.
             // 자기 화상은 대가이므로 착용자 자신의 상태 방어만 적용하고 추가량은 더하지 않습니다.
             FState Unequipped;
             FCombatRoundSkill SelfBurn;
-            Add(SelfBurn, Status_Burning, 1);
+            Add(SelfBurn, Status_Burning, int32(Offense.bSelfBurnPending) + Offense.PendingBurn);
             LimitStatuses(Unequipped, Offense, Source, SelfBurn.StatusApplications, SimulationTime);
             ApplyStatusesFromHit(SourceIndex, SelfBurn, SourceIndex);
             Offense.bSelfBurnPending = false;
+            Offense.PendingBurn = 0;
         }
     }
     if (!Target.Unit->IsUnitAlive()) return;

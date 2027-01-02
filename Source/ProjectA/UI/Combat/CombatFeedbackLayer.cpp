@@ -162,15 +162,17 @@ void UCombatUnitFeedback::Present(const FCombatRoundUnitView& Unit, const FComba
     if (bFirst
         || Unit.HP != LastHP
         || MaxHP != LastMaxHP
-        || Unit.SealSeconds != LastSeal)
+        || Unit.SealSeconds != LastSeal || Unit.ShadowSeconds != LastShadow)
     {
         FString Health = FeedbackNumber(Unit.HP) + TEXT(" / ") + FeedbackNumber(MaxHP);
         if (Unit.SealSeconds > 0) Health += FString::Printf(TEXT("  고치 %d초"), Unit.SealSeconds);
+        if (Unit.ShadowSeconds > 0) Health += FString::Printf(TEXT("  그림자 %d초"), Unit.ShadowSeconds);
         Text_Health->SetText(FText::FromString(Health));
         HealthFill->SetRenderScale(FVector2D(Ratio, 1.f));
         LastHP = Unit.HP;
         LastMaxHP = MaxHP;
         LastSeal = Unit.SealSeconds;
+        LastShadow = Unit.ShadowSeconds;
     }
     if (Shield != LastShield)
     {

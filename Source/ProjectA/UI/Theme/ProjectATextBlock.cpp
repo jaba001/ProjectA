@@ -32,7 +32,7 @@ namespace
         return nullptr;
     }
 
-    FText WithStatusIcons(const FText& Plain)
+    FText WithStatusIcons(const FText& Plain, bool bItemLabel)
     {
         const FString Source = Plain.ToString();
         FString Result;
@@ -45,7 +45,7 @@ namespace
             else if (Ch == TEXT('>')) Result += TEXT("&gt;");
             else
             {
-                if (const TCHAR* Name = MatchStatus(Source, Index))
+                if (const TCHAR* Name = bItemLabel ? nullptr : MatchStatus(Source, Index))
                 {
                     Result += FString::Printf(TEXT("<status name=\"%s\"/>"), Name);
                     Result += Name;
@@ -53,6 +53,11 @@ namespace
                 }
                 else Result.AppendChar(Ch);
             }
+        }
+        if (bItemLabel)
+        {
+            Result.ReplaceInline(TEXT("(화염 각인)"), TEXT("<mark name=\"화염 각인\"/>"));
+            Result.ReplaceInline(TEXT("(냉기 각인)"), TEXT("<mark name=\"냉기 각인\"/>"));
         }
         return FText::FromString(MoveTemp(Result));
     }
@@ -100,7 +105,11 @@ void UProjectATextBlock::ReleaseSlateResources(bool bReleaseChildren)
 void UProjectATextBlock::OnTextChanged()
 {
     Super::OnTextChanged();
-    if (RichText) RichText->SetText(WithStatusIcons(GetText()));
+    if (RichText)
+    {
+        if (bItemLabel) OnFontChanged();
+        RichText->SetText(WithStatusIcons(GetText(), bItemLabel));
+    }
 }
 
 void UProjectATextBlock::OnFontChanged()
@@ -116,8 +125,19 @@ void UProjectATextBlock::OnFontChanged()
 
 TSharedRef<SWidget> UProjectATextBlock::RebuildWidget()
 {
-    if (StatusSheet)
+    if (StatusSheet || bItemLabel)
     {
+        const auto Mark = FWidgetDecorator::FCreateWidget::CreateWeakLambda(this, [this](const FTextRunInfo& Info, const ISlateStyle*)
+        {
+            const FString Name = Info.MetaData.FindRef(TEXT("name"));
+            const FColor Color = Name == TEXT("화염 각인") ? FColor(255, 92, 48) : FColor(104, 210, 255);
+            const auto Label = SNew(STextBlock)
+                .Text(FText::FromString(TEXT("(") + Name + TEXT(")")))
+                .Font(GetFont())
+                .ColorAndOpacity(FLinearColor::FromSRGBColor(Color))
+                .Visibility(EVisibility::HitTestInvisible);
+            return FSlateWidgetRun::FWidgetRunInfo(Label, static_cast<int16>(-GetFont().Size * 0.28f));
+        });
         const auto Factory = FWidgetDecorator::FCreateWidget::CreateWeakLambda(this, [this](const FTextRunInfo& Info, const ISlateStyle*)
         {
             const FString Name = Info.MetaData.FindRef(TEXT("name"));
@@ -152,7 +172,8 @@ TSharedRef<SWidget> UProjectATextBlock::RebuildWidget()
                 Layout = FSlateTextLayout::Create(Owner, Style);
                 return Layout.ToSharedRef();
             })
-            + SRichTextBlock::WidgetDecorator(TEXT("status"), Factory);
+            + SRichTextBlock::WidgetDecorator(TEXT("status"), Factory)
+            + SRichTextBlock::WidgetDecorator(TEXT("mark"), Mark);
         Layout->SetLineBreakIterator(MakeShared<FProjectALineBreakIterator>());
         return RichText.ToSharedRef();
     }

@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Combat/Round/CombatRoundTypes.h"
+#include "Combat/Round/CombatReport.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "Engine/GameInstance.h"
@@ -17,6 +18,7 @@
 #include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
+#include "Game/Run/RunInnTable.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Town/TownThemeDataAsset.h"
 #include "Kismet/GameplayStatics.h"
@@ -96,6 +98,10 @@ namespace
             Result.TownTag = Run->GetEncounterProgress().TownTag;
             Result.Visit = Run->GetCompletedNodes().Num() / 2 + 1;
             if (Service == ETownService::HotSpring) Result.ExpectedBathCount = Run->GetTargetRunState().BathCount(Result.CharacterId, Result.Visit);
+            if (Service == ETownService::InnTable)
+            {
+                if (const auto* Meal = RunInnTable::Meals().Find(Result.TownTag)) Result.Selection.Option = Meal->Tag;
+            }
             return Result;
         }
 
@@ -483,62 +489,130 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownInnTest, "ProjectA.Run.TownServices.Inn
 
 bool FRunTownInnTest::RunTest(const FString& Parameters)
 {
-    FRunPartyMember Guest;
-    Guest.CurrentHP = 10.f;
-    Guest.CurrentMP = 86.f;
-    const auto Rest = RunTownServices::Recovery(ETownService::Rest, Guest, 103.f, 87.f);
-    TestTrue(TEXT("소수 회복량 유지 및 최대치 초과 방지"), FMath::IsNearlyEqual(Rest.HP, 103.f * 0.3f) && FMath::IsNearlyEqual(Rest.MP, 1.f));
-    TestNull(TEXT("온천과 촌장은 여관 요금표에 없음"), RunTownServices::FindInn(ETownService::HotSpring));
-    TestEqual(TEXT("요금표에 없는 서비스는 무료가 아니라 이용 불가"), RunTownServices::Price(ETownService::StarterKit), 0);
-    for (const ETownService Service : {ETownService::Rest, ETownService::Meditation, ETownService::Treatment})
+    TestEqual(TEXT("활성 일반 마을별 요리"), RunInnTable::Meals().Num(), 41);
+    for (const TCHAR* Town : {TEXT("DragonBones"), TEXT("Atlantis"), TEXT("Outlaw"), TEXT("Steam"), TEXT("Caravan"), TEXT("Cyberpunk")})
     {
-        FTownServiceFixture Fixture;
-        if (!TestTrue(TEXT("여관 이용 준비"), Fixture.Initialize() && Fixture.PrepareGuests(3.5f, 2.f, 10))) return false;
-        URunStateSubsystem& Run = *Fixture.Run.Get();
-        const TArray<FRunPartyMember> Before = Run.GetPartyMembers();
-        const FRunPartyMember& Buyer = Before[0];
-        FProfessionDefinition Stats;
-        if (!TestTrue(TEXT("장비 적용 후 회복 상한 조회"), Run.ResolveMemberProfession(Buyer, Stats, Fixture.Error))) return false;
-        const int32 Cost = Service == ETownService::Treatment ? 4 : 1;
-        TestEqual(TEXT("구간과 무관한 이용료"), RunTownServices::Price(Service), Cost);
-        if (Service == ETownService::Rest)
-        {
-            const TArray<uint8> Original = Fixture.Bytes();
-            FRunAccountId Stranger = Buyer.OwnerAccountId;
-            Stranger.Subject += TEXT("-other");
-            TestFalse(TEXT("타인 계정 결제 거절"), Run.UseTownService(Stranger, Fixture.Command(Service), Fixture.Error));
-            TestFalse(TEXT("AI 대리 결제 거절"), Run.UseTownService(Buyer.OwnerAccountId, Fixture.Command(Service, 1), Fixture.Error));
-            FRunTownServiceCommand Invalid = Fixture.Command(Service);
-            Invalid.TownTag = FGameplayTag();
-            TestFalse(TEXT("다른 마을의 요청 거절"), Run.UseTownService(Buyer.OwnerAccountId, Invalid, Fixture.Error));
-            FRunCheckpointStorage::FailNextWriteForTesting();
-            TestFalse(TEXT("여관 저장 실패"), Fixture.Use(Service));
-            TestTrue(TEXT("실패 시 잔액·회복 유지"), Fixture.MatchesParty(Before));
-            TestTrue(TEXT("실패 시 원본 저장 유지"), !Original.IsEmpty() && Fixture.Bytes() == Original);
-        }
-        if (!TestTrue(TEXT("여관 이용 성공"), Fixture.Use(Service))) return false;
-        const TArray<FRunPartyMember> After = Run.GetPartyMembers();
-        const float MaxMP = static_cast<float>(Stats.MaxMP);
-        const float HP = Service == ETownService::Rest ? Buyer.CurrentHP + Stats.MaxHP * 0.3f : Service == ETownService::Treatment ? Stats.MaxHP : Buyer.CurrentHP;
-        const float MP = Service == ETownService::Rest ? Buyer.CurrentMP + MaxMP * 0.3f : Service == ETownService::Meditation ? MaxMP : Buyer.CurrentMP;
-        TestEqual(TEXT("본인만 한 번 결제"), After[0].Gold, Buyer.Gold - Cost);
-        TestTrue(TEXT("선택한 회복량과 소수점 보존"), FMath::IsNearlyEqual(After[0].CurrentHP, HP) && FMath::IsNearlyEqual(After[0].CurrentMP, MP));
-        for (int32 Index = 1; Index < Before.Num(); ++Index)
-        {
-            TestTrue(TEXT("동료 골드와 자원 유지"), FRunPartyMember::StaticStruct()->CompareScriptStruct(&Before[Index], &After[Index], 0));
-        }
-        if (!TestTrue(TEXT("회복·잔액 복원"), Run.LoadStandaloneCheckpoint(Fixture.Error) && Fixture.MatchesParty(After))) return false;
-        // The inn has no per-visit limit. A second service is charged on its own, and a full guest pays nothing.
-        // 여관은 방문당 횟수 제한이 없습니다. 두 번째 서비스는 따로 결제하고, 회복할 것이 없으면 비용을 받지 않습니다.
-        const bool bHealed = Service == ETownService::Treatment;
-        const ETownService Next = bHealed ? ETownService::Meditation : ETownService::Treatment;
-        if (!TestTrue(TEXT("같은 방문에서 다른 서비스 이용"), Fixture.Use(Next))) return false;
-        TestEqual(TEXT("두 번째 서비스도 본인 골드로 결제"), Run.GetPartyMembers()[0].Gold, Buyer.Gold - Cost - (bHealed ? 1 : 4));
-        TestEqual(TEXT("두 번째 서비스 회복"), bHealed ? Run.GetPartyMembers()[0].CurrentMP : Run.GetPartyMembers()[0].CurrentHP, bHealed ? MaxMP : Stats.MaxHP);
-        const TArray<FRunPartyMember> Twice = Run.GetPartyMembers();
-        TestFalse(TEXT("이미 가득 찬 자원은 다시 결제하지 않음"), Fixture.Use(Next));
-        TestTrue(TEXT("거절 후 잔액과 자원 유지"), Fixture.MatchesParty(Twice));
+        const auto Theme = FGameplayTag::RequestGameplayTag(FName(*(FString(TEXT("Town.Theme.")) + Town)));
+        TestTrue(FString(Town) + TEXT(" 여관 메뉴 등록"), RunInnTable::Meals().Contains(Theme));
     }
+    TestEqual(TEXT("거래형과 사연형 손님"), RunInnTable::Guests().Num(), 12);
+    TSet<FGameplayTag> Options;
+    for (const auto& Guest : RunInnTable::Guests())
+    {
+        TestEqual(TEXT("한 사람당 제안 두 개"), Guest.Options.Num(), 2);
+        for (const auto& Offer : Guest.Options) Options.Add(Offer.Tag);
+    }
+    TestEqual(TEXT("중복 없는 제안"), Options.Num(), 24);
+    FTownServiceFixture Fixture;
+    if (!TestTrue(TEXT("여관 이용 준비"), Fixture.Initialize() && Fixture.PrepareGuests(3.5f, 2.f, 10))) return false;
+    URunStateSubsystem& Run = *Fixture.Run.Get();
+    const TArray<FRunPartyMember> Before = Run.GetPartyMembers();
+    const FRunPartyMember& Buyer = Before[0];
+    const TArray<uint8> Original = Fixture.Bytes();
+    const auto Command = Fixture.Command(ETownService::InnTable);
+    const auto Menu = RunInnTable::Menu(Run.GetTargetRunState(), Run.GetEncounterProgress(), Buyer);
+    if (!TestTrue(TEXT("오늘의 요리, 거래 손님, 사연 손님"), Menu.Meal.IsValid() && Menu.Trade.IsValid() && Menu.Story.IsValid())) return false;
+    FRunAccountId Stranger = Buyer.OwnerAccountId;
+    Stranger.Subject += TEXT("-other");
+    TestFalse(TEXT("타인 계정 결제 거절"), Run.UseTownService(Stranger, Command, Fixture.Error));
+    TestFalse(TEXT("AI 대리 결제 거절"), Run.UseTownService(Buyer.OwnerAccountId, Fixture.Command(ETownService::InnTable, 1), Fixture.Error));
+    FRunTownServiceCommand Invalid = Command;
+    Invalid.Selection.Option = FGameplayTag::RequestGameplayTag(TEXT("Town.Meal.Volcano"));
+    TestFalse(TEXT("다른 마을 요리 거절"), Run.UseTownService(Buyer.OwnerAccountId, Invalid, Fixture.Error));
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("여관 저장 실패"), Fixture.Use(ETownService::InnTable));
+    TestTrue(TEXT("실패 시 잔액과 원본 저장 유지"), Fixture.MatchesParty(Before) && Fixture.Bytes() == Original);
+    if (!TestTrue(TEXT("식사 확정"), Fixture.Use(ETownService::InnTable))) return false;
+    const TArray<FRunPartyMember> After = Run.GetPartyMembers();
+    TestEqual(TEXT("본인만 한 번 결제"), After[0].Gold, Buyer.Gold - 1);
+    TestEqual(TEXT("즉시 회복 없음"), After[0].CurrentHP, Buyer.CurrentHP);
+    for (int32 Index = 1; Index < Before.Num(); ++Index)
+    {
+        TestTrue(TEXT("동료 골드와 자원 유지"), FRunPartyMember::StaticStruct()->CompareScriptStruct(&Before[Index], &After[Index], 0));
+    }
+    if (!TestTrue(TEXT("식사·잔액 복원"), Run.LoadStandaloneCheckpoint(Fixture.Error) && Fixture.MatchesParty(After))) return false;
+    const auto& Seat = Run.GetTargetRunState().InnTable.Seats.FindChecked(Buyer.CharacterId);
+    TestTrue(TEXT("요리와 손님 복원"), Seat.Active == Menu.Meal && Seat.Trade == Menu.Trade && Seat.Story == Menu.Story);
+    TestFalse(TEXT("같은 방문 결제 재시도 거절"), Fixture.Use(ETownService::InnTable));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunInnPromisesTest, "ProjectA.Run.TownServices.InnPromises", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunInnPromisesTest::RunTest(const FString& Parameters)
+{
+    FTownServiceFixture Fixture;
+    if (!TestTrue(TEXT("식탁 준비"), Fixture.Initialize() && Fixture.PrepareGuests(20.f, 0.f, 100))) return false;
+    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!Save) return false;
+    auto& Member = Save->Party[0];
+    auto& State = Save->TargetRun;
+    auto& Seat = State.InnTable.Seats.FindChecked(Member.CharacterId);
+    const auto Fresh = Seat;
+    const auto Tag = [](const TCHAR* Key) { return FGameplayTag::RequestGameplayTag(FName(Key)); };
+    const auto Choose = [&](const TCHAR* Key)
+    {
+        FRunInnSelection Selection;
+        Selection.Option = Tag(Key);
+        return RunInnTable::Apply(*Save, 0, Selection, Fixture.Error);
+    };
+    Seat.Story = Tag(TEXT("Town.Guest.Sori"));
+    if (!TestTrue(TEXT("소리와 약속"), Choose(TEXT("Town.Guest.Sori.Two")))) return false;
+    FCombatReport Report;
+    Report.InnAchievements.Add(Member.SlotIndex, INDEX_NONE);
+    RunInnTable::Settle(*Save, &Report, true);
+    TestEqual(TEXT("식사비 1G를 내고 공연료 3G 수령"), Member.Gold, 102);
+    RunInnTable::Settle(*Save, &Report, true);
+    TestEqual(TEXT("정산 재시도 중복 수령 차단"), Member.Gold, 102);
+    Seat = Fresh;
+    Seat.Story = Tag(TEXT("Town.Guest.Sori"));
+    if (!TestTrue(TEXT("소리와 다른 약속"), Choose(TEXT("Town.Guest.Sori.Three")))) return false;
+    RunInnTable::Settle(*Save, &Report, false);
+    TestEqual(TEXT("전투 패배 시 공연료 미지급"), Member.Gold, 101);
+    Seat = Fresh;
+    Seat.Story = Tag(TEXT("Town.Guest.Byeol"));
+    const auto Weapon = FRunEncounterOffer::GetBasicItemShopTag();
+    RunInnTable::Trade(Seat, Weapon, TEXT("Shop_Item_Basic"), true, 0);
+    TestFalse(TEXT("별 · 사용한 가게 약속 차단"), Choose(TEXT("Town.Guest.Byeol.Father")));
+    if (!TestTrue(TEXT("다른 세 가게 약속 가능"), Choose(TEXT("Town.Guest.Byeol.Mother")))) return false;
+    State.PveDifficulty.SelectedTags = {RunPveDifficulty::GetMediumTag()};
+    RunInnTable::Settle(*Save, nullptr, true);
+    TestTrue(TEXT("중 난이도 승리 할인권"), Seat.bCoupon);
+    RunInnTable::Trade(Seat, Tag(TEXT("Encounter.Shop.Item.Feet")), TEXT("Shop_Item_Feet"), false, 1);
+    TestFalse(TEXT("1G에 사용해도 잔액 소멸"), Seat.bCoupon);
+    State.PveDifficulty.SelectedTags.Reset();
+    Seat = Fresh;
+    Seat.Story = Tag(TEXT("Town.Guest.Byeol"));
+    if (!TestTrue(TEXT("별과 약속"), Choose(TEXT("Town.Guest.Byeol.Father")))) return false;
+    RunInnTable::Trade(Seat, Weapon, TEXT("Shop_Item_Basic"), true, 0);
+    TestFalse(TEXT("리롤하면 약속 종료"), Seat.Active.IsValid());
+    Seat = Fresh;
+    Seat.Trade = Tag(TEXT("Town.Guest.Danbi"));
+    if (!TestTrue(TEXT("단비의 장갑 꾸러미"), Choose(TEXT("Town.Guest.Danbi.Hands")))) return false;
+    TestEqual(TEXT("장갑 두 점"), Seat.ExtraStock.Num(), 2);
+    TestTrue(TEXT("진열 저장 가능"), RunInnTable::Validate(*Save, Fixture.Error));
+    RunInnTable::Trade(Seat, Weapon, TEXT("Shop_Item_Basic"), true, 0);
+    TestEqual(TEXT("다른 가게 리롤은 유지"), Seat.ExtraStock.Num(), 2);
+    RunInnTable::Trade(Seat, Tag(TEXT("Encounter.Shop.Item.Hands")), Seat.ExtraShop, true, 0);
+    TestTrue(TEXT("장갑 리롤로 추가 진열 종료"), Seat.ExtraStock.IsEmpty());
+    Seat = Fresh;
+    Seat.Trade = Tag(TEXT("Town.Guest.Roco"));
+    if (!TestTrue(TEXT("다음 여관 선결제"), Choose(TEXT("Town.Guest.Roco.Story")))) return false;
+    const int32 PaidGold = Member.Gold;
+    const auto OriginalTown = Save->EncounterProgress.TownTag;
+    Save->EncounterProgress.AfterCompletedNodeCount = 2;
+    Save->EncounterProgress.TownTag = RunTownLayout::GetHotSpringTownTag();
+    RunInnTable::Prepare(*Save);
+    TestTrue(TEXT("온천에서 선결제를 쓰지 않는다"), Seat.bNextStory && !Seat.bPrepaid);
+    Save->EncounterProgress.AfterCompletedNodeCount = 4;
+    Save->EncounterProgress.TownTag = OriginalTown;
+    Save->CompletedNodes.SetNum(4);
+    RunInnTable::Prepare(*Save);
+    TestTrue(TEXT("다음 일반 여관에서 로코 대신 다른 손님"), Seat.bPrepaid && Seat.Trade != Tag(TEXT("Town.Guest.Roco")));
+    TestTrue(TEXT("두 사연형이 서로 다름"), Seat.ExtraStory.IsValid() && Seat.ExtraStory != Seat.Story);
+    if (!TestTrue(TEXT("무료 식사"), Choose(TEXT("Town.Meal.Basic")))) return false;
+    TestEqual(TEXT("선결제 외 차감 없음"), Member.Gold, PaidGold);
+    TestFalse(TEXT("선결제도 한 번만"), Choose(TEXT("Town.Meal.Basic")));
     return true;
 }
 
@@ -642,24 +716,26 @@ bool FRunTownServiceVisitTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("MP가 가득 차면 명상 거절"), Fixture.Use(ETownService::Meditation));
     TestFalse(TEXT("잔액이 부족하면 치료 거절"), Fixture.Use(ETownService::Treatment));
     TestEqual(TEXT("거절 시 골드 유지"), Run.GetPartyMembers()[0].Gold, 3);
-    if (!TestTrue(TEXT("거절 후 휴식 및 촌장 수령 가능"), Fixture.Use(ETownService::Rest) && Fixture.Use(ETownService::StarterKit))) return false;
-    TestEqual(TEXT("MP가 이미 가득 차면 체력만 회복"), Run.GetPartyMembers()[0].CurrentMP, static_cast<float>(Stats.MaxMP));
+    if (!TestTrue(TEXT("거절 후 식사 및 촌장 수령 가능"), Fixture.Use(ETownService::InnTable) && Fixture.Use(ETownService::StarterKit))) return false;
+    TestEqual(TEXT("식사는 마나를 바꾸지 않는다"), Run.GetPartyMembers()[0].CurrentMP, static_cast<float>(Stats.MaxMP));
     if (!TestTrue(TEXT("퀘스트 게시판에서 같은 마을로 복귀"), Run.LeaveRunEncounter() && Run.ReturnToTown())) return false;
-    if (!TestTrue(TEXT("같은 방문에서 휴식을 다시 이용"), Fixture.Use(ETownService::Rest))) return false;
-    TestEqual(TEXT("휴식마다 1골드 차감"), Run.GetPartyMembers()[0].Gold, 1);
-    TestEqual(TEXT("두 번 쉬면 최대 HP의 60% 회복"), Run.GetPartyMembers()[0].CurrentHP, 1.f + Stats.MaxHP * 0.6f, 0.001f);
+    TestFalse(TEXT("같은 방문에서 다시 식사할 수 없다"), Fixture.Use(ETownService::InnTable));
+    TestEqual(TEXT("식사 한 번만 결제"), Run.GetPartyMembers()[0].Gold, 2);
+    TestEqual(TEXT("식사는 체력을 바꾸지 않는다"), Run.GetPartyMembers()[0].CurrentHP, 1.f);
     if (!TestTrue(TEXT("퀘스트 승리 후 마을 복귀 및 저장 복원"), Fixture.WinNextCombat() && Run.LoadStandaloneCheckpoint(Fixture.Error))) return false;
     TestFalse(TEXT("퀘스트 복귀 후 지원 세트 재지급 거절"), Fixture.Use(ETownService::StarterKit));
+    TestFalse(TEXT("퀘스트 복귀 뒤 같은 식탁 재이용 거절"), Fixture.Use(ETownService::InnTable));
+    TestFalse(TEXT("첫 전투에서 요리 소모"), Run.GetTargetRunState().InnTable.Seats.FindChecked(Buyer.CharacterId).Active.IsValid());
     if (!TestTrue(TEXT("PvP 승리 후 두 번째 마을 도착"), Fixture.WinNextCombat() && Run.GetCompletedNodes().Num() == 2)) return false;
     TestTrue(TEXT("지원 세트는 Run 전체에 한 번"), Run.GetTargetRunState().bStarterKitClaimed);
     TestEqual(TEXT("새 마을에서는 최대 HP로 시작"), Run.GetPartyMembers()[0].CurrentHP, Run.ResolveMemberProfession(Run.GetPartyMembers()[0], Stats, Fixture.Error) ? Stats.MaxHP : 0.f);
     if (!TestTrue(TEXT("새 마을에서 다친 상황"), Fixture.PrepareGuests(1.f, 0.f, 3))) return false;
-    FRunTownServiceCommand Stale = Fixture.Command(ETownService::Rest);
+    FRunTownServiceCommand Stale = Fixture.Command(ETownService::InnTable);
     Stale.Visit = 1;
     const int32 Balance = Run.GetPartyMembers()[0].Gold;
     TestFalse(TEXT("이전 구간의 지연 요청 거절"), Run.UseTownService(Buyer.OwnerAccountId, Stale, Fixture.Error));
-    if (!TestTrue(TEXT("새 구간에서 여관 이용"), Fixture.Use(ETownService::Rest))) return false;
-    TestEqual(TEXT("두 번째 구간에서도 휴식은 1골드"), Run.GetPartyMembers()[0].Gold, Balance - 1);
+    if (!TestTrue(TEXT("새 구간에서 여관 이용"), Fixture.Use(ETownService::InnTable))) return false;
+    TestEqual(TEXT("두 번째 구간에서도 식사는 1골드"), Run.GetPartyMembers()[0].Gold, Balance - 1);
     TestTrue(TEXT("새 구간 결제 복원"), Run.LoadStandaloneCheckpoint(Fixture.Error) && Run.GetPartyMembers()[0].Gold == Balance - 1);
     return true;
 }

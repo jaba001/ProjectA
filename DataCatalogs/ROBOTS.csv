@@ -1,0 +1,4 @@
+﻿역할 태그,이름,기본 몬스터,외형 후보,가격,최대 HP,PvE 승리 성장,각성 승수,새 몸 비용,심장 보호막,도발 반경,도발 시간
+Town.Robot.Unit.Hound,기계 사냥개,SteelHound,SteelHound,5,80,5,5,12,20,0,0
+Town.Robot.Unit.Hunter,합금 추격병,AlloyHunter,AlloyHunter,8,80,5,5,12,20,0,0
+Town.Robot.Unit.Crunch,크런치,GearBoxer,GearBoxer|GearBoxerGold|GearBoxerMilitary|GearBoxerTitanium|GearBoxerValentine|GearBoxerBlackSite|GearBoxerCrashSite,12,155,5,5,12,20,300,2

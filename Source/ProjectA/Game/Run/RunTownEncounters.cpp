@@ -1,4 +1,9 @@
 #include "Game/Run/RunTownEncounters.h"
+#include "Game/Run/RunTownRituals.h"
+#include "Game/Run/RunTownFair.h"
+#include "Game/Run/RunRobots.h"
+#include "Game/Run/RunTownMiddleEvents.h"
+#include "Game/Run/RunFixedEvents.h"
 #include "Game/Run/RunTownPairs.h"
 
 #include "DataAsset/PartyDefinitionDataAsset.h"
@@ -10,6 +15,10 @@
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunMirageShop.h"
 #include "Game/Run/RunWorkshop.h"
+#include "Game/Run/RunInscription.h"
+#include "Game/Run/RunTownContracts.h"
+#include "Game/Run/RunGeneralEvents.h"
+#include "Game/Run/RunTownEarlyEvents.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
@@ -75,8 +84,9 @@ namespace
             LoadOptions(MoveTemp(OptionText));
             Encounters.RemoveAll([](const FEncounter& Entry)
             {
-                if (!Entry.Options.IsEmpty() || Entry.Mode == EMode::Mirage
-                    || Entry.Mode == EMode::Exchange || Entry.Mode == EMode::Forge) return false;
+                if (!Entry.Options.IsEmpty() || Entry.Mode == EMode::Mirage || RunTownContracts::IsContract(Entry.Mode)
+                    || RunTownRituals::IsRitual(Entry.Mode)
+                    || Entry.Mode == EMode::Exchange || Entry.Mode == EMode::Forge || Entry.Mode == EMode::Inscribe) return false;
                 UE_LOG(LogProjectA, Error, TEXT("마을 인카운터의 선택지가 없습니다. %s"), *Entry.Id.ToString());
                 return true;
             });
@@ -220,7 +230,12 @@ namespace
             const TMap<FString, EMode> Modes =
             {
                 {TEXT("선택"), EMode::Choose}, {TEXT("뽑기"), EMode::Draw}, {TEXT("내기"), EMode::Wager}, {TEXT("신기루 상점"), EMode::Mirage},
-                {TEXT("샘물"), EMode::Spring}, {TEXT("맞교환"), EMode::Exchange}, {TEXT("합성"), EMode::Forge}
+                {TEXT("장터"), EMode::Fair}, {TEXT("진주"), EMode::Pearl}, {TEXT("과부하"), EMode::Engine},
+                {TEXT("결정화"), EMode::Extract}, {TEXT("영혼석"), EMode::Soul}, {TEXT("평행세계"), EMode::Mirror},
+                {TEXT("샘물"), EMode::Spring}, {TEXT("맞교환"), EMode::Exchange}, {TEXT("합성"), EMode::Forge}, {TEXT("각인"), EMode::Inscribe},
+                {TEXT("대여"), EMode::Borrow}, {TEXT("상환"), EMode::Repay}, {TEXT("운반"), EMode::Carry}, {TEXT("개봉"), EMode::OpenCrate},
+                {TEXT("용의 시련"), EMode::DragonTrial}, {TEXT("결투"), EMode::NoonDuel},
+                {TEXT("정령"), EMode::LakeWeapon}, {TEXT("식사"), EMode::GiantFeast}, {TEXT("직조"), EMode::Weave}
             };
             const FGameplayTag Theme = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme"));
             const FGameplayTag Zone = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit"));
@@ -242,7 +257,8 @@ namespace
                     || !ParseChildren(Row[3], Zone, Zones)
                     || !ParseChildren(Row[4], TAG_TownEncounterTiming, Encounter.Timings)
                     || !ParseChildren(Row[5], Difficulty, Difficulties)
-                    || !ProjectACsv::ParseUnsignedInt(Row[8], Encounter.Uses) || (Encounter.Uses < 1 && *Mode != EMode::Forge)
+                    || !ProjectACsv::ParseUnsignedInt(Row[8], Encounter.Uses)
+                    || (Encounter.Uses < 1 && *Mode != EMode::Forge && *Mode != EMode::Soul)
                     || !ProjectACsv::ParseUnsignedInt(Row[9], Encounter.RunUses)
                     || (FCString::Strcmp(Row[10], TEXT("본인")) != 0 && FCString::Strcmp(Row[10], TEXT("파티")) != 0 && FCString::Strcmp(Row[10], TEXT("두 명")) != 0)
                     || !ParseCondition(Row[12], Encounter.TargetQuery)
@@ -304,7 +320,29 @@ namespace
                     bValid = !Option.Id.IsNone() && !Seen.Contains(Option.Id) && ProjectACsv::ParseUnsignedFloat(Row[4], Option.Weight) && Option.Weight > 0.f;
                     for (int32 Column = 0; bValid && Column < static_cast<int32>(UE_ARRAY_COUNT(Values)); ++Column) bValid = ParseInteger(Row[Column + 5], *Values[Column]);
                     bValid = bValid && Option.Poison >= 0 && Option.HealHP >= 0;
-                    if (Encounter->Mode == EMode::Spring) bValid &= FMath::IsWithinInclusive(Option.Gold, -9, 0);
+                    if (*Row[14])
+                    {
+                        const FGameplayTag Key = FGameplayTag::RequestGameplayTag(FName(Row[14]), false);
+                        const auto* Contract = RunCompanions::Find(Key);
+                        if (Contract && Contract->IsHire()) Option.Companion = Key;
+                        else if (Key.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Early")))) Option.Early = Key;
+                        else if (Key.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Fixed")))) Option.Fixed = Key;
+                        else if (Key.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Middle")))) Option.Middle = Key;
+                        else if (Key.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Robot")))) Option.Robot = Key;
+                    }
+                    if (Option.Companion.IsValid()) bValid &= Encounter->Mode == EMode::Choose && Option.Gold < 0;
+                    else if (Option.Early.IsValid()) bValid &= Encounter->Mode == EMode::Choose && Encounter->Kind == TAG_TownEncounterFixed;
+                    else if (Option.Fixed.IsValid()) bValid &= Encounter->Mode == EMode::Choose && Encounter->Kind == TAG_TownEncounterFixed;
+                    else if (Option.Middle.IsValid()) bValid &= Encounter->Mode == EMode::Choose && Encounter->Kind == TAG_TownEncounterFixed;
+                    else if (Option.Robot.IsValid())
+                    {
+                        bValid &= Encounter->Mode == EMode::Choose && Option.Gold == 0;
+                        bValid &= RunRobots::Find(Option.Robot) || RunRobots::Implant(Option.Robot)
+                            || RunRobots::Repair(Option.Robot) || RunRobots::Rebuild(Option.Robot);
+                        if (RunRobots::Implant(Option.Robot)) Option.Effect = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Class.Cyborg"));
+                    }
+                    else if (Encounter->Mode == EMode::Spring) bValid &= FMath::IsWithinInclusive(Option.Gold, -9, 0);
+                    else if (Encounter->Mode == EMode::Fair) bValid &= Encounter->Kind == TAG_TownEncounterFixed;
                     else bValid &= Option.Gold >= 0 || Encounter->Kind == TAG_TownEncounterWandering;
                 }
                 if (bValid)
@@ -317,7 +355,9 @@ namespace
                         bValid &= Rarity.IsValid();
                         Option.Rarities.Add(Rarity);
                     }
-                    if (*Row[14])
+                    if (*Row[14] && !Option.Companion.IsValid() && !Option.Early.IsValid()
+                        && !Option.Fixed.IsValid() && !Option.Robot.IsValid()
+                        && !Option.Middle.IsValid())
                     {
                         Option.Effect = FGameplayTag::RequestGameplayTag(FName(Row[14]), false);
                         bValid &= RunTownEffects::Find(Option.Effect) != nullptr;
@@ -518,11 +558,14 @@ namespace RunTownEncounters
         });
     }
 
+    static bool IsEggStory(const FRunTownStory& Story);
+
     static bool CanAdvance(const FRunTownEncounterState& State, const FEncounter& Encounter, FGuid CharacterId, int32 Visit, FGuid PartnerId)
     {
         if (Encounter.StoryId.IsNone()) return true;
         const FRunTownStory* Story = StoryFor(State, Encounter.StoryId, CharacterId, PartnerId);
         if (!Story) return Encounter.Stage == 1;
+        if (IsEggStory(*Story) && Visit > Story->Visit + 4) return false;
         return Story->End == ERunTownStoryEnd::None && Story->Visit < Visit
             && Story->Stage + 1 == Encounter.Stage
             && (Encounter.RequireIdentity.IsNone() || Story->Identity == Encounter.RequireIdentity)
@@ -591,6 +634,22 @@ namespace RunTownEncounters
         return !bLinked;
     }
 
+    static FGameplayTag EggTag()
+    {
+        static const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Cargo.Egg"));
+        return Tag;
+    }
+
+    static bool IsEggStory(const FRunTownStory& Story)
+    {
+        for (const FEncounter& Start : GetEncounterTable().Encounters)
+        {
+            if (Start.StoryId != Story.StoryId || Start.Stage != 1) continue;
+            for (const FOption& Choice : Start.Options) if (Choice.Effect == EggTag()) return true;
+        }
+        return false;
+    }
+
     static ERunTownStoryEnd ResolveEnd(const URunSaveGame& Save, const FRunTownStory& Story)
     {
         const int32 Visit = RunTownServices::VisitNumber(Save.EncounterProgress.AfterCompletedNodeCount);
@@ -612,6 +671,8 @@ namespace RunTownEncounters
             }
         }
         if (!bLinked) return ERunTownStoryEnd::Completed;
+        if (IsEggStory(Story) && Story.Stage == 1
+            && Visit > Story.Visit + 4) return ERunTownStoryEnd::Missed;
         if (!bReachable || Save.Phase == ERunPhase::Complete) return ERunTownStoryEnd::Missed;
         if (Save.Phase == ERunPhase::Defeat) return ERunTownStoryEnd::Defeat;
         return ERunTownStoryEnd::None;
@@ -625,6 +686,13 @@ namespace RunTownEncounters
             if (bMissingOnly && Story.End != ERunTownStoryEnd::Unrecorded) continue;
             Story.End = ResolveEnd(Save, Story);
             if (Story.End != ERunTownStoryEnd::None) Story.Companion = NAME_None;
+            if (Story.End != ERunTownStoryEnd::None && IsEggStory(Story))
+            {
+                for (FRunPartyMember& Member : Save.Party)
+                {
+                    if (Member.CharacterId == Story.CharacterId) Member.TownGrowth.Effects.RemoveTag(EggTag());
+                }
+            }
         }
     }
 
@@ -673,6 +741,8 @@ namespace RunTownEncounters
     {
         if (!Save.TargetRun.IsTownRun() || !Save.EncounterProgress.IsTownVisit()
             || Save.Phase != ERunPhase::EncounterChoice) return;
+        RunTownRituals::Prepare(Save);
+        RunRobots::Prepare(Save, Save.EncounterProgress.TownTag, RunTownServices::VisitNumber(Save.EncounterProgress.AfterCompletedNodeCount));
         const FGameplayTag Town = Save.EncounterProgress.TownTag;
         const int32 Visit = RunTownServices::VisitNumber(Save.EncounterProgress.AfterCompletedNodeCount);
         FRunTownEncounterState& State = Save.TargetRun.TownEncounter;
@@ -781,7 +851,13 @@ bool RunTownEncounters::MeetsTiming(const FEncounter& Encounter, const FGameplay
 
 bool RunTownEncounters::IsOffered(const FEncounter& Encounter, const FGameplayTagContainer& Situation, const TArray<FRunPartyMember>& Party, const FRunTownEncounterState& State, int32 Visit)
 {
-    if (!MatchesEncounterQuery(Encounter.SituationQuery, Situation) || !MeetsConditions(Encounter, Party)) return false;
+    if (Encounter.Mode == EMode::Soul && State.Souls.IsEmpty()) return false;
+    const FGameplayTag Robot = Encounter.Options.IsEmpty() ? FGameplayTag() : Encounter.Options[0].Robot;
+    if (Robot.IsValid() && !RunRobots::Offered(State.Robot, Robot)) return false;
+    if (Encounter.Mode != EMode::Soul && !RunTownContracts::FollowsParty(Encounter.Mode)
+        && !RunRobots::Repair(Robot)
+        && !MatchesEncounterQuery(Encounter.SituationQuery, Situation)) return false;
+    if (!MeetsConditions(Encounter, Party) || !RunTownContracts::Offered(Encounter.Mode, State, Visit)) return false;
     if (Encounter.Kind == TAG_TownEncounterWandering)
     {
         const FRunTownStoryDraw* Draw = State.Draws.FindByPredicate([Visit](const FRunTownStoryDraw& Entry) { return Entry.Visit == Visit; });
@@ -802,11 +878,14 @@ int32 RunTownEncounters::GetUses(const FRunTownEncounterState& State, const FEnc
     for (const FRunTownEncounterRecord& Record : State.Records)
     {
         if (Record.Request.EncounterId != Encounter.Id || (Visit != 0 && Record.Request.Visit != Visit)) continue;
-        if (Encounter.bPairTarget)
+        if (Encounter.Options.ContainsByPredicate([](const FOption& Option) { return Option.Companion.IsValid(); })) ++Total;
+        else if (Encounter.bPairTarget)
         {
             if (Encounter.StoryId.IsNone() || RunTownPairs::Same(Record.Request.CharacterId, Record.Request.PartnerId, CharacterId, PartnerId)) ++Total;
         }
-        else if ((Encounter.bPartyTarget && !State.bPerCharacter) || Record.Request.CharacterId == CharacterId) ++Total;
+        else if ((!State.bPerCharacter && (Encounter.bPartyTarget || (Encounter.Mode != EMode::Fair && RunTownRituals::IsRitual(Encounter.Mode))))
+            || Encounter.Mode == EMode::DragonTrial || Encounter.Mode == EMode::NoonDuel
+            || Record.Request.CharacterId == CharacterId) ++Total;
     }
     return Total;
 }
@@ -825,6 +904,11 @@ bool RunTownEncounters::IsClosedByGroup(const FRunTownEncounterState& State, con
 int32 RunTownEncounters::GetRemaining(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit, FGuid PartnerId)
 {
     if (!CanAdvance(State, Encounter, CharacterId, Visit, PartnerId) || IsClosedByGroup(State, Encounter, CharacterId, Visit)) return 0;
+    if (Encounter.Mode == EMode::GiantFeast && RunGeneralEvents::Finished(State, Encounter.Id, CharacterId, Visit)) return 0;
+    if (Encounter.Mode == EMode::Fair && RunTownFair::Finished(State, Encounter.Id, CharacterId, Visit)) return 0;
+    if (RunTownEarlyEvents::Finished(State, Encounter, CharacterId, Visit)) return 0;
+    if (RunFixedEvents::IsBell(Encounter)) return RunFixedEvents::Finished(State, Encounter, CharacterId, Visit) ? 0 : 1;
+    if (RunTownMiddleEvents::Finished(State, Encounter, CharacterId, Visit)) return 0;
     int32 Remaining = (Encounter.Uses == 0 ? MAX_int32 : Encounter.Uses) - GetUses(State, Encounter, CharacterId, Visit, PartnerId);
     if (Encounter.RunUses > 0) Remaining = FMath::Min(Remaining, Encounter.RunUses - GetUses(State, Encounter, CharacterId, 0, PartnerId));
     return FMath::Max(0, Remaining);
@@ -839,6 +923,14 @@ FRunTownEncounterView RunTownEncounters::MakeView(const FRunTownEncounterState& 
     {
         if (const TArray<FName>* Choices = TeachingChoices(State, Visit)) View.VisibleOptions = *Choices;
     }
+    if (!Encounter.Options.IsEmpty() && Encounter.Options[0].Robot.IsValid())
+    {
+        View.bReplacingRobot = State.Robot.Body.Role.IsValid();
+        for (const auto& Option : Encounter.Options)
+        {
+            View.RobotCosts.Add(RunRobots::Allowed(State.Robot, CharacterId, Option.Robot) ? RunRobots::Cost(State.Robot, CharacterId, Option.Robot) : INDEX_NONE);
+        }
+    }
     View.Uses = GetUses(State, Encounter, CharacterId, Visit);
     View.Remaining = GetRemaining(State, Encounter, CharacterId, Visit);
     View.bClosedByGroup = IsClosedByGroup(State, Encounter, CharacterId, Visit);
@@ -848,6 +940,7 @@ FRunTownEncounterView RunTownEncounters::MakeView(const FRunTownEncounterState& 
             && (Record.Request.CharacterId == CharacterId || (Encounter.bPairTarget && Record.Request.PartnerId == CharacterId));
     });
     if (Last != INDEX_NONE) View.Last = State.Records[Last];
+    RunTownContracts::FillView(View, State, CharacterId, Encounter.Mode, Visit);
     return View;
 }
 
@@ -940,6 +1033,9 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
         if (!Event || Event->Kind != TAG_TownEncounterWandering
             || !Event->TownTags.HasTagExact(Draw.TownTag)) return false;
     }
+    TSet<FGuid> CarryingEgg;
+    TMap<FGuid, FGameplayTag> Hatched;
+    const FGameplayTag HatchlingRoot = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Hatchling"));
     TSet<TTuple<FGuid, FGuid, FName>> Seen;
     for (const FRunTownStory& Story : State.Stories)
     {
@@ -966,16 +1062,30 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
                 if (!State.Draws.ContainsByPredicate([&](const FRunTownStoryDraw& Draw) { return Draw.Visit == History.Request.Visit && Draw.EncounterId == Event->Id; })) return false;
             }
             else if (!Event->PreviousChoices.Contains(Replayed.LastChoice) || (!Event->RequireIdentity.IsNone() && Event->RequireIdentity != Story.Identity)) return false;
+            if (IsEggStory(Story) && Event->Stage == 2)
+            {
+                if (History.Request.Visit > Replayed.Visit + 4) return false;
+                const FGameplayTag Reward = Event->FindOption(History.OptionId)->Effect;
+                if (Reward.MatchesTag(HatchlingRoot)) Hatched.Add(Story.CharacterId, Reward);
+            }
             Replayed.Stage = Event->Stage;
             Replayed.Visit = History.Request.Visit;
             Replayed.LastChoice = History.OptionId;
             Replayed.Companion = Event->CompanionChoices.Contains(History.OptionId) ? Event->StoryId : NAME_None;
         }
         Replayed.End = ResolveEnd(Save, Replayed);
+        if (IsEggStory(Story) && Replayed.End == ERunTownStoryEnd::None) CarryingEgg.Add(Story.CharacterId);
         if (Replayed.End != ERunTownStoryEnd::None) Replayed.Companion = NAME_None;
         if (Story.Stage != Replayed.Stage || Story.Visit != Replayed.Visit
             || Story.End != Replayed.End
             || Story.LastChoice != Replayed.LastChoice || Story.Companion != Replayed.Companion) return false;
+    }
+    for (const FRunPartyMember& Member : Save.Party)
+    {
+        const auto& Effects = Member.TownGrowth.Effects;
+        if (Effects.HasTagExact(EggTag()) != CarryingEgg.Contains(Member.CharacterId)) return false;
+        const FGameplayTagContainer Pets = Effects.Filter(FGameplayTagContainer(HatchlingRoot));
+        if (Pets.Num() > 1 || Pets.First() != Hatched.FindRef(Member.CharacterId)) return false;
     }
     TSet<FGuid> Consumed;
     TSet<FGuid> Pending;
@@ -994,6 +1104,53 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
             }
             if (!Event->StoryId.IsNone() && (Event->bPairTarget != Order.PartnerId.IsValid()
                 || !StoryFor(State, Event->StoryId, Order.CharacterId, Order.PartnerId))) return false;
+            if (Event->Mode == EMode::Fair)
+            {
+                int32& Count = Orders.FindOrAdd(MakeTuple(Order.CharacterId, Order.EncounterId, Order.Visit));
+                const auto* Pick = Event->FindOption(Record.OptionId);
+                if (Count != Order.ExpectedUses || Count >= Event->Uses
+                    || !Event->TownTags.HasTagExact(VisitedTown(Order.Visit))
+                    || !Pick || !RunTownFair::Valid(*Pick, Record)) return false;
+                Count = Record.bFairContinue ? Count + 1 : Event->Uses;
+            }
+            if (RunTownEarlyEvents::Handles(*Event))
+            {
+                int32& Count = Orders.FindOrAdd(MakeTuple(Order.CharacterId, Order.EncounterId, Order.Visit));
+                if (Count >= Event->Uses || Count != Order.ExpectedUses
+                    || !Event->TownTags.HasTagExact(VisitedTown(Order.Visit))
+                    || !RunTownEarlyEvents::Validate(Save, *Event, Record)) return false;
+                Count = RunTownEarlyEvents::Waiting(*Event->FindOption(Record.OptionId)) ? Count + 1 : Event->Uses;
+                for (const FGuid& Material : Order.Materials)
+                {
+                    if (Consumed.Contains(Material)) return false;
+                    Consumed.Add(Material);
+                }
+            }
+            else if (!Record.EarlyGoods.IsEmpty() || Record.bEarlySpent) return false;
+            if (RunGeneralEvents::Handles(Event->Mode))
+            {
+                int32& Count = Orders.FindOrAdd(MakeTuple(Order.CharacterId, Order.EncounterId, Order.Visit));
+                if (Count >= Event->Uses || Order.ExpectedUses != Count
+                    || !Event->TownTags.HasTagExact(VisitedTown(Order.Visit))
+                    || !RunGeneralEvents::ValidReceipt(Record, Event->Mode, MakeUseStream(Save, Order))) return false;
+                Count = Record.bFailedChoice || Order.OptionId == TEXT("Stop") ? Event->Uses : Count + 1;
+            }
+            if (RunTownMiddleEvents::Handles(*Event))
+            {
+                int32& Count = Orders.FindOrAdd(MakeTuple(Order.CharacterId, Order.EncounterId, Order.Visit));
+                if (Count >= Event->Uses || Order.ExpectedUses != Count++
+                    || !Event->TownTags.HasTagExact(VisitedTown(Order.Visit))
+                    || !Event->FindOption(Record.OptionId)) return false;
+            }
+            if (RunFixedEvents::Handles(*Event))
+            {
+                int32& Count = Orders.FindOrAdd(MakeTuple(Order.CharacterId, Order.EncounterId, Order.Visit));
+                if (Count == INDEX_NONE || Order.ExpectedUses != Count
+                    || !Event->TownTags.HasTagExact(VisitedTown(Order.Visit))
+                    || !RunFixedEvents::ValidReceipt(Save, *Event, Record)) return false;
+                Count = RunFixedEvents::IsReplay(*Event, Record.OptionId) ? Count + 1 : INDEX_NONE;
+            }
+            else if (!Record.FixedPrize.IsNone() || Record.RestVisit != 0) return false;
             if (Event->Mode == EMode::Forge || Event->Mode == EMode::Exchange)
             {
                 int32& Count = Orders.FindOrAdd(MakeTuple(Order.CharacterId, Order.EncounterId, Order.Visit));
@@ -1023,8 +1180,10 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
                 if (Record.RecoveryPercent != SpringRecoveryPercent(-Choice->Gold, Interval)) return false;
             }
         }
-        const bool bWorkshop = Event && (Event->Mode == EMode::Forge || Event->Mode == EMode::Exchange);
-        if (!bWorkshop && (!Order.Materials.IsEmpty() || !Record.WorkshopChoices.IsEmpty()
+        const bool bWorkshop = Event && (Event->Mode == EMode::Forge || Event->Mode == EMode::Exchange
+            || Event->Mode == EMode::Inscribe || Event->Mode == EMode::Repay
+            || Event->Mode == EMode::LakeWeapon || Event->Mode == EMode::Weave);
+        if (!bWorkshop && !(Event && RunTownEarlyEvents::Handles(*Event)) && (!Order.Materials.IsEmpty() || !Record.WorkshopChoices.IsEmpty()
             || Record.WorkshopClaim.RequestId.IsValid())) return false;
         bool bRepeated = false;
         Requests.Add(Record.Request.RequestId, &bRepeated);
@@ -1034,7 +1193,11 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
             || !FMath::IsWithinInclusive(Record.Roll, 0, DiceFaces)
             || !Exists(Record.Request.CharacterId)) return false;
     }
-    if (!RunTownPairs::Validate(Save, Requests)) return false;
+    if (!RunTownMiddleEvents::Validate(Save)) return false;
+    if (!RunTownPairs::Validate(Save, Requests) || !RunInscription::Validate(Save)
+        || !RunTownRituals::Validate(Save) || !RunTownContracts::Validate(Save)
+        || !RunCompanions::Validate(Save) || !RunDragonTrial::Validate(Save)
+        || !RunNoonDuel::Validate(Save) || !RunRobots::Validate(Save) || !RunGeneralEvents::Validate(Save)) return false;
     if (!Consumed.IsEmpty())
     {
         for (const FRunPartyMember& Member : Save.Party)
@@ -1121,7 +1284,10 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
     const int32 Visit = RunTownServices::VisitNumber(Save.CompletedNodes.Num());
     OutError = FText::FromString(TEXT("현재 마을에서만 이용할 수 있습니다."));
     const FEncounter* Encounter = Find(Command.EncounterId);
-    if (!Encounter || Command.Visit != Visit || !Encounter->TownTags.HasTagExact(Save.EncounterProgress.TownTag)) return false;
+    if (!Encounter || Command.Visit != Visit
+        || (Encounter->Mode != EMode::Soul && !RunTownContracts::FollowsParty(Encounter->Mode)
+            && (Encounter->Options.IsEmpty() || !RunRobots::Repair(Encounter->Options[0].Robot))
+            && !Encounter->TownTags.HasTagExact(Save.EncounterProgress.TownTag))) return false;
 
     const TArray<FRunPartyMember>& Party = Save.Party;
     const FRunTownEncounterState& State = Save.TargetRun.TownEncounter;
@@ -1144,6 +1310,13 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
     if (Index == INDEX_NONE || Party[Index].OwnerAccountId != AccountId || Party[Index].CurrentHP == 0.f) return false;
     OutError = FText::FromString(TEXT("이 캐릭터는 필요한 조건을 갖추지 못했습니다."));
     if (!CanTarget(*Encounter, Party[Index])) return false;
+    if (Encounter->Mode == EMode::Fair) return RunTownFair::Apply(*this, Save, Save.Party[Index], *Encounter, Command, OutError);
+    if (RunTownRituals::IsRitual(Encounter->Mode)) return RunTownRituals::Apply(*this, Save, Command, Encounter->Mode, OutError);
+    if (RunTownMiddleEvents::Handles(*Encounter)) return RunTownMiddleEvents::Apply(Save, Save.Party[Index], *Encounter, Command, MakeUseStream(Save, Command), OutError);
+    if (RunTownEarlyEvents::Handles(*Encounter)) return RunTownEarlyEvents::Apply(Save, Save.Party[Index], *Encounter, Command, OutError);
+    if (RunGeneralEvents::Handles(Encounter->Mode)) return RunGeneralEvents::Apply(Save, Save.Party[Index], Command, Encounter->Mode, MakeUseStream(Save, Command), OutError);
+    if (RunTownContracts::IsContract(Encounter->Mode)) return RunTownContracts::Apply(Save, Save.Party[Index], Command, Encounter->Mode, OutError);
+    if (Encounter->Mode == EMode::Inscribe) return RunInscription::Apply(Save, Save.Party[Index], Command, OutError);
     if (Encounter->Mode == EMode::Forge || Encounter->Mode == EMode::Exchange)
     {
         return RunWorkshop::Apply(Save, Save.Party[Index], Command, Encounter->Mode == EMode::Forge, MakeUseStream(Save, Command), OutError);
@@ -1210,6 +1383,16 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
     FRunTownEncounterRecord Record;
     Record.Request = Command;
     Record.OptionId = Option->Id;
+    if (Option->Companion.IsValid())
+    {
+        const auto* Rule = RunCompanions::Find(Option->Companion);
+        auto& Hire = Save.TargetRun.TownEncounter.Orc;
+        OutError = FText::FromString(TEXT("현재 고용할 수 없는 용병입니다."));
+        if (Hire.Role.IsValid() || !Rule || !RunCompanions::Resolve(Save.TargetRun, *Rule)) return false;
+        Hire.Role = Option->Companion;
+        Hire.Employer = Member.CharacterId;
+        Hire.FirstCombat = Save.CompletedNodes.Num();
+    }
 
     if (Encounter->Mode == EMode::Wager)
     {
@@ -1255,6 +1438,8 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
     if (Member.CurrentMP > After.MaxMP) Member.CurrentMP = static_cast<float>(After.MaxMP);
 
     int32 Gold = Option->Gold;
+    if (Option->Fixed.IsValid() && !RunFixedEvents::Apply(Save, Member, *Option, Record, OutError)) return false;
+    if (Option->Robot.IsValid() && !RunRobots::Apply(Save, Member, Option->Robot, Record, Gold, OutError)) return false;
     if (Gold < 0 && Member.Gold < -Gold)
     {
         OutError = FText::FromString(TEXT("보유 골드가 부족합니다."));

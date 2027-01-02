@@ -36,6 +36,8 @@ public:
 protected:
     virtual void NativeOnInitialized() override;
     virtual void NativeOnActivated() override;
+    virtual void NativeOnDeactivated() override;
+    virtual void NativeDestruct() override;
     virtual UWidget* NativeGetDesiredFocusTarget() const override;
 
     // Row widget created for each option and party member.
@@ -52,6 +54,10 @@ private:
     void ShowMirage(const FGameplayViewState& View, const FRunPartyMember& Guest, const FRunTownEncounterView& State, bool bCanUse, bool bWaiting);
     void ShowWorkshop(const FGameplayViewState& View, const FRunPartyMember& Guest, const FRunTownEncounterView& State, const RunTownEncounters::FEncounter& Encounter, bool bCanUse, bool bWaiting);
     void PickMaterial(FGuid ItemId, bool bForge);
+    void ShowContract(const FGameplayViewState& View, const FRunPartyMember& Guest, const FRunTownEncounterView& State, const RunTownEncounters::FEncounter& Encounter, bool bCanUse);
+    void PickContract(FGuid TargetId, FName OptionId, FGuid ItemId, int32 Revision);
+    void PickPoster(FName Id);
+    FName SelectedPoster;
     // The chief's one-time starter kit, talked about and received in the same screen.
     // 촌장과 대화하며 한 번만 받는 초보자 지원 세트를 같은 화면에 표시합니다.
     void ShowVillageChief(const FGameplayViewState& View, const FRunPartyMember& Guest, bool bCanUse);
@@ -66,6 +72,18 @@ private:
     void RefreshStats(const FGameplayViewState& View, const FRunPartyMember& Target, const RunTownEncounters::FOption* Option, const FText& Detail);
     FText DescribeResult(const RunTownEncounters::FEncounter& Encounter, const FRunTownEncounterRecord& Record) const;
 
+    void StartReveal(const FRunTownEncounterRecord& Result);
+    void AdvanceReveal();
+    void StopReveal();
+    USceneComponent* RevealPart(FName Key) const;
+    FGuid AwaitedResult;
+    FTimerHandle RevealTimer;
+    TWeakObjectPtr<AActor> RevealStage;
+    TWeakObjectPtr<AActor> PreviousView;
+    TMap<FName, TWeakObjectPtr<USceneComponent>> RevealParts;
+    double RevealStarted = 0.0;
+    int32 DiceResult = 0;
+    bool bRevealing = false;
     FName SelectedEncounter;
     bool bHasList = false;
     FName SelectedOption;
@@ -76,6 +94,7 @@ private:
     int32 Wager = 1;
     int32 Balanced = 0;
     int32 DisplayedUses = 0;
+    TMap<FGuid, TPair<int32, int32>> HeardBells;
     bool bConfirming = false;
     TArray<FGuid> SelectedMaterials;
     FGuid WorkshopOwner;

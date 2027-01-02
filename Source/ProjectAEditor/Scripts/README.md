@@ -174,16 +174,16 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `MaxSeconds` | > 0 (Run당 실제 시간) | 7200 |
 
 - `-Players`는 아군 시작 인원만 정한다. PvE 적 편성·HP·직접 피해는 4인 기준이며, Snapshot 후보가 없으면 생존 아군을 슬롯 순으로 반복 복제해 상대 4명을 채운다.
-- 선택 인자 `-FirstSnapshot`은 첫 PvE부터 첫 Snapshot까지 실제 전투 2회를 측정한다. `-ProbeCombat=N`(1~20)과 함께 쓸 수 없다.
-- `-ProbeCombat=N`은 앞 N−1전만 전투 피해 없는 승리로 제출한다. 기존 마을·성장·보상·매칭 절차를 거쳐 N번째 전투를 실제로 실행하고 결과 처리 뒤 종료한다. N은 구간이 아니라 전투 순번이다(홀수 PvE, 짝수 Snapshot).
+- 선택 인자 `-FirstSnapshot`은 첫 PvE부터 첫 Snapshot까지 실제 전투 2회를 측정한다. `-ProbeCombat=N`(1~24)과 함께 쓸 수 없다.
+- `-ProbeCombat=N`은 앞 N−1전의 결과를 합성한다. 21·22전 측정은 18전을 패배로, 23·24전 측정은 18·20전을 패배로 제출하고 나머지는 승리로 처리한다. 기존 마을·성장·보상·매칭 절차를 거쳐 N번째 전투를 실제로 실행하고 결과 처리 뒤 종료한다. N은 구간이 아니라 전투 순번이다(홀수 PvE, 짝수 Snapshot).
 - 두 방식 모두 목표가 Snapshot일 때만 `-RefillHP`·`-RefillMP`로 출전한 아군의 HP·MP를 각각 회복하고 `-WeaponsOnly`로 상대의 방어구만 벗겨 비교할 수 있다. 옵션이 없으면 일반 전투 조건을 유지한다.
-- 비교 결과는 `Saved/BalanceProbes/<실행>/`로 분리한다. `probe.csv`에 합성 승리 수와 조건, `runs.csv`에 목표 전투의 `ProbeVictory`·`ProbeDefeat`를 기록한다. 일반 완주율에 합산하지 않는다.
+- 비교 결과는 `Saved/BalanceProbes/<실행>/`로 분리한다. `probe.csv`에 합성 승패 수와 조건, `runs.csv`에 목표 전투의 `ProbeVictory`·`ProbeDefeat`를 기록한다. 일반 완주율에 합산하지 않는다.
 - `units.csv`는 양 팀 출전자의 슬롯, 전투 직전 HP·MP와 비교 조건 적용 후 수치, 능력치, 장비 ID와 스킬을 기록한다. `equipment_visuals`는 실제 장착된 메시를 `슬롯 태그:소켓:에셋 경로` 형식으로 기록하고 여러 메시는 `|`로 구분한다. 사망으로 출전하지 않은 캐릭터는 제외한다.
 - 시간 배율은 1/60초 월드 tick 사이의 실제 대기만 줄인다. time dilation·스킬 타이밍·판정 간격은 그대로다.
-- 정책 v2는 마을 방문마다 건물 한 곳을 이용하고 출발한다. 생성 UI와 같은 직업 순서·기본 장비로 새 기본 Run을 만들고 전원을 서버 동료 AI에 배정한다. 인카운터·난이도·보상·상점 구매는 시드로 고른다. 골드·구매 권한은 싱글플레이의 선택 캐릭터 규칙을 따른다.
+- 정책 v3는 마을 방문마다 장비 상점 한 곳을 이용하고 출발한다. 생성 UI와 같은 직업 순서·기본 장비로 새 기본 Run을 만들고 전원을 서버 동료 AI에 배정한다. 인카운터·난이도·보상·상점 구매는 시드로 고른다. 골드·구매 권한은 싱글플레이의 선택 캐릭터 규칙을 따른다.
 - 결과: `Saved/BalanceSim/<UTC 타임스탬프_UUID>/runs.csv`·`combats.csv`(UTF-8), Run별 선택 기록 `RunHistory/<RunId>.json`(집계는 42번).
 - `combats.csv`의 `result`는 부활해도 전투 패배를 `Defeat`로 기록한다. `loadouts`는 전투 시작 시점의 `슬롯:장비ID|장비ID`를 파티원별로 `;`로 구분한다.
-- Run 결과: `Complete`·`Defeat`는 완주·자연 패배, `StepLimit`·`Timeout`·`Error`는 미완료.
+- Run 결과: `Complete`·`Defeat`는 완주·자연 패배, `StepLimit`·`Timeout`·`CheckpointRetry`·`Error` 및 단계별 오류는 미완료.
 - 종료 코드: 0 전체 기록 성공, 1 인자 오류, 2 미완료 포함.
 - 열: `progress_steps`는 완료 선택 + 승리 전투 수, `final_gold`는 파티 골드 합, `gold_earned`는 전투와 보상 선택의 골드 순증. Snapshot 난이도는 `N/A`. 중단된 전투는 행을 만들지 않는다.
 - 저장은 메모리에만 게시하고 Run 저장 파일의 읽기·쓰기·삭제를 막는다. CSV·콘텐츠는 바꾸지 않는다.

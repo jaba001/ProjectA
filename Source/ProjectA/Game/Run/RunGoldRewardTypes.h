@@ -43,6 +43,7 @@ struct PROJECTA_API FRunGoldRewardState
     static constexpr int32 ItemChoiceVersion = 2;
     static constexpr int32 LootVersion = 3;
     static constexpr int32 PlunderVersion = 4;
+    static constexpr int32 PortraitVersion = 5;
 
     // Existing saves remain compatible without granting rewards retroactively.
     // 기존 저장은 보상을 소급 지급하지 않고 호환성을 유지합니다.
@@ -66,16 +67,26 @@ struct PROJECTA_API FRunGoldRewardState
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward")
     int32 BonusGold = 0;
 
-    // Loot grants every item copy in one request, with one claim per copy.
-    // 전리품은 요청 한 번에 모든 사본을 지급하고 사본마다 수령 내역을 하나씩 남깁니다.
-    bool IsLoot() const { return SchemaVersion == LootVersion; }
+    // A portrait offers two ordinary items and still grants the optional unique with the selected item.
+    // 초상화는 일반 장비 둘 중 하나를 고르고 고유 장비가 있다면 함께 지급합니다.
+    bool IsPortrait() const { return SchemaVersion == PortraitVersion; }
+    bool IsLoot() const { return SchemaVersion == LootVersion || IsPortrait(); }
+    bool Grants(int32 Picked, int32 Index) const { return IsLoot() ? !IsPortrait() || Index == 2 || Index == Picked : Index == Picked; }
+    bool CanPick(int32 Index) const { return Index >= 0 && Index < (IsPortrait() ? 2 : GetChoiceCount()); }
+    TArray<FName> LoggedChoices(const TArray<FName>& Choices, int32 Index) const
+    {
+        if (!IsLoot()) return Choices;
+        if (IsPortrait() && Index < 2) return {Choices[0], Choices[1]};
+        return {Choices[Index]};
+    }
     // Plunder grants one of the copies drawn from the defeated opponent's worn equipment, without gold.
     // 약탈은 이긴 상대의 착용 장비에서 뽑은 사본 중 하나를 골드 없이 지급합니다.
     bool IsPlunder() const { return SchemaVersion == PlunderVersion; }
-    bool HasItemChoices() const { return SchemaVersion >= ItemChoiceVersion && SchemaVersion <= PlunderVersion; }
+    bool HasItemChoices() const { return SchemaVersion >= ItemChoiceVersion && SchemaVersion <= PortraitVersion; }
     int32 GetChoiceCount() const { return HasItemChoices() ? ItemChoices.Num() : GoldChoices.Num(); }
     bool HasValidChoiceCount() const
     {
+        if (IsPortrait()) return FMath::IsWithinInclusive(ItemChoices.Num(), 2, 3);
         if (IsLoot()) return FMath::IsWithinInclusive(ItemChoices.Num(), 1, 2);
         if (IsPlunder()) return FMath::IsWithinInclusive(ItemChoices.Num(), 1, 3);
         return (SchemaVersion == GoldChoiceVersion || SchemaVersion == ItemChoiceVersion) && GetChoiceCount() == 3;

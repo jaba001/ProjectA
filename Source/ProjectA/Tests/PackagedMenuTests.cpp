@@ -58,7 +58,7 @@ bool FTodoPackagedCatalogTest::RunTest(const FString& Parameters)
         AddError(Error.ToString());
         return false;
     }
-    if (!TestEqual(TEXT("패키지에 기획 장비 408종 포함"), Catalog.Num(), 408)) return false;
+    if (!TestEqual(TEXT("패키지에 기획 장비 870종 포함"), Catalog.Num(), 870)) return false;
     const FString QuestWeights = FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/MONSTER_QUEST_WEIGHTS.csv"));
     if (!TestTrue(TEXT("새 게임에 필요한 마을 퀘스트 가중치가 패키지에 포함된다"), IFileManager::Get().FileExists(*QuestWeights))) return false;
     const TCHAR* TownCatalogs[] =

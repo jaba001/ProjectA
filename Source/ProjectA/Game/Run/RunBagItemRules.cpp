@@ -4,6 +4,7 @@
 #include "Game/Run/RunChoiceLog.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemSaleRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunPersonalRules.h"
@@ -90,6 +91,7 @@ namespace
         using namespace RunBagItemRules;
         const FRunItemDefinition Item = Owner.Items[Index];
         if (RunEquipmentRules::IsStartingOutfit(Item)
+            || Item.IsFutureLoan() || Item.IsSealed()
             || HasAlternateUse(Item, Gift)
             || Owner.Equipment.Revision == MAX_int32) return true;
         for (FRunPartyMember& Ally : Save.Party)
@@ -224,6 +226,8 @@ bool RunBagItemRules::Apply(URunSaveGame& Save, const FRunBagItemCommand& Comman
         || Sender->Items[Index].ItemInstanceId != Command.ItemInstanceId
         || RunEquipmentRules::IsItemEquipped(*Sender, Index)
         || RunEquipmentRules::IsStartingOutfit(Sender->Items[Index])
+        || Sender->Items[Index].IsFutureLoan() || Sender->Items[Index].IsSealed()
+        || Sender->Items[Index].Tags.HasTagExact(RunItemCatalog::GetCoreTag())
         || !RunItemShopCatalog::ValidateItem(Sender->Items[Index])) return false;
     if (!Command.RecipientId.IsValid())
     {

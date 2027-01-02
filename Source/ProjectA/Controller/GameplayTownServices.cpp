@@ -25,7 +25,7 @@ ATownBuilding* AGameplayPlayerController::FindTownEncounterSite(FGameplayTag Tow
     return nullptr;
 }
 
-void AGameplayPlayerController::RequestTownService(ETownService Service, int32 ExpectedBathCount)
+void AGameplayPlayerController::RequestTownService(ETownService Service, int32 ExpectedBathCount, const FRunInnSelection& Selection)
 {
     const FGameplayViewState View = GetCurrentViewState();
     const FGuid Id = GetInventoryCharacterId(View);
@@ -37,6 +37,7 @@ void AGameplayPlayerController::RequestTownService(ETownService Service, int32 E
     Command.Visit = RunTownServices::VisitNumber(View.CompletedNodes.Num());
     Command.Service = Service;
     Command.ExpectedBathCount = ExpectedBathCount;
+    Command.Selection = Selection;
     bTownServicePending = true;
     RefreshGameplayFlow();
     ServerUseTownService(Command);
@@ -55,16 +56,11 @@ void AGameplayPlayerController::ServerUseTownService_Implementation(const FRunTo
         ClientTownServiceResult(Error, true, false);
         return;
     }
-    if (Command.Service == ETownService::HotSpring)
+    if (Command.Service != ETownService::StarterKit)
     {
         // The open panel displays each bath result without queueing a series of identical notifications.
         // 입욕 결과는 열린 화면에서 바로 갱신하고 연속 입욕 알림은 쌓지 않습니다.
         ClientTownServiceResult(FText::GetEmpty(), true, true);
-        return;
-    }
-    if (Command.Service != ETownService::StarterKit)
-    {
-        ClientTownServiceResult(FText::FromString(TEXT("여관에서 회복했습니다.")), true, true);
         return;
     }
 
@@ -85,7 +81,7 @@ void AGameplayPlayerController::RequestTownEncounter(FRunTownEncounterCommand Co
     Command.CharacterId = GetInventoryCharacterId(View);
     if (bTownServicePending || !CanInteractInTown(View)
         || !CanChangeEquipment(View, Command.CharacterId)) return;
-    Command.RequestId = FGuid::NewGuid();
+    if (!Command.RequestId.IsValid()) Command.RequestId = FGuid::NewGuid();
     Command.Visit = RunTownServices::VisitNumber(View.CompletedNodes.Num());
     bTownServicePending = true;
     RefreshGameplayFlow();

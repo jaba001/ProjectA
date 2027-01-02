@@ -1,4 +1,5 @@
 #include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunFirearms.h"
 
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Combat/Round/CombatStatusRules.h"
@@ -22,6 +23,15 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemCommonSource, "Item.Source.Common");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemDrawSuspended, "Item.Generation.Suspended");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemTownSpecialty, "Item.Source.Town");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemMonsterUnique, "Item.Source.Monster");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemTrophySource, "Item.Source.Trophy");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemTrophy, "Item.Trophy");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_OrcHammer, "Item.Trophy.Orc.Hammer");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_OrcShoulder, "Item.Trophy.Orc.Shoulder");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_OrcDrum, "Item.Trophy.Orc.Drum");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_RobotCore, "Item.Trophy.Robot.Core");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TrialCinder, "Item.Trophy.Trial.CinderDragon");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TrialOnyx, "Item.Trophy.Trial.OnyxDragon");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TrialSoul, "Item.Trophy.Trial.SoulEaterDragon");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemTwoHanded, "Item.Equip.TwoHanded");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemArmor, "Item.Armor");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemArmorHead, "Item.Armor.Head");
@@ -76,6 +86,15 @@ namespace
             Item.DropMonsterId = FName(*Condition);
             if (Item.DropMonsterId.IsNone() || Condition.Contains(TEXT(";"))) return false;
         }
+        else if ((Source == TEXT("전우의 증표") || Source == TEXT("용의 시련")) && !Condition.IsEmpty())
+        {
+            const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(*Condition), false);
+            if (!Tag.MatchesTag(TAG_ItemTrophy) || Tag == TAG_ItemTrophy) return false;
+            if ((Source == TEXT("용의 시련")) != Tag.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Trophy.Trial")))) return false;
+            Item.Tags.AddTag(TAG_ItemTrophySource);
+            Item.Tags.AddTag(TAG_ItemDrawSuspended);
+            Item.Tags.AddTag(Tag);
+        }
         else return false;
         TArray<FString> Options;
         FString(Row[ItemDesignColumn::OptionTags]).ParseIntoArray(Options, TEXT(";"));
@@ -102,6 +121,7 @@ namespace
         // Every design bow uses the ammo-based common bow rules and its intrinsic shot.
         // 모든 기획 활은 탄약 기반 일반 활 규칙과 기본 사격을 사용합니다.
         if (Type == TEXT("활")) return EquipmentCombatRules::CommonBowTag;
+        if (Type == TEXT("총")) return RunFirearms::WeaponTag();
         if (Type == TEXT("화살통")) return EquipmentCombatRules::QuiverTag;
         if (Type == TEXT("갑옷")) return FGameplayTag::RequestGameplayTag(TEXT("Item.Armor.Body"));
         if (Type == TEXT("장갑")) return FGameplayTag::RequestGameplayTag(TEXT("Item.Armor.Hands"));
@@ -164,6 +184,8 @@ FGameplayTag RunItemCatalog::GetCommonTag() { return TAG_ItemCommonSource; }
 FGameplayTag RunItemCatalog::GetDrawSuspendedTag() { return TAG_ItemDrawSuspended; }
 FGameplayTag RunItemCatalog::GetTownSpecialtyTag() { return TAG_ItemTownSpecialty; }
 FGameplayTag RunItemCatalog::GetMonsterUniqueTag() { return TAG_ItemMonsterUnique; }
+FGameplayTag RunItemCatalog::GetTrophyTag() { return TAG_ItemTrophySource; }
+FGameplayTag RunItemCatalog::GetCoreTag() { return TAG_RobotCore; }
 
 bool RunItemCatalog::Load(TArray<FRunItemDefinition>& OutItems, TArray<FRunItemDesignEntry>* OutEntries, FText& OutError)
 {
@@ -173,7 +195,33 @@ bool RunItemCatalog::Load(TArray<FRunItemDefinition>& OutItems, TArray<FRunItemD
         OutError = NSLOCTEXT("RunItemCatalog", "Missing", "아이템 기획 CSV(ITEM_DESIGN_DRAFT)를 읽을 수 없습니다.");
         return false;
     }
-    return LoadFromString(MoveTemp(CsvText), OutItems, OutEntries, OutError);
+    if (!RunItemHitRules::IsLoaded())
+    {
+        OutError = FText::FromString(TEXT("장비 적중 효과 표를 읽지 못했습니다."));
+        return false;
+    }
+    TArray<FRunItemDefinition> Loaded;
+    TArray<FRunItemDesignEntry> Entries;
+    if (!LoadFromString(MoveTemp(CsvText), Loaded, OutEntries ? &Entries : nullptr, OutError)) return false;
+    TMap<FName, const FRunItemDefinition*> ItemsById;
+    for (const FRunItemDefinition& Item : Loaded) ItemsById.Add(Item.ItemId, &Item);
+    for (const auto& Pair : RunItemHitRules::Items())
+    {
+        const FRunItemDefinition* Item = ItemsById.FindRef(Pair.Key);
+        const FName IconId = RunItemHitRules::IconSource(Pair.Key);
+        const FRunItemDefinition* Source = ItemsById.FindRef(IconId);
+        if (!Item || !Item->Tags.HasTagExact(Pair.Value)
+            || !Source
+            || (Item != Source && (!Item->Tags.HasTag(GetMonsterUniqueTag()) || Item->Asset != Source->Asset))
+            || RunItemHitRules::IconSource(IconId) != IconId)
+        {
+            OutError = FText::Format(FText::FromString(TEXT("{0}의 적중 효과 또는 아이콘 원본이 장비 목록과 일치하지 않습니다.")), FText::FromName(Pair.Key));
+            return false;
+        }
+    }
+    OutItems = MoveTemp(Loaded);
+    if (OutEntries) *OutEntries = MoveTemp(Entries);
+    return true;
 }
 
 bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>& OutItems, TArray<FRunItemDesignEntry>* OutEntries, FText& OutError)
@@ -254,6 +302,11 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
         else return Fail(TEXT("분류는 무기·방어구·액세서리 중 하나여야 합니다."));
         if (Entry.Hands == TEXT("두손")) Item.Tags.AddTag(TAG_ItemTwoHanded);
         if (!ParseItemTags(Row, Item)) return Fail(TEXT("획득 구분·획득 조건 또는 옵션 태그가 올바르지 않습니다."));
+        if (TypeTag == RunFirearms::WeaponTag())
+        {
+            const auto* Rule = RunFirearms::ByItem(Item.ItemId);
+            if (!Rule || !Item.Tags.HasTagExact(Rule->Action)) return Fail(TEXT("총기 설정과 장비 스킬이 일치하지 않습니다."));
+        }
         Item.WeaponDamage = Entry.PhysicalDamage;
         Item.MagicDamage = Entry.MagicDamage;
         // The four status columns follow the order of CombatStatusRules::EquipmentStatuses.
@@ -286,6 +339,13 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
             else Item.ExtraVisualAssets.Add(Path);
         }
         Entry.VisualAsset = Item.Asset;
+        FString Icon(Row[ItemDesignColumn::Note]);
+        if (Icon.RemoveFromStart(TEXT("아이콘 ")))
+        {
+            Entry.IconSource = FName(*Icon);
+            if (Entry.IconSource.IsNone() || Entry.IconSource == Entry.ItemId) return Fail(TEXT("아이콘 원본 ID가 잘못되었습니다."));
+        }
+        else if (Item.Tags.HasTagExact(GetTrophyTag())) return Fail(TEXT("유품의 아이콘 원본 ID가 필요합니다."));
         TArray<FString> SkillParts;
         FString(Row[ItemDesignColumn::Linked]).ParseIntoArray(SkillParts, TEXT(";"));
         for (const FString& Part : SkillParts)
@@ -298,6 +358,14 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
         Ids.Add(Entry.ItemId);
         Items.Add(MoveTemp(Item));
         Entries.Add(MoveTemp(Entry));
+    }
+    for (const auto& Entry : Entries)
+    {
+        if (Entry.IconSource.IsNone()) continue;
+        const auto* Donor = Entries.FindByPredicate([&Entry](const auto& Other) { return Other.ItemId == Entry.IconSource; });
+        if (Donor && Donor->VisualAsset == Entry.VisualAsset && Donor->IconSource.IsNone()) continue;
+        OutError = FText::FromString(FString::Printf(TEXT("%s 장비의 아이콘 원본과 외형을 확인하세요."), *Entry.ItemId.ToString()));
+        return false;
     }
     OutItems = MoveTemp(Items);
     if (OutEntries) *OutEntries = MoveTemp(Entries);

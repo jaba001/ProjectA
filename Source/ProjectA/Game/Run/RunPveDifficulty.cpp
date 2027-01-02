@@ -3,6 +3,10 @@
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Game/Encounter/CombatArenaEnvironment.h"
 #include "Game/Run/RunLevelDesign.h"
+#include "Game/Run/RunCompanions.h"
+#include "Game/Run/RunDragonTrial.h"
+#include "Game/Run/RunNoonDuel.h"
+#include "Game/Run/RunTownEarlyEvents.h"
 #include "Game/Run/RunProgressRules.h"
 #include "Game/Run/TargetRunTypes.h"
 #include "Misc/FileHelper.h"
@@ -145,6 +149,7 @@ namespace RunPveDifficultyInternal
         if (Gold.Num() != 3
             || !ScaleGold(Gold, Rule.GoldScale, OutGold)
             || !RunLevelDesign::BuildSquadRoster(State, CombatIndex, Card, Offer.EnemyRoster)) return false;
+        RunTownEarlyEvents::AddMonster(State, CombatIndex, Offer.EnemyRoster);
         for (FRunMonsterDefinition& Monster : Offer.EnemyRoster)
         {
             Monster.Speed *= Rule.SpeedScale;
@@ -469,6 +474,8 @@ bool RunPveDifficulty::Validate(const FRunTargetState& State, const FRunProgress
 
 RunPveDifficulty::FAttackTuning RunPveDifficulty::GetAttackTuning(const FRunTargetState& State, int32 CombatIndex, int32 EnemyCount)
 {
+    if (RunNoonDuel::Participant(State, CombatIndex).IsValid()) return {1.f, 1.f, 0.f, RunNoonDuel::Delay(State, CombatIndex, false), RunNoonDuel::Delay(State, CombatIndex, true)};
+    if (RunCompanions::IsTrial(State, CombatIndex)) return {RunDragonTrial::DamageScale(State, CombatIndex), 1.f, 0.f};
     if (State.LevelDesign.QuestVersion < 2
         || !RunPveDifficultyInternal::ValidCombatIndex(State, CombatIndex)
         || !State.PveDifficulty.SelectedTags.IsValidIndex(CombatIndex / 2)) return {};
@@ -519,6 +526,13 @@ bool RunPveDifficulty::Resolve(const FRunTargetState& State, int32 CombatIndex, 
 {
     OutError = NSLOCTEXT("RunPveDifficulty", "InvalidSelection", "해당 PvE에 확정된 난이도 또는 저장된 편성·보상 배율이 올바르지 않습니다.");
     if (!RunPveDifficultyInternal::ValidCombatIndex(State, CombatIndex)) return false;
+    if (RunCompanions::IsTrial(State, CombatIndex))
+    {
+        if (GetSelectedTag(State, CombatIndex) != GetLowTag() || !RunCompanions::BuildTrial(State, CombatIndex, OutRoster)) return false;
+        OutGoldChoices = {0, 0, 0};
+        OutError = FText::GetEmpty();
+        return true;
+    }
     // The selection is recorded per tier, while a tier past the frozen groups takes the last group's content.
     // 선택은 구간마다 기록하고 고정한 묶음을 넘는 구간은 마지막 묶음의 내용을 씁니다.
     const int32 GroupIndex = State.GetGroupIndex(CombatIndex);
@@ -586,6 +600,25 @@ bool RunPveDifficulty::BuildOffers(const FRunTargetState& State, int32 CombatInd
     OutError = NSLOCTEXT("RunPveDifficulty", "InvalidOffers", "PvE 난이도 선택지를 구성할 수 없습니다.");
     if (!RunPveDifficultyInternal::ValidCombatIndex(State, CombatIndex) || !RunPveDifficultyInternal::ValidPolicy(State)) return false;
     TArray<FRunPveDifficultyOffer> Offers;
+    if (RunCompanions::IsTrial(State, CombatIndex))
+    {
+        FRunPveDifficultyOffer& Trial = Offers.AddDefaulted_GetRef();
+        if (!RunCompanions::BuildTrial(State, CombatIndex, Trial.EnemyRoster)) return false;
+        Trial.EnemyCount = Trial.EnemyRoster.Num();
+        for (const auto& Enemy : Trial.EnemyRoster) Trial.TotalEnemyHP += Enemy.MaxHP;
+        Trial.DifficultyTag = GetLowTag();
+        Trial.ArenaId = State.PveDifficulty.Rules[0].ArenaId;
+        Trial.DisplayName = FText::FromString(RunCompanions::IsMimic(State, CombatIndex) ? TEXT("미믹") : TEXT("용의 시련"));
+        Trial.TrialHeading = FText::FromString(RunCompanions::IsMimic(State, CombatIndex) ? TEXT("미믹 · 승리 시 보라색 장비 1점") : TEXT("용의 시련"));
+        if (RunNoonDuel::Participant(State, CombatIndex).IsValid())
+        {
+            Trial.DisplayName = FText::FromString(TEXT("정오의 결투"));
+            Trial.TrialHeading = RunNoonDuel::Reveal(State, CombatIndex);
+        }
+        OutOffers = MoveTemp(Offers);
+        OutError = FText::GetEmpty();
+        return true;
+    }
     const int32 GroupIndex = State.GetGroupIndex(CombatIndex);
     TArray<FTargetRunGroup> Quests;
     bool bLeader = false;

@@ -1,4 +1,5 @@
 #include "Game/Run/RunPvpMatch.h"
+#include "Game/Run/RunRobots.h"
 
 #include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
@@ -68,6 +69,14 @@ namespace
             Member.TownZone = Source.TownGrowth.Zone;
             Member.TownBond = Source.TownGrowth.Bond;
             Member.OpeningGold = Source.Gold;
+            const auto& Robot = State.TownEncounter.Robot;
+            Member.RobotHeart = Robot.Heart(Source.CharacterId);
+            if (Robot.Deployed() && !Snapshot.Robot.Role.IsValid()
+                && Robot.Owner == Source.CharacterId)
+            {
+                Snapshot.Robot = Robot.Body;
+                Snapshot.Robot.OwnerSlot = Member.FormationSlot;
+            }
             FPartySnapshotStats& Stats = Member.Stats;
             Stats.MaxHP = Profession.MaxHP;
             Stats.CurrentHP = Source.CurrentHP < 0.f ? Stats.MaxHP : FMath::Min(Source.CurrentHP, Stats.MaxHP);
@@ -262,6 +271,8 @@ bool RunPvpMatch::Validate(const FRunTargetState& State, const FRunProgressView&
             return false;
         }
         if (bToBeFought && !IsFrozenContent(State, *Catalog, Round.Snapshot)) return false;
+        if (bToBeFought && Round.IsPartyMirror()
+            && !RunRobots::ValidateMirror(State.TownEncounter.Robot, Round.Snapshot, Party)) return false;
     }
     OutError = FText::GetEmpty();
     return true;
@@ -269,6 +280,7 @@ bool RunPvpMatch::Validate(const FRunTargetState& State, const FRunProgressView&
 
 bool RunPvpMatch::IsFrozenContent(const FRunTargetState& State, const UOpponentSnapshotCatalogDataAsset& Catalog, const FPartySnapshot& Snapshot)
 {
+    if (Snapshot.Robot.Role.IsValid() && !State.LevelDesign.Catalog.ContainsByPredicate([&](const auto& Enemy) { return Enemy.MonsterId == Snapshot.Robot.Model; })) return false;
     for (const FPartySnapshotMember& Member : Snapshot.Members)
     {
         if (State.SnapshotClasses.FindRef(Member.ClassId) != FSoftClassPath(Catalog.EnemyClasses.FindRef(Member.ClassId).Get())) return false;

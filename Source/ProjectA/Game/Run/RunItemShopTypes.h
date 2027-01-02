@@ -144,6 +144,25 @@ struct PROJECTA_API FRunItemDefinition
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Generation")
     FGuid ItemInstanceId;
 
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item", meta = (Categories = "Item.Inscription"))
+    FGameplayTag Inscription;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item", meta = (Categories = "Item.Upgrade"))
+    FGameplayTag Upgrade;
+
+    bool IsSealed() const { return Upgrade.IsValid() && Upgrade == FGameplayTag::RequestGameplayTag(TEXT("Item.Upgrade.Pearl.Sealed")); }
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item", meta = (Categories = "Item.Lake"))
+    FGameplayTag LakeMetal;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item", meta = (Categories = "Town.Effect.Web"))
+    FGameplayTag Woven;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item")
+    int32 FutureWinsNeeded = INDEX_NONE;
+
+    bool IsFutureLoan() const { return FutureWinsNeeded >= 0; }
+
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Generation")
     FGameplayTag RarityTag;
 
@@ -177,6 +196,9 @@ struct PROJECTA_API FRunItemShopOffer
     // 개인 상점 화면에 덧붙인 주문 카드에만 표시하며 개인 진열에는 저장하지 않습니다.
     UPROPERTY(BlueprintReadOnly, Transient, Category = "Shop")
     bool bPartyOrder = false;
+
+    UPROPERTY(Transient)
+    int32 InnDiscount = 0;
 };
 
 USTRUCT()
@@ -279,6 +301,9 @@ USTRUCT(BlueprintType)
 struct PROJECTA_API FRunItemShopState
 {
     GENERATED_BODY()
+
+    UPROPERTY(Transient)
+    bool bBreaksInnPromise = false;
 
     UPROPERTY()
     int32 SchemaVersion = 0;

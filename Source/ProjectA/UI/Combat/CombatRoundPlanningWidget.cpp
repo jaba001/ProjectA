@@ -1,4 +1,5 @@
 #include "UI/Combat/CombatRoundPlanningWidget.h"
+#include "Game/Run/RunCompanions.h"
 #include "UI/Theme/ProjectATextBlock.h"
 #include "InputCoreTypes.h"
 #include "Combat/Round/CombatStatusRules.h"
@@ -602,6 +603,9 @@ void UCombatRoundPlanningWidget::RefreshPartyCards(const ACombatRoundCoordinator
         const FText Control = Unit->OwnerSlot == 0 ? NSLOCTEXT("CombatPlanning", "AI", "AI") : Unit->OwnerSlot == OwnerSlot ? NSLOCTEXT("CombatPlanning", "OwnerSelf", "나") : NSLOCTEXT("CombatPlanning", "OwnerTeammate", "팀원");
         FText Detail = FText::Format(NSLOCTEXT("CombatPlanning", "ControlHealth", "{0} · HP {1}"), Control, HealthLabel(Unit->HP));
         if (IsValid(Unit->Unit)) Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailMP", "{0}\nMP {1}/{2}"), Detail, FText::AsNumber(Unit->Unit->GetCurrentMP()), FText::AsNumber(Unit->Unit->GetMaxMP()));
+        const FText Companion = RunCompanions::Status(Coordinator->GetView(), Unit->UnitId);
+        if (!Companion.IsEmpty()) Detail = FText::Join(FText::FromString(TEXT("\n")), Detail, Companion);
+        if (Unit->ShadowSeconds > 0 && Unit->HP > 0.f) Detail = FText::Format(FText::FromString(TEXT("{0}\n그림자 {1}초")), Detail, FText::AsNumber(Unit->ShadowSeconds));
         if (Unit->SealSeconds > 0 && Unit->HP > 0.f) Detail = FText::Format(FText::FromString(TEXT("{0}\n고치 {1}초")), Detail, FText::AsNumber(Unit->SealSeconds));
         // Auto battle has no per-round plan, so only the death state replaces the cooldown list.
         // 자동 전투에는 라운드 계획이 없으므로 사망 상태만 쿨타임 목록 대신 표시합니다.
@@ -763,6 +767,9 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
                     Enemy = FText::Format(FText::FromString(TEXT("{0} · HP {1}\n{2}")), UnitLabel(Unit), HealthLabel(Unit.HP), Plan);
                 }
                 if (!bAuto && Unit.bReady) Enemy = FText::Format(NSLOCTEXT("CombatPlanning", "EnemyReady", "{0} · 준비 완료"), Enemy);
+                const FText Companion = RunCompanions::Status(View, Unit.UnitId);
+                if (!Companion.IsEmpty()) Enemy = FText::Join(FText::FromString(TEXT(" · ")), Enemy, Companion);
+                if (Unit.ShadowSeconds > 0 && Unit.HP > 0.f) Enemy = FText::Format(FText::FromString(TEXT("{0} · 그림자 {1}초")), Enemy, FText::AsNumber(Unit.ShadowSeconds));
                 if (Unit.SealSeconds > 0 && Unit.HP > 0.f) Enemy = FText::Format(FText::FromString(TEXT("{0} · 고치 {1}초")), Enemy, FText::AsNumber(Unit.SealSeconds));
 
                 Enemies.Add(WithStatuses(Enemy, Unit));

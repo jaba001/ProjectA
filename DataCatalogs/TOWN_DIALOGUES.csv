@@ -6,6 +6,9 @@ Town.Theme.Witch,개별 사건,Witch_Potion,네 병 다 쓴맛은 똑같아. 그
 Town.Theme.Witch,개별 사건,Witch_Gift,공짜로 줄게. 정말이야. 나중에 조금 받아 갈 뿐이지.,
 Town.Theme.SkyIsland,개별 사건,Sky_Feather,깃털 셋에 바람도 셋이다. 넌 어떤 바람을 타고 싶으냐?,
 Town.Theme.Giant,개별 사건,Giant_Form,첫 잔은 꼭 밖에서 마셔라. 지난번엔 지붕을 새로 얹었다.,
+Town.Theme.Giant,개별 사건,Giant_Table,접시까지 먹는 건 다섯 번째부터다. 한 접시 더 줄까?,잘 먹는구나! 다음엔 내 숟가락도 한번 들어 보렴.
+Town.Theme.SaltLake,개별 사건,SaltLake_Weapon,이 황금 무기가 네 것이냐? 아니면 여기 은빛 무기냐?,물밑에서는 네 얼굴이 아주 잘 보인단다.
+Town.Theme.Spider,개별 사건,Spider_Weave,실 한 가닥이면 둘이 만나 제힘을 내지. 무엇을 엮어 줄까?,둘 중 하나를 팔 생각이라면 먼저 그 실을 기억해.
 Town.Theme.WaterCity,개별 사건,Lagoon_Fishing,장화가 낚이거든 버리지 말게. 한 짝만 더 있으면 돼.,
 Town.Theme.TreasureChest,개별 사건,Treasure_Blessing,그대가 마을에 닿을 때마다 금화 열 닢이 두 닢을 더 낳기를.,
 Town.Theme.Circus,개별 사건,Circus_Dice,"홀일까요, 짝일까요? 잃어도 박수는 쳐 드립니다!",
@@ -33,3 +36,16 @@ Town.Theme.GoblinJunk,개별 사건,Goblin_Exchange,아까 준 걸 또 가져왔
 Town.Theme.DwarfMine,개별 사건,Dwarf_Forge,쇳물은 셋이 모여야 제 빛깔이 나지. 색을 잘 맞춰서 올려 놔.,
 Town.Theme.MagicSchool,개별 사건,School_Lesson,종이 울리기 전에 고르렴. 어느 교수님의 수업을 들어 보겠니?,이제 지팡이를 내려놓아도 주문이 기억날 거야.
 Town.Theme.Sanctuary,개별 사건,Sanctuary_Teaching,어떤 기도를 배우시겠습니까?,다친 이를 위해 기도해 주세요.
+Town.Theme.Basic,개별 사건,Wheat_Egg,껍질 안쪽에서 무언가 움직인다.,빈자리에는 따뜻한 기운이 남았다.
+Town.Theme.Mushroom,개별 사건,Mushroom_Egg,껍질 안쪽에서 무언가 움직인다.,빈자리에는 따뜻한 기운이 남았다.
+Town.Theme.PirateHarbor,개별 사건,Harbor_Egg,껍질 안쪽에서 무언가 움직인다.,빈자리에는 따뜻한 기운이 남았다.
+Town.Theme.Caravan,개별 사건,Caravan_Egg,껍질 안쪽에서 무언가 움직인다.,빈자리에는 따뜻한 기운이 남았다.
+Town.Theme.Clockwork,개별 사건,Time_Borrow,당신은 이곳에 두 번째로 방문하셨습니다. 기억하지 못하시겠지만요.,세 번 이기거든 과거의 당신을 기억하세요.
+Town.Theme.Caravan,개별 사건,Caravan_Crate,다음 상단까지 운반만 해주시면 됩니다. 절대로 열어보지 마십시오.,열어 보지만 않으시면 됩니다.
+Town.Theme.Volcano,개별 사건,Volcano_Hatch,알 속에서 작은 소리가 난다.,빈자리에는 따뜻한 기운이 남았다.
+Town.Theme.Glacier,개별 사건,Glacier_Hatch,알 속에서 작은 소리가 난다.,빈자리에는 따뜻한 기운이 남았다.
+Town.Theme.Skeleton,개별 사건,Skeleton_Hatch,알 속에서 작은 소리가 난다.,빈자리에는 따뜻한 기운이 남았다.
+Town.Theme.Moonlight,개별 사건,Moonlight_Hatch,알 속에서 작은 소리가 난다.,빈자리에는 따뜻한 기운이 남았다.
+Town.Theme.Abyss,개별 사건,Abyss_Hatch,알 속에서 작은 소리가 난다.,빈자리에는 따뜻한 기운이 남았다.
+Town.Theme.WorldTree,개별 사건,WorldTree_Hatch,알 속에서 작은 소리가 난다.,빈자리에는 따뜻한 기운이 남았다.
+Town.Theme.Abyss,개별 사건,Abyss_Contract,네가 나보다 강하다는 걸 증명할 수 있겠어?,그림자가 발밑에서 손을 내민다.

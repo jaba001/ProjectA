@@ -24,6 +24,13 @@
 #include "UI/Theme/ProjectATextFit.h"
 #include "Components/ScaleBox.h"
 
+int32 UEquipmentItemSlotWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Clip, FSlateWindowElementList& Elements,
+    int32 Layer, const FWidgetStyle& Style, bool bEnabled) const
+{
+    const int32 Base = Super::NativePaint(Args, Geometry, Clip, Elements, Layer, Style, bEnabled);
+    return RunItemPresentation::PaintInscription(GetInscriptionIcon(), InscriptionBrush, Elements, Base);
+}
+
 void UEquipmentItemSlotWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
@@ -58,6 +65,7 @@ void UEquipmentItemSlotWidget::InitializeSlotVisuals()
     // Narrow slots keep one shrunken line so every slot has the same height in any language; the tooltip shows the full name.
     // 좁은 슬롯은 축소한 한 줄로 언어와 관계없이 높이를 통일하며 전체 이름은 툴팁에서 보여 줍니다.
     ItemText = WidgetTree->ConstructWidget<UProjectATextBlock>();
+    CastChecked<UProjectATextBlock>(ItemText)->EnableItemLabel();
     ItemText->SetJustification(ETextJustify::Center);
     Theme.StyleText(ItemText, false, 13);
     Content->AddChildToVerticalBox(ProjectATextFit::ShrinkToFit(*WidgetTree, ItemText))->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 4.0f));
@@ -127,6 +135,7 @@ void UEquipmentItemSlotWidget::RefreshSlot(FGuid InCharacterId, int32 InRevision
     ItemIndex = Item ? InItemIndex : INDEX_NONE;
     TargetSlot = InTargetSlot;
     DisplayedItem = Item ? *Item : FRunItemDefinition();
+    RunItemPresentation::SetInscriptionBrush(InscriptionBrush, DisplayedItem);
     DisplayedRarities = Rarities;
     const bool bEquipmentSlot = TargetSlot.IsValid();
     const bool bSupported = Item && URunEquipmentCatalog::Get().ResolveProfile(*Item);

@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Game/Run/RunItemHitRules.h"
 #include "ProjectA.h"
 #include "Combat/Round/CombatRoundProjectile.h"
 #include "Combat/Round/CombatSkillExecutor.h"
@@ -6,6 +7,7 @@
 #include "GAS/CombatGameplayTags.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunWeaponActives.h"
+#include "Game/Run/RunInscription.h"
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Unit/UnitBase.h"
 
@@ -39,6 +41,15 @@ struct ACombatRoundCoordinator::FShockDischarge
 
 void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill, FCombatProjectileCast* Shot)
 {
+    ResolveHit(Source, Target, Skill, Shot, false);
+    // Mirror the actual contacts, including separate melee strikes and projectile targets, without another release or resource cost.
+    // 연속 참격과 투사체의 개별 적중을 같은 대상에게 복제하고 발사와 자원 소모는 반복하지 않습니다.
+    if (Companions.bShadowPending && FCombatCompanions::Echo(Source, Skill)
+        && IsValid(Target) && Target->IsUnitAlive()) ResolveHit(Source, Target, Skill, nullptr, true);
+}
+
+void ACombatRoundCoordinator::ResolveHit(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill, FCombatProjectileCast* Shot, bool bShadow)
+{
     if (!HasAuthority()
         || View.Phase != ECombatRoundPhase::Resolving
         || !CombatSkillExecution::IsValidEffectTarget(Source, Target, Skill)
@@ -51,14 +62,18 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     // 치명타가 방전 대상을 지우지 않도록 피격 전에 기존 감전을 확인합니다.
     const bool bDirectDamage = CombatSkillExecution::IsDirectDamage(Skill);
     const int32 SourceIndex = View.Units.IndexOfByPredicate([Source](const FCombatRoundUnitView& Unit) { return Unit.Unit == Source; });
+    if (bDirectDamage && EarlyEvents.BlocksHit(Index, SourceIndex, Skill)) return;
     const bool bEquipment = bAutoBattle
         && Passives.IsValidIndex(Index)
         && Passives.IsValidIndex(SourceIndex);
+    if (bEquipment && bDirectDamage
+        && FixedEvents.Intercept(SourceIndex, Index, Skill)) return;
     const bool bCanShock = bDirectDamage
         && (!bEquipment
             || !Passives[SourceIndex].Contacts.Contains(Entry.UnitId));
     FShockDischarge Shock(View, Index, Skill, bCanShock);
     FCombatRoundSkill HitSkill = Skill;
+    FGameplayTag InscribedStatus;
     // Strength or Intelligence adds a flat amount per hit target only to direct damage of tagged melee or magic skills.
     // 힘·지능은 근접·마법 태그 스킬의 직접 피해에만 맞은 대상마다 고정값으로 더합니다.
     if (bDirectDamage)
@@ -70,6 +85,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             // Equipment status amounts join the skill's own statuses here, so conversions, amplifiers and per-cast limits treat them as the base amount.
             // 장비 상태 수치를 여기서 스킬 기본 상태에 합쳐 전환·증폭·시전당 제한이 기본량으로 함께 다루게 합니다.
             EquipmentCombatRules::AddStatusPower(Gear, HitSkill);
+            InscribedStatus = RunInscription::PrepareHit(Gear, HitSkill);
         }
         const FGameplayTagContainer& StatTags = Skill.Variant.UnitId == INDEX_NONE ? Skill.EffectTags : Skill.Variant.OriginalTags;
         float StatBonus = Source->GetAttackStatBonus(StatTags);
@@ -77,10 +93,15 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         if (bEquipment && StatTags.HasTag(ProjectACombatTags::Skill_Attack_Magic)) StatBonus += Passives[SourceIndex].GainedIntelligence;
         if (bEquipment && StatTags.HasTag(ProjectACombatTags::Skill_Attack_Melee)) StatBonus += Passives[SourceIndex].Extra.GainedStrength;
         HitSkill.Power = (HitSkill.Power + StatBonus) * CombatSkillVariants::DamageScale(Skill, Entry);
-        if (View.Units.IsValidIndex(SourceIndex) && View.Units[SourceIndex].bEnemy) HitSkill.Power *= EnemyAttack.DamageScale;
+        if (View.Units.IsValidIndex(SourceIndex) && View.Units[SourceIndex].bEnemy
+            && !View.Units[SourceIndex].CompanionTag.IsValid()) HitSkill.Power *= EnemyAttack.DamageScale;
         RunWeaponActives::PrepareHit(View, Source, Entry, HitSkill);
+        static const FGameplayTag EngineTag = FGameplayTag::RequestGameplayTag(TEXT("Item.Upgrade.Engine"));
+        if (HitSkill.EffectTags.HasTagExact(EngineTag)) HitSkill.Power *= 1.3f;
     }
-    const bool bPhysical = CombatSkillExecution::IsPhysical(Skill.EffectTags);
+    const bool bPhysical = CombatSkillExecution::IsPhysical(HitSkill.EffectTags);
+    const bool bCold = InscribedStatus == ProjectACombatTags::Status_Chilled;
+    if (!bEquipment && bCold) CombatItemPassives::Add(HitSkill, InscribedStatus, 2);
     const float HealthBefore = Entry.HP;
     const float ShieldBefore = Target->GetAttributeSet() ? Target->GetAttributeSet()->GetShield() : 0.f;
     TArray<CombatItemPassives::FShieldBoost, TInlineAllocator<2>> Boosts;
@@ -91,6 +112,34 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         CombatItemPassives::FState& D = Passives[Index];
         if (bDirectDamage)
         {
+            if (!A.HitRules.IsEmpty() || !D.HitRules.IsEmpty()) ReadMonsterHit(Index, SourceIndex, HitSkill);
+            A.LastStrike = Actions.IsValidIndex(SourceIndex) ? Actions[SourceIndex].NextMeleeStrike : 0;
+            if (A.NextPenalty > 0.f)
+            {
+                HitSkill.Power = FMath::Max(0.f, HitSkill.Power - A.NextPenalty);
+                A.NextPenalty = 0.f;
+            }
+            A.AimDistance = HitSkill.Kind == ECombatRoundSkillKind::GroundAttack && Actions.IsValidIndex(SourceIndex)
+                ? FVector::Dist2D(Actions[SourceIndex].AimLocation, Target->GetActorLocation()) : 0.f;
+            if (A.bCountsNearby || D.bCountsNearby)
+            {
+                A.bIsolatedTarget = true;
+                A.bHighestHealthTarget = true;
+                A.bAllyTarget = false;
+                D.NearbyFoes = 0;
+                for (const FCombatRoundUnitView& Other : View.Units)
+                {
+                    if (!IsValid(Other.Unit) || !Other.Unit->IsUnitAlive()
+                        || Other.UnitId == Entry.UnitId) continue;
+                    const double Range = FVector::DistSquared2D(Other.Unit->GetActorLocation(), Target->GetActorLocation());
+                    if (Other.bEnemy == Entry.bEnemy && Other.HP > Entry.HP) A.bHighestHealthTarget = false;
+                    if (Other.bEnemy != Entry.bEnemy && Other.Unit != Source
+                        && Other.Command.TargetUnitId == Entry.UnitId
+                        && !CombatRoundRules::IsTerminal(Other.ActionPhase)) A.bAllyTarget = true;
+                    if (Other.bEnemy == Entry.bEnemy && Range <= FMath::Square(300.0)) A.bIsolatedTarget = false;
+                    if (Other.bEnemy != Entry.bEnemy && Range <= FMath::Square(200.0)) ++D.NearbyFoes;
+                }
+            }
             if (!A.HitRules.IsEmpty())
             {
                 // Data-defined item effects read how many foes are left and how many this cast reaches.
@@ -109,7 +158,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
                 }
             }
             ModifyEquipmentHit(SourceIndex, Index, HitSkill, bPhysical);
-            CombatItemPassives::AdjustHit(A, D, View.Units[SourceIndex], Entry, HitSkill, SimulationTime, bPhysical);
+            CombatItemPassives::AdjustHit(A, D, View.Units[SourceIndex], Entry, HitSkill, SimulationTime, bPhysical, bCold);
             // Spend the cast's bonus on one direct contact. No second damage effect is created.
             // 이 시전의 첫 직접 적중에만 강화를 소모하며 별도 피해 효과를 만들지 않습니다.
             if (!A.ShieldLinks.Boosts.IsEmpty() && A.ShieldLinks.Cast == Skill.SkillId)
@@ -121,18 +170,49 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         }
         else
         {
-            if (HitSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal)) HitSkill.Power = CombatItemPassives::AdjustHealing(A, D, Entry, HitSkill.Power, SimulationTime);
+            if (HitSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal))
+            {
+                HitSkill.Power = D.HealScale * CombatItemPassives::AdjustHealing(A, D, Entry, HitSkill.Power, SimulationTime);
+                D.HealScale = 1.f;
+            }
             HitSkill.Power += CombatItemPassives::SupportBonus(A, HitSkill, SourceIndex == Index);
+            TriggerMonsterRules(RunItemHitRules::EEvent::Support, SourceIndex, Index, FGameplayTag(), 0, &HitSkill);
         }
+    }
+    if (bEquipment && bDirectDamage)
+    {
+        Inn.Modify(SourceIndex, Index, HitSkill, HitSkill.Power);
+        FixedEvents.Modify(SourceIndex, HitSkill.Power);
+        EarlyEvents.Hit(Index, SourceIndex, HitSkill);
+        FairEvents.Modify(SourceIndex, Index, HitSkill);
+        Companions.Damage(*this, SourceIndex, Index, bPhysical, HitSkill.Power);
+        MiddleEvents.Damage(SourceIndex, Index, HitSkill.Power);
+    }
+    if (bShadow)
+    {
+        HitSkill.Name = FText::FromString(TEXT("그림자 · ") + HitSkill.Name.ToString());
+        HitSkill.Power *= 0.5f;
     }
     const float LinkedPower = HitSkill.Power;
     if (bDirectDamage) HitSkill.Power = ScaleTownDamage(SourceIndex, Index, HitSkill.Power, &HitSkill);
     const float Reflected = bDirectDamage && bPhysical ? MitigateNormalHit(Index, HitSkill, bEquipment ? Passives[SourceIndex].ArmorIgnore : 0.f) : 0.f;
     // Marks and splash use only the unboosted hit. Keep the mitigated bonus on the original target.
     // 표식과 주변 피해는 원래 타격으로만 계산하고 방어 적용을 마친 강화분은 본래 대상에게만 더합니다.
-    float ScaledBonus = Bonus > 0.f ? Bonus * HitSkill.Power / LinkedPower : 0.f;
+    float ScaledBonus = Bonus > 0.f && LinkedPower > 0.f ? Bonus * HitSkill.Power / LinkedPower : 0.f;
     HitSkill.Power -= ScaledBonus;
     if (bAutoBattle) CombatSkillVariants::BeforeHit(VariantStates, View, Source->UnitIndex, Index, HitSkill, SimulationTime);
+    if (InscribedStatus == ProjectACombatTags::Status_Burning)
+    {
+        // Convert the final spell and its linked power once, before splash, interception or direct HP loss.
+        // 주변 피해·가로채기·즉시 HP 감소 전에 최종 주문 위력과 연계분을 한 번만 화상으로 바꿉니다.
+        HitSkill.Power += ScaledBonus;
+        ScaledBonus = 0.f;
+        const int32 Amount = RunInscription::ConvertPower(HitSkill.Power);
+        TArray<FCombatStatusApplication> Burn;
+        CombatItemPassives::Add(Burn, InscribedStatus, Amount);
+        if (bEquipment) CombatItemPassives::LimitStatuses(Passives[SourceIndex], Passives[Index], Entry, Burn, SimulationTime);
+        for (const auto& Rider : Burn) CombatItemPassives::Add(HitSkill, Rider.Status, Rider.Value);
+    }
     int32 Splash = INDEX_NONE;
     float SplashPower = 0.f;
     if (bEquipment
@@ -151,7 +231,11 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     {
         HitSkill.Power += ScaledBonus;
         const float BeforeSharing = HitSkill.Power;
+        Inn.Guard(SourceIndex, Index, HitSkill, HitSkill.Power);
+        FairEvents.Share(SourceIndex, Index, HitSkill.Power);
         ShareEquipmentDamage(Index, Source, HitSkill.Power);
+        if (Passives.IsValidIndex(Index)) CombatItemPassives::LimitTrialDamage(Passives[Index], HitSkill.Power);
+        FixedEvents.Prism(SourceIndex, Index, bPhysical, HitSkill.Power);
         if (BeforeSharing > 0.f) ScaledBonus *= HitSkill.Power / BeforeSharing;
     }
     const float Unboosted = FMath::Max(0.f, HitSkill.Power - ScaledBonus);
@@ -178,6 +262,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         // Statuses spread to nearby units pass the same gear bonuses, protection and source records as a direct hit.
         // 주변으로 퍼뜨리는 상태도 직접 적중과 같은 장비 추가량·방어·부여자 기록을 거칩니다.
         FCombatRoundSkill Carrier;
+        Carrier.EffectTags = HitSkill.EffectTags;
         Carrier.StatusApplications.Add(Nearby.Status);
         CombatItemPassives::LimitStatuses(Passives[SourceIndex], Passives[Nearby.UnitIndex], View.Units[Nearby.UnitIndex], Carrier.StatusApplications, SimulationTime);
         ApplyStatusesFromHit(Nearby.UnitIndex, Carrier, SourceIndex);
@@ -190,7 +275,11 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             && !Actions[Index].bReleased)
         {
             FinishAction(Index, true, FText::FromString(TEXT("시전 차단")));
-            if (bEquipment) CombatItemPassives::ResolveInterrupt(Passives[SourceIndex], View.Units[SourceIndex]);
+            if (bEquipment)
+            {
+                CombatItemPassives::ResolveInterrupt(Passives[SourceIndex], View.Units[SourceIndex]);
+                TriggerMonsterRules(RunItemHitRules::EEvent::Interrupt, SourceIndex, Index, FGameplayTag(), 0, &HitSkill);
+            }
         }
     }
     if (Actions.IsValidIndex(SourceIndex)) Actions[SourceIndex].bHasSkillImpact = true;
@@ -199,9 +288,37 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     if (bDirectDamage
         && View.Units.IsValidIndex(SourceIndex)
         && View.Units[SourceIndex].bEnemy != Entry.bEnemy
-        && LastAttackerUnitId.IsValidIndex(Index)) LastAttackerUnitId[Index] = View.Units[SourceIndex].UnitId;
+        && LastAttackerUnitId.IsValidIndex(Index))
+    {
+        LastAttackerUnitId[Index] = View.Units[SourceIndex].UnitId;
+        Entry.LastAttackerId = LastAttackerUnitId[Index];
+    }
     Entry.HP = Target->GetAttributeSet() ? Target->GetAttributeSet()->GetHP() : 0.f;
-    if (!Target->IsUnitAlive()) RecordTownKill(Index, SourceIndex);
+    if (bDirectDamage && CombatReport.Units.IsValidIndex(Index))
+    {
+        auto& Row = CombatReport.Units[Index];
+        float& Loss = bPhysical ? Row.PhysicalLoss : Row.MagicalLoss;
+        Loss += FMath::Max(0.f, HealthBefore - Entry.HP);
+    }
+    if (bEquipment && bDirectDamage)
+    {
+        const float RemainingShield = Target->GetAttributeSet() ? Target->GetAttributeSet()->GetShield() : 0.f;
+        FixedEvents.Impact(SourceIndex, Index, HealthBefore + ShieldBefore - Entry.HP - RemainingShield);
+    }
+    if (bEquipment) Inn.Impact(SourceIndex, Index, HitSkill, HealthBefore, ShieldBefore, bDirectDamage);
+    if (bEquipment && bDirectDamage)
+    {
+        const float CurrentShield = Target->GetAttributeSet() ? Target->GetAttributeSet()->GetShield() : 0.f;
+        MiddleEvents.Impact(SourceIndex, Index, FMath::Max(0.f, HealthBefore - Entry.HP) + FMath::Max(0.f, ShieldBefore - CurrentShield));
+    }
+    if (!Target->IsUnitAlive())
+    {
+        RecordTownKill(Index, SourceIndex);
+        CombatItemPassives::TrialKill(Passives, View, SourceIndex, Index);
+        Inn.Death(Index, SourceIndex);
+        EarlyEvents.Death(Index);
+        FairEvents.Death(Index);
+    }
     if (bEquipment)
     {
         if (bDirectDamage && TownRules.IsValidIndex(SourceIndex)
@@ -252,11 +369,24 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         Entry.Status = FText::FromString(TEXT("사망으로 남은 행동 취소"));
     }
     UE_LOG(LogProjectA, Log, TEXT("[Round] Round=%d Time=%.2f Source=%d Target=%d Damage=%.1f / 서버 피격"), View.RoundNumber, SimulationTime, Source->UnitIndex, Target->UnitIndex, HitSkill.Power);
-    if (Shock.Power > 0) DischargeShock(Index, SourceIndex, Source, Target, bEquipment, Shock);
+    if (Shock.Power > 0)
+    {
+        if (bEquipment && Inn.ExtendShock(SourceIndex) && !Shock.bFocused)
+        {
+            for (int32 Other = 0; Other < View.Units.Num(); ++Other)
+            {
+                const auto& Foe = View.Units[Other];
+                if (Foe.bEnemy != Entry.bEnemy || !IsValid(Foe.Unit) || !Foe.Unit->IsUnitAlive()) continue;
+                if (FVector::DistSquared2D(Target->GetActorLocation(), Foe.Unit->GetActorLocation()) <= 62500.0) Shock.Targets.AddUnique(Other);
+            }
+        }
+        DischargeShock(Index, SourceIndex, Source, Target, bEquipment, Shock);
+    }
     if (Target->IsUnitAlive())
     {
         ApplyStatusesFromHit(Index, HitSkill, SourceIndex);
         if (bDirectDamage) ApplyEnemyHitStatuses(Index, SourceIndex);
+        if (bDirectDamage && bEquipment) FCombatCompanions::Hammer(*this, SourceIndex, Index);
     }
     // Resolve burn spread and shock discharge before removing the dead unit's remaining statuses and GAS tags.
     // 화상 전파와 감전 방전을 마친 뒤 사망한 유닛의 남은 상태와 GAS 태그를 정리합니다.
@@ -264,7 +394,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     // Push a surviving target only after damage, statuses and interrupts resolved at the impact position.
     // 피해·상태·시전 차단을 피격 위치에서 모두 처리한 뒤 생존한 대상만 밀어냅니다.
     if (bDirectDamage
-        && HitSkill.KnockbackCm > 0.f
+        && !FMath::IsNearlyZero(HitSkill.KnockbackCm)
         && Target->IsUnitAlive()) StartKnockback(Index, Source, HitSkill.KnockbackCm);
 }
 
@@ -282,6 +412,7 @@ void ACombatRoundCoordinator::DischargeShock(int32 Index, int32 SourceIndex, AUn
     // The unit that applied this shock owns the effects worded as "my shock".
     // ‘내가 건 감전’으로 적힌 효과는 이 감전을 건 유닛의 것입니다.
     const int32 EffectOwnerIndex = bEquipment ? FindUnitIndex(Passives[Index].ShockSource) : INDEX_NONE;
+    if (bEquipment) TriggerMonsterRules(RunItemHitRules::EEvent::Discharge, SourceIndex, Index);
     const CombatItemPassives::FState* Applier = Passives.IsValidIndex(EffectOwnerIndex) ? &Passives[EffectOwnerIndex] : nullptr;
     if (bEquipment)
     {
@@ -337,6 +468,7 @@ void ACombatRoundCoordinator::ApplyEnemyHitStatuses(int32 Index, int32 SourceInd
     if (!bAutoBattle
         || !View.Units.IsValidIndex(SourceIndex)
         || !View.Units[SourceIndex].bEnemy
+        || View.Units[SourceIndex].CompanionTag.IsValid()
         || View.Units[Index].bEnemy) return;
     // A separate carrier keeps the town's status out of the skill's own per-cast status limits.
     // 마을의 상태는 별도로 실어 스킬의 시전당 상태 제한에 걸리지 않게 합니다.
@@ -362,7 +494,8 @@ float ACombatRoundCoordinator::MitigateNormalHit(int32 Index, FCombatRoundSkill&
     // Quest monsters wear no equipment and bring their own armor instead.
     // 퀘스트 몬스터는 장비를 착용하지 않는 대신 자기 방어도를 씁니다.
     const bool bGeared = Target->CharacterEquipment && Target->CharacterEquipment->HasEquipmentLoadout();
-    if (!bGeared && Target->NaturalArmor == 0.f) return 0.f;
+    const float MealPenalty = Inn.ArmorPenalty(Index);
+    if (!bGeared && Target->NaturalArmor == 0.f && MealPenalty == 0.f) return 0.f;
     TConstArrayView<FRunEquipmentVisual> Gear;
     if (bGeared) Gear = Target->CharacterEquipment->GetEquipment();
     const CombatItemPassives::FState* Defense = bAutoBattle && Passives.IsValidIndex(Index) ? &Passives[Index] : nullptr;
@@ -370,7 +503,7 @@ float ACombatRoundCoordinator::MitigateNormalHit(int32 Index, FCombatRoundSkill&
     // 지킬 아군이 남지 않은 수호대장과 호위는 대신 자신의 방어를 높입니다.
     const bool bAlone = Defense && FindAdjacentUnit(Index, MAX_flt) == INDEX_NONE;
     const float Solo = bAlone ? Defense->Amount("Lone") + (Defense->Has("Sharing") ? CombatItemPassives::LastGuardArmor : 0.f) : 0.f;
-    const float Innate = Target->NaturalArmor + (TownRules.IsValidIndex(Index) ? TownRules[Index].Armor : 0.f) + Solo;
+    const float Innate = Target->NaturalArmor + (TownRules.IsValidIndex(Index) ? TownRules[Index].Armor : 0.f) + Solo - MealPenalty;
     return CombatItemPassives::MitigatePhysicalHit(Gear, Defense, Entry, Hit, SimulationTime, Ignored, Innate);
 }
 

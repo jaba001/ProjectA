@@ -46,6 +46,7 @@ namespace BalanceSim
         bool bRefillMP = false;
         bool bWeaponsOnly = false;
 
+        int32 ExtraStages() const { return FMath::Max(0, (ProbeCombat - 19) / 2); }
         int32 StopAfter() const { return bFirstSnapshot ? 2 : ProbeCombat; }
 
         int32 Repeats = 1;
@@ -164,14 +165,17 @@ namespace BalanceSim
         const TArray<FGuid> Recipients = Run.GetGoldRewardRecipientIds();
         for (FGuid CharacterId : Recipients)
         {
-            const FRunGoldRewardState& Reward = Run.GetGoldRewardState();
+            const FRunPersonalState* Personal = Run.UsesPersonalTown() ? Run.FindPersonalState(CharacterId) : nullptr;
+            const FRunGoldRewardState& Reward = Personal ? Personal->Reward : Run.GetGoldRewardState();
             if (Reward.Claims.ContainsByPredicate([CharacterId](const FRunGoldRewardClaim& Claim) { return Claim.CharacterId == CharacterId; })) continue;
             const FRunPartyMember* Member = Run.GetPartyMembers().FindByPredicate([CharacterId](const FRunPartyMember& Value) { return Value.CharacterId == CharacterId; });
-            const int32 Count = Reward.GetChoiceCount();
+            const int32 Count = Reward.IsPortrait() ? 2 : Reward.GetChoiceCount();
             if (!Member || Count <= 0) return false;
             if (!Encounter.SelectGoldReward(Member->OwnerAccountId, CharacterId, Reward.NodeId, Policy.RandRange(0, Count - 1), Error)) return false;
         }
-        return Run.CanContinueAfterRewards();
+        if (Run.CanContinueAfterRewards()) return true;
+        Error = FText::FromString(FString::Printf(TEXT("보상 미정산 · 대상 %d명 · 수령 %d건"), Recipients.Num(), Run.GetGoldRewardState().Claims.Num()));
+        return false;
     }
 
     bool ContinueRoute(URunStateSubsystem& Run, AEncounterManager& Encounter)
@@ -188,10 +192,16 @@ namespace BalanceSim
 
     // No prefix combat is counted. Normal Run transactions still choose rewards, grow the party and match opponents.
     // 앞선 전투는 집계에서 빼고 실제 여정 절차로 보상 선택, 성장, 상대 배정을 처리합니다.
-    bool AdvancePrefix(URunStateSubsystem& Run, AEncounterManager& Encounter, FRandomStream& Policy, FText& Error, FName Node, FGameplayTag Difficulty)
+    bool AdvancePrefix(URunStateSubsystem& Run, AEncounterManager& Encounter, FRandomStream& Policy, FText& Error, FName Node, FGameplayTag Difficulty, bool bLose)
     {
         if (!Run.BeginEncounter(Node, Difficulty) || !Run.MarkCombatStarted()) return false;
-        if (!Run.CompleteEncounter(ECombatResult::Victory) || !Rewards(Run, Encounter, Policy, Error)) return false;
+        if (bLose)
+        {
+            TMap<int32, float> Defeated;
+            for (const auto& Member : Run.GetPartyMembers()) if (Member.bCreated) Defeated.Add(Member.SlotIndex, 0.f);
+            if (!Run.CompleteEncounter(ECombatResult::Defeat, Defeated)) return false;
+        }
+        else if (!Run.CompleteEncounter(ECombatResult::Victory) || !Rewards(Run, Encounter, Policy, Error)) return false;
         return ContinueRoute(Run, Encounter);
     }
 
@@ -396,7 +406,11 @@ namespace BalanceSim
                     if ((Phase == ERunPhase::Result || Phase == ERunPhase::Defeat)
                         && Combat.Result != ECombatResult::None)
                     {
-                        if (Phase == ERunPhase::Result && !Rewards(*Run, *Encounter, Policy, Error)) break;
+                        if (Phase == ERunPhase::Result && !Rewards(*Run, *Encounter, Policy, Error))
+                        {
+                            Outcome = TEXT("RewardError");
+                            break;
+                        }
                         const int64 Earned = Gold(*Run) - Combat.GoldBefore;
                         // A revival advances the Run despite losing the fight. Use the server result for the battle record.
                         // 부활하면 패배해도 여정은 진행되므로 전투 기록은 서버의 승패 판정을 사용합니다.
@@ -435,8 +449,16 @@ namespace BalanceSim
                     }
                     if (Phase == ERunPhase::EncounterChoice)
                     {
-                        const TArray<FRunEncounterOffer>& Offers = Run->GetEncounterProgress().Offers;
-                        if (Offers.IsEmpty() || !Encounter->SelectRunEncounter(Offers[Policy.RandRange(0, Offers.Num() - 1)].EncounterId)) break;
+                        TArray<FName> Offers;
+                        for (const auto& Offer : Run->GetEncounterProgress().Offers)
+                        {
+                            if (Offer.IsItemShop() || !Run->GetEncounterProgress().IsTownVisit()) Offers.Add(Offer.EncounterId);
+                        }
+                        if (Offers.IsEmpty() || !Encounter->SelectRunEncounter(Offers[Policy.RandRange(0, Offers.Num() - 1)]))
+                        {
+                            Outcome = TEXT("ShopError");
+                            break;
+                        }
                     }
                     else if (Phase == ERunPhase::Shop)
                     {
@@ -469,7 +491,14 @@ namespace BalanceSim
                         const TArray<FGameplayTag> Tags = {RunPveDifficulty::GetLowTag(), RunPveDifficulty::GetMediumTag(), RunPveDifficulty::GetHighTag()};
                         if (Index + 1 < Options.ProbeCombat)
                         {
-                            if (!AdvancePrefix(*Run, *Encounter, Policy, Error, Run->GetNodes()[Index].NodeId, bPve ? Tags[Choice] : FGameplayTag())) break;
+                            // Spend one life in each required Snapshot before measuring the extended stages.
+                            // 추가 구간 진입에 필요한 만큼 앞선 스냅샷 전투에서 목숨을 하나씩 소모합니다.
+                            const bool bLose = !bPve && Index >= 17 && Index < 17 + 2 * Options.ExtraStages();
+                            if (!AdvancePrefix(*Run, *Encounter, Policy, Error, Run->GetNodes()[Index].NodeId, bPve ? Tags[Choice] : FGameplayTag(), bLose))
+                            {
+                                Outcome = TEXT("PrefixError");
+                                break;
+                            }
                             continue;
                         }
                         Combat = FCombatRecord();
@@ -507,7 +536,11 @@ namespace BalanceSim
                     {
                         if (!ContinueRoute(*Run, *Encounter)) break;
                     }
-                    if (Encounter->CanRetryCombatCheckpoint()) break;
+                    if (Encounter->CanRetryCombatCheckpoint())
+                    {
+                        Outcome = TEXT("CheckpointRetry");
+                        break;
+                    }
                 }
                 // Keep animation, collision and timers on the same fixed world step at every speed.
                 // 모든 속도에서 애니메이션·충돌·타이머의 고정 월드 간격을 유지합니다.
@@ -524,7 +557,8 @@ namespace BalanceSim
         const bool bWritten = Append(Output / TEXT("runs.csv"), {LexToString(Seed), LexToString(Options.Players), Options.Difficulty, Outcome, Outcome == TEXT("Defeat") ? LexToString(Combat.Number) : TEXT("0"), LexToString(Steps(*Run)), LexToString(Gold(*Run)), LexToString(FPlatformTime::Seconds() - Started)});
         if (!bTerminal)
         {
-            UE_LOG(LogBalanceSim, Error, TEXT("Seed=%d outcome=%s steps=%d error=%s load=%s save=%s"), Seed, *Outcome, Steps(*Run), *Error.ToString(), *LoadError, *Run->GetSaveError().ToString());
+            UE_LOG(LogBalanceSim, Error, TEXT("Seed=%d outcome=%s steps=%d phase=%d result=%d error=%s load=%s save=%s"), Seed, *Outcome, Steps(*Run),
+                static_cast<int32>(Run->GetPhase()), static_cast<int32>(Run->GetLastResult()), *Error.ToString(), *LoadError, *Run->GetSaveError().ToString());
         }
         else
         {
@@ -556,7 +590,7 @@ int32 UBalanceSimCommandlet::Main(const FString& Params)
         if (!Probe.IsNumeric()
             || !LexTryParseString(Options.ProbeCombat, *Probe)
             || Options.ProbeCombat < 1
-            || Options.ProbeCombat > 20
+            || Options.ProbeCombat > 24
             || Options.bFirstSnapshot) return 1;
     }
     const bool bControl = Options.bWeaponsOnly
@@ -591,10 +625,11 @@ int32 UBalanceSimCommandlet::Main(const FString& Params)
     if (!BalanceSim::Append(Output / TEXT("units.csv"), UnitColumns)) return 1;
     if (Options.StopAfter())
     {
-        const TArray<FString> Fields = {TEXT("synthetic_wins"), TEXT("measured_combat"), TEXT("refill_hp"), TEXT("refill_mp"), TEXT("weapons_only")};
+        const TArray<FString> Fields = {TEXT("synthetic_wins"), TEXT("synthetic_losses"), TEXT("measured_combat"), TEXT("refill_hp"), TEXT("refill_mp"), TEXT("weapons_only")};
         const TArray<FString> Values =
         {
-            LexToString(FMath::Max(Options.ProbeCombat - 1, 0)), LexToString(Options.StopAfter()), LexToString(Options.bRefillHP), LexToString(Options.bRefillMP), LexToString(Options.bWeaponsOnly)
+            LexToString(FMath::Max(Options.ProbeCombat - 1 - Options.ExtraStages(), 0)), LexToString(Options.ExtraStages()), LexToString(Options.StopAfter()),
+            LexToString(Options.bRefillHP), LexToString(Options.bRefillMP), LexToString(Options.bWeaponsOnly)
         };
         if (!BalanceSim::Append(Output / TEXT("probe.csv"), Fields) || !BalanceSim::Append(Output / TEXT("probe.csv"), Values)) return 1;
     }
@@ -604,7 +639,7 @@ int32 UBalanceSimCommandlet::Main(const FString& Params)
         TEXT("rounds"), TEXT("ally_hp"), TEXT("ally_max_hp"), TEXT("surviving_allies"), TEXT("gold_earned"), TEXT("loadouts")
     };
     if (!BalanceSim::Append(Output / TEXT("combats.csv"), CombatColumns)) return 1;
-    UE_LOG(LogBalanceSim, Display, TEXT("Output=%s; policy=v2; fixed tick=1/60; TimeScale=%g; MaxSteps=%d; MaxSeconds=%g"),
+    UE_LOG(LogBalanceSim, Display, TEXT("Output=%s; policy=v3; fixed tick=1/60; TimeScale=%g; MaxSteps=%d; MaxSeconds=%g"),
         *FPaths::ConvertRelativePathToFull(Output), Options.TimeScale, Options.MaxSteps, Options.MaxSeconds);
     const double PreviousDelta = FApp::GetDeltaTime();
     ON_SCOPE_EXIT { FApp::SetDeltaTime(PreviousDelta); };

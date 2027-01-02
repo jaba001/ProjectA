@@ -196,6 +196,16 @@ bool FRunAuthorityValidationTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("An invalid Run ID cannot produce a slot path"), Fixture.Store.GetSlotName(FGuid()).IsEmpty());
     TestTrue(TEXT("A missing authority run preserves the output"), Fixture.Store.Read(Fixture.RunId, Output, Error) == ERunAuthorityResult::NotFound && SameRecord(Output, Sentinel));
     TestTrue(TEXT("An empty payload cannot create a record"), Fixture.Store.Create(Fixture.RunId, 1, {}, Fixture.Lease, Output, Error) == ERunAuthorityResult::InvalidRequest);
+    {
+        FAuthorityStorageFixture Full;
+        TArray<uint8> Payload;
+        Payload.SetNumZeroed(FLocalRunAuthorityStore::MaximumPayloadBytes);
+        Payload.Last() = 37;
+        FRunAuthorityRecordData Written;
+        FRunAuthorityRecordData Reopened;
+        if (!TestTrue(TEXT("협동 저장 본문 한도에서 외부 헤더와 함께 저장"), Full.Store.Create(Full.RunId, 1, Payload, Full.Lease, Written, Error) == ERunAuthorityResult::Success)) return false;
+        TestTrue(TEXT("최대 본문을 끝까지 복원"), Full.Store.Read(Full.RunId, Reopened, Error) == ERunAuthorityResult::Success && Reopened.Payload == Payload);
+    }
     TArray<uint8> Oversized;
     Oversized.SetNumZeroed(FLocalRunAuthorityStore::MaximumPayloadBytes + 1);
     TestTrue(TEXT("An oversized payload cannot create a record"), Fixture.Store.Create(Fixture.RunId, 1, Oversized, Fixture.Lease, Output, Error) == ERunAuthorityResult::InvalidRequest);

@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatRoundProjectile.h"
+#include "Game/Run/RunFirearms.h"
 #include "Combat/Library/CombatCollisionPolicy.h"
 #include "Combat/Library/CombatEffectLibrary.h"
 #include "GAS/Effect/GE_Damage.h"
@@ -138,6 +139,29 @@ void ACombatRoundProjectile::InitializeProjectile(AUnitBase* Source, AUnitBase* 
     }
     SourceUnit = Source;
     SourceTeam = Source->GetTeam();
+    if (bFairCancel)
+    {
+        bPrimary = false;
+        SetActorHiddenInGame(true);
+        return;
+    }
+    if (bFairReverse)
+    {
+        // A reflected shot travels out of the caster capsule before it turns. Both legs retain the world sweep.
+        // 반사탄은 발사자의 캡슐 바깥까지 나간 뒤 되돌아오며 양쪽 경로 모두 월드 충돌을 판정합니다.
+        bOnlyTarget = bTargetOnly = false;
+        bHoming = false;
+        bTerminalBranch = true;
+        bPrimary = false;
+        SplitScale = BonusScale = RepeatScale = 0.f;
+        RemainingPierces = 0;
+        bKillPierce = false;
+        TryMealPierce = nullptr;
+        SharedCast.Reset();
+        const FVector Outbound = (AimPoint - GetActorLocation()).GetSafeNormal();
+        AimPoint = GetActorLocation() + Outbound * 150.f;
+        Lifetime = FMath::Max(Lifetime, 300.f / Speed);
+    }
     TargetUnit = IsValid(Target) && Target->GetWorld() == GetWorld() ? Target : nullptr;
     bOnlyTarget = bTargetOnly;
     if (bOnlyTarget && !IsEligibleTarget(TargetUnit.Get()))
@@ -201,6 +225,7 @@ void ACombatRoundProjectile::InitializeProjectile(AUnitBase* Source, AUnitBase* 
 
 bool ACombatRoundProjectile::IsEligibleTarget(AUnitBase* Unit) const
 {
+    if (bFairReverse) return bFairReturn && IsValid(Unit) && Unit == SourceUnit.Get() && Unit->IsUnitAlive();
     if (!CombatCollisionPolicy::IsLivingEnemy(GetWorld(), SourceUnit.Get(), SourceTeam, Unit) || (bOnlyTarget && Unit != TargetUnit.Get()) || (bRestrictTargets && !AllowedTargets.Contains(TWeakObjectPtr<AUnitBase>(Unit)))) return false;
     if (Definition.Variant.bReturnOnly && !bReturning
         && !bNativeReturn) return false;
@@ -226,10 +251,26 @@ void ACombatRoundProjectile::DelayRepeat(float DelaySeconds)
     SetActorHiddenInGame(true);
 }
 
+void ACombatRoundProjectile::SetEquipmentShot(float SplitAt, float ForkScale, float ImpactScale, float ExtraScale, float ReplayScale, bool bPierceOnKill)
+{
+    if (bTerminalBranch || bReturning) return;
+    SplitDistance = SplitAt;
+    SplitScale = ForkScale;
+    BranchScale = ImpactScale;
+    BonusScale = ExtraScale;
+    RepeatScale = ReplayScale;
+    bKillPierce = bPierceOnKill;
+}
+
 void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double PresentationTime)
 {
     if (!HasAuthority() || !bInitialized || bResolved || !FMath::IsFinite(DeltaSeconds) || DeltaSeconds <= 0.0f)
     {
+        return;
+    }
+    if (bFairCancel)
+    {
+        ResolveProjectile();
         return;
     }
     if (RepeatDelay > 0.f)
@@ -245,6 +286,16 @@ void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double Presen
         return;
     }
 
+    if (BonusScale > 0.f)
+    {
+        SpawnBranch(TargetPoint, BonusScale, true, false, true);
+        BonusScale = 0.f;
+    }
+    if (RepeatScale > 0.f)
+    {
+        SpawnBranch(TargetPoint, RepeatScale, true, false, true, 0.5f);
+        RepeatScale = 0.f;
+    }
     // A dead caster does not cancel a launched projectile; a dead target leaves the last aim point.
     // 사망한 시전자는 발사체를 취소하지 않으며 대상 사망 후에는 마지막 조준점을 유지합니다.
     if (bTrackTarget && IsEligibleTarget(TargetUnit.Get()))
@@ -271,7 +322,10 @@ void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double Presen
         return;
     }
     const double Travel = FMath::Min(static_cast<double>(FlightSpeed) * StepSeconds, Distance);
-    const FVector End = Distance > UE_SMALL_NUMBER ? Start + Offset * (Travel / Distance) : Start;
+    FVector End = Distance > UE_SMALL_NUMBER ? Start + Offset * (Travel / Distance) : Start;
+    const bool bSplit = SplitScale > 0.f && SplitDistance > 0.f
+        && FVector::Dist2D(CollisionLaunchPosition, End) >= SplitDistance;
+    if (bSplit) End = Start + Offset.GetSafeNormal() * FMath::Max(0.0, SplitDistance - FVector::Dist2D(CollisionLaunchPosition, Start));
     if (!Offset.IsNearlyZero()) SetActorRotation(Offset.Rotation());
 
     FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CombatRoundProjectile), false, this);
@@ -306,7 +360,30 @@ void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double Presen
         return;
     }
     FHitResult WorldHit;
-    const bool bHitWorld = GetWorld()->SweepSingleByChannel(WorldHit, Start, End, FQuat::Identity, ECC_WorldDynamic, Shape, WorldQueryParams, WorldResponses);
+    bool bHitWorld = GetWorld()->SweepSingleByChannel(WorldHit, Start, End, FQuat::Identity, ECC_WorldDynamic, Shape, WorldQueryParams, WorldResponses);
+    if (MiddleStone.IsSet())
+    {
+        // Use the first intersection so a nearer unit can still intercept the projectile.
+        // 돌보다 앞에 있는 유닛의 피격을 보존하기 위해 최초 교차점만 사용합니다.
+        const FVector StoneOffset = Start - *MiddleStone;
+        const FVector StoneTravel = End - Start;
+        const double A = StoneTravel.SizeSquared2D();
+        const double B = StoneOffset.X * StoneTravel.X + StoneOffset.Y * StoneTravel.Y;
+        const double C = StoneOffset.SizeSquared2D() - 125. * 125.;
+        const double D = B * B - A * C;
+        if (D >= 0. && A > SMALL_NUMBER)
+        {
+            const double ContactTime = C <= 0. ? 0. : (-B - FMath::Sqrt(D)) / A;
+            if (ContactTime >= 0. && ContactTime <= 1.
+                && (!bHitWorld || ContactTime < WorldHit.Time))
+            {
+                bHitWorld = true;
+                WorldHit.bStartPenetrating = C <= 0.;
+                WorldHit.Time = static_cast<float>(ContactTime);
+                WorldHit.Location = FMath::Lerp(Start, End, ContactTime);
+            }
+        }
+    }
 
     // Only the combat capsule receives hits; character meshes and attached sensors do not expand the target.
     // 전투 캡슐만 피격되며 캐릭터 메시와 부착 센서는 대상의 피격 범위를 넓히지 않습니다.
@@ -364,7 +441,17 @@ void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double Presen
     {
         if (CombatCollisionPolicy::IsBlockedByWorld(bHitWorld, WorldHitTime, Hit.Time)) break;
         if (!IsEligibleTarget(Hit.Unit)) continue;
+        if (!bHasPierced && RunFirearms::PrefersFarthest(Definition.EffectTags)
+            && Hit.Unit != TargetUnit.Get()) continue;
         SetActorLocation(Hit.Location, false, nullptr, ETeleportType::TeleportPhysics);
+        const bool bGrantPierce = TryMealPierce && !bMealContact
+            && FVector::DistSquared2D(CollisionLaunchPosition, Hit.Location) >= 160000.0
+            && TryMealPierce();
+        if (bGrantPierce)
+        {
+            ++RemainingPierces;
+            bOnlyTarget = false;
+        }
         if (RemainingPierces <= 0)
         {
             ResolveProjectile(Hit.Unit);
@@ -372,6 +459,7 @@ void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double Presen
         }
         --RemainingPierces;
         RecordHit(Hit.Unit);
+        bMealContact = bGrantPierce;
         bHasPierced = true;
         if (bResolved || IsActorBeingDestroyed()) return;
     }
@@ -389,9 +477,36 @@ void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double Presen
     }
 
     SetActorLocation(End, false, nullptr, ETeleportType::TeleportPhysics);
+    if (bSplit)
+    {
+        const FVector Axis = GetActorForwardVector() * FMath::Max(400.f, Definition.HitRange - SplitDistance);
+        SpawnBranch(End + Axis.RotateAngleAxis(-15.f, FVector::UpVector), SplitScale, true, false);
+        SpawnBranch(End + Axis.RotateAngleAxis(15.f, FVector::UpVector), SplitScale, true, false);
+        ResolveProjectile();
+        return;
+    }
     RemainingLifetime = FMath::Max(0.0f, RemainingLifetime - StepSeconds);
     if (Travel >= Distance || RemainingLifetime <= 0.0f)
     {
+        if (bFairReverse && !bFairReturn && SourceUnit->IsUnitAlive())
+        {
+            bFairReturn = true;
+            TargetUnit = SourceUnit;
+            bTrackTarget = true;
+            TargetPoint = SourceUnit->GetActorLocation();
+            RemainingLifetime = FMath::Max(1.f, RemainingLifetime);
+            VisualSourcePosition = End;
+            VisualTargetPosition = TargetPoint;
+            VisualVelocity = (TargetPoint - End).GetSafeNormal() * FlightSpeed;
+            VisualLifetime = 0.f;
+            ForceNetUpdate();
+            return;
+        }
+        if (bFairReturn && Travel >= Distance)
+        {
+            ResolveProjectile(SourceUnit.Get());
+            return;
+        }
         if (Definition.Variant.bReturnOnly && !bReturning) BeginReturn();
         ResolveProjectile();
     }
@@ -426,7 +541,17 @@ void ACombatRoundProjectile::RecordHit(AUnitBase* Unit)
         SharedCast->Hits.Add(Unit);
     }
     const TGuardValue<bool> ReturnHit(bReportingReturnHit, bReturnOnly);
+    if (bMealContact)
+    {
+        OnMealImpact.Broadcast(SourceUnit.Get(), Unit, DamageAmount * 0.5f);
+        return;
+    }
     OnImpact.Broadcast(SourceUnit.Get(), Unit, DamageAmount * Scale);
+    if (bKillPierce && IsValid(Unit) && !Unit->IsUnitAlive())
+    {
+        bKillPierce = false;
+        SpawnBranch(GetActorLocation() + GetActorForwardVector() * Definition.HitRange, 1.f, true, false);
+    }
     // Only the first contact of the cast sends Hex back, even when equipment adds shots or piercing.
     // 장비로 투사체나 관통이 늘어나도 뒤바뀐 길은 한 시전의 첫 적중 지점에서 한 번만 돌아옵니다.
     if (bFirstHit
@@ -434,7 +559,7 @@ void ACombatRoundProjectile::RecordHit(AUnitBase* Unit)
         && Definition.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Hex")))) BeginReturn();
 }
 
-void ACombatRoundProjectile::SpawnBranch(FVector Aim, float Scale, bool bTerminal, bool bReturn)
+void ACombatRoundProjectile::SpawnBranch(FVector Aim, float Scale, bool bTerminal, bool bReturn, bool bIndependent, float Delay)
 {
     if (!OnBranch.IsBound() || !SourceUnit.IsValid()
         || !GetWorld()
@@ -446,7 +571,8 @@ void ACombatRoundProjectile::SpawnBranch(FVector Aim, float Scale, bool bTermina
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     ACombatRoundProjectile* Child = GetWorld()->SpawnActor<ACombatRoundProjectile>(Origin, GetActorRotation(), Params);
     if (!Child) return;
-    Child->SharedCast = SharedCast;
+    if (bIndependent) Child->SharedCast = MakeShared<FCombatProjectileCast>();
+    else Child->SharedCast = SharedCast;
     Child->ConfigurePresentation(Definition);
     Child->bTerminalBranch = bTerminal;
     Child->bReturning = bReturn;
@@ -459,6 +585,7 @@ void ACombatRoundProjectile::SpawnBranch(FVector Aim, float Scale, bool bTermina
     if (bReturn && Definition.Variant.Modifiers.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Variant.Acrobat")))) Radius += 35.f;
     const float Lifetime = static_cast<float>(FVector::Dist(Origin, Aim) / FlightSpeed);
     Child->InitializeProjectile(SourceUnit.Get(), nullptr, Aim, FlightSpeed, DamageAmount * Scale, Radius, Lifetime, false, false);
+    if (Delay > 0.f) Child->DelayRepeat(Delay);
 }
 
 bool ACombatRoundProjectile::HasFinalBlast() const
@@ -523,7 +650,7 @@ void ACombatRoundProjectile::PropagateHit(AUnitBase* Unit)
         SpawnBranch(Origin + Axis.RotateAngleAxis(30.f, FVector::UpVector), 0.55f, true, false);
         return;
     }
-    if (SharedCast->RemainingChains <= 0) return;
+    if (SharedCast->RemainingChains <= 0 && BranchScale <= 0.f) return;
     const FVector LastTarget = IsValid(Unit) ? Unit->GetActorLocation() : Origin;
     AUnitBase* Nearest = nullptr;
     double Best = FMath::Square(400.0);
@@ -540,10 +667,10 @@ void ACombatRoundProjectile::PropagateHit(AUnitBase* Unit)
         Nearest = Other;
     }
     if (!Nearest) return;
-    --SharedCast->RemainingChains;
+    if (BranchScale <= 0.f) --SharedCast->RemainingChains;
     FVector Aim = Nearest->GetActorLocation();
     if (Definition.AmmoCost > 0 || Definition.bAimAtHead) Aim.Z = ArrowHeadZ(*Nearest);
-    SpawnBranch(Aim, 0.7f, false, false);
+    SpawnBranch(Aim, BranchScale > 0.f ? BranchScale : 0.7f, BranchScale > 0.f, false);
 }
 
 void ACombatRoundProjectile::ResolveProjectile(AUnitBase* HitUnit, bool bDestroyActor)
@@ -564,6 +691,9 @@ void ACombatRoundProjectile::ResolveProjectile(AUnitBase* HitUnit, bool bDestroy
     if (bDestroyActor && bPrimary
         && !IsActorBeingDestroyed()) FinalBlast();
     OnImpact.Clear();
+    OnMealImpact.Clear();
+    TryMealPierce = nullptr;
+    MiddleStone.Reset();
     OnBranch.Clear();
     OnResolved.Broadcast(this);
     OnResolved.Clear();

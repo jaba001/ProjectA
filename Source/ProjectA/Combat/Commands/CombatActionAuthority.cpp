@@ -192,10 +192,11 @@ bool UCombatActionAuthority::ConfigureRun(const FRunIdentityData& Identity, cons
     }
     TMap<TWeakObjectPtr<AUnitBase>, FGuid> NewCharacterIds;
     TMap<TWeakObjectPtr<AUnitBase>, int32> NewPartySlots;
+    const FGuid Duelist = Run && Run->GetRunIdentity().RunId == Identity.RunId ? Run->GetNoonDuelParticipant() : FGuid();
     for (const FRunPartyMember& Member : Members)
     {
         AUnitBase* Unit = PartyActors.FindRef(Member.SlotIndex);
-        if (!Member.bCreated)
+        if (!Member.bCreated || (Duelist.IsValid() && Member.CharacterId != Duelist))
         {
             if (PartyActors.Contains(Member.SlotIndex))
             {

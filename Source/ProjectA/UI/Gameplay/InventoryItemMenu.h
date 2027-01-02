@@ -39,6 +39,11 @@ public:
 
 protected:
     virtual void NativeOnInitialized() override;
+    virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Clip, FSlateWindowElementList& Elements,
+        int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override;
+
+    UPROPERTY(Transient)
+    FSlateBrush InscriptionBrush;
 
 private:
     void HandleAction(FName ActionId);
@@ -48,6 +53,7 @@ private:
     TWeakPtr<IMenu> Popup;
     TArray<FInventoryRecipient> Recipients;
     int32 SalePrice = 0;
+    bool bBreaksWeb = false;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UBorder> MenuFrame;

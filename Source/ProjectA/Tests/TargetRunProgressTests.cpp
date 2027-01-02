@@ -9,6 +9,9 @@
 #include "Engine/GameInstance.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunCheckpointStorage.h"
+#include "Game/Run/RunCombatRewards.h"
+#include "Game/Run/RunTownEffects.h"
+#include "UObject/UnrealType.h"
 #include "Tests/RunCheckpointTestHelpers.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
@@ -669,19 +672,24 @@ bool FTargetRunTownRevivalTest::RunTest(const FString& Parameters)
         if (!Fixture.ReloadBoundary(*this)) return false;
         TestEqual(TEXT("목숨을 소모하지 않는다"), Fixture.Run->GetTargetRunState().GetLivesRemaining(), FRunTargetState::BaseLives);
         TArray<FRunPartyMember> ExpectedParty = ResultParty;
+        const int32 Completed = Fixture.Run->GetCompletedNodes().Num();
+        const bool bReroll = !bQuest && Fixture.Run->UsesWeaponSkills() && Fixture.Run->UsesPersonalSpoils()
+            && RunCombatRewards::GrantsFreeReroll(Fixture.Run->GetTargetRunState(), Completed - 1, Fixture.Run->GetItemShopState());
         for (FRunPartyMember& Member : ExpectedParty)
         {
+            RunEquipmentRules::RefillQuivers(Member);
+            if (!bQuest)
+            {
+                Member.Gold += RunTownEffects::GoldInterest(Member);
+                Member.bFreeTownReroll = bReroll;
+            }
+            if (!Member.TownGrowth.Effects.IsEmpty()) Member.TownGrowth.Zone = RunTownServices::VisitNumber(Completed);
             FProfessionDefinition Profession;
             if (!Fixture.Run->ResolveMemberProfession(Member, Profession, Fixture.Error)) return false;
             Member.CurrentHP = Profession.MaxHP;
             Member.CurrentMP = static_cast<float>(Profession.MaxMP);
         }
-        ExpectedParty[1].Items[Quiver].AmmoSpent = 0;
-        if (!bQuest)
-        {
-            for (FRunPartyMember& Member : ExpectedParty) Member.Gold += RunTownServices::GoldInterest(Member.Gold);
-        }
-        else
+        if (bQuest)
         {
             // Companions are paid for the quest on the return, each from the same range as people.
             // 동료는 퀘스트에서 돌아올 때 인간과 같은 범위에서 각자 골드를 받습니다.
@@ -699,7 +707,18 @@ bool FTargetRunTownRevivalTest::RunTest(const FString& Parameters)
                 for (int32 Item = Owned; Item < Bag.Num(); ++Item) ExpectedParty[Index].Items.Add(Bag[Item]);
             }
         }
-        TestTrue(TEXT("사망자를 포함한 전원이 완전히 회복하고 화살통 보충과 다음 마을 이자를 함께 반영한다"), SameTargetTransactionParty(ExpectedParty, Fixture.Run->GetPartyMembers()));
+        const auto& ActualParty = Fixture.Run->GetPartyMembers();
+        if (!TestEqual(TEXT("귀환한 파티원 수"), ActualParty.Num(), ExpectedParty.Num())) return false;
+        if (!TestTrue(TEXT("귀환한 궁수의 화살통 유지"), ActualParty[1].Items.IsValidIndex(Quiver))) return false;
+        TestEqual(TEXT("쓰러진 궁수의 화살통 재보충"), ActualParty[1].Items[Quiver].AmmoSpent, 0);
+        for (int32 Index = 0; Index < ExpectedParty.Num(); ++Index)
+        {
+            for (TFieldIterator<FProperty> Field(FRunPartyMember::StaticStruct()); Field; ++Field)
+            {
+                if (Field->Identical_InContainer(&ExpectedParty[Index], &ActualParty[Index])) continue;
+                AddError(FString::Printf(TEXT("%s 후 %d번 파티원의 %s 값 불일치"), bQuest ? TEXT("퀘스트") : TEXT("PvP"), Index + 1, *Field->GetName()));
+            }
+        }
     }
     return true;
 }

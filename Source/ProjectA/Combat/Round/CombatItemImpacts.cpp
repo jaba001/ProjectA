@@ -9,6 +9,24 @@ namespace CombatItemPassives
 {
     using namespace ProjectACombatTags;
 
+    void TrialKill(TArray<FState>& States, FCombatRoundView& View, int32 Attacker, int32 Defender)
+    {
+        static const auto Eye = FGameplayTag::RequestGameplayTag(TEXT("Item.Trophy.Trial.SoulEaterDragon"));
+        if (!States.IsValidIndex(Attacker) || !View.Units.IsValidIndex(Attacker)
+            || !View.Units.IsValidIndex(Defender) || !States[Attacker].Tags.HasTagExact(Eye)) return;
+        FCombatRoundUnitView& Killer = View.Units[Attacker];
+        if (Killer.bEnemy == View.Units[Defender].bEnemy
+            || !IsValid(Killer.Unit) || !Killer.Unit->IsUnitAlive()) return;
+        States[Attacker].Souls = FMath::Min(States[Attacker].Souls + 1, 5);
+        Grant(Killer, 20.f, true);
+    }
+
+    void LimitTrialDamage(const FState& Defense, float& Damage)
+    {
+        static const auto Scales = FGameplayTag::RequestGameplayTag(TEXT("Item.Trophy.Trial.OnyxDragon"));
+        if (Defense.Tags.HasTagExact(Scales)) Damage = FMath::Min(Damage, 30.f);
+    }
+
     void Add(TArray<FCombatStatusApplication>& Statuses, FGameplayTag Status, int32 Value)
     {
         if (Value <= 0) return;
@@ -159,10 +177,12 @@ namespace CombatItemPassives
             }
         }
         Hit.Power = FMath::Max(0.f, Hit.Power * RunArmorRules::DamageScale(Armor));
+        static const auto Scales = FGameplayTag::RequestGameplayTag(TEXT("Item.Trophy.Trial.OnyxDragon"));
+        if (Defense && Defense->Tags.HasTagExact(Scales)) Hit.Power *= 0.8f;
         return Reflected;
     }
 
-    void AdjustHit(FState& A, FState& D, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, bool bPhysical)
+    void AdjustHit(FState& A, FState& D, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, bool bPhysical, bool bInscribedCold)
     {
         const bool bFirst = A.Contacts.IsEmpty();
         const int32 Contact = ++A.Contacts.FindOrAdd(Defender.UnitId);
@@ -175,6 +195,9 @@ namespace CombatItemPassives
         const int32 Bleed = CombatStatusRules::GetValue(Defender.Statuses, Status_Bleeding);
         const int32 Cold = CombatStatusRules::GetValue(Defender.Statuses, Status_Chilled);
         float& Damage = Skill.Power;
+        static const auto Fang = FGameplayTag::RequestGameplayTag(TEXT("Item.Trophy.Trial.CinderDragon"));
+        if (A.Tags.HasTagExact(Fang)) Add(Skill, Status_Burning, 8);
+        if (A.Souls > 0) Damage *= 1.f + 0.1f * A.Souls;
         A.ArmorIgnore = 0.f;
         if (Contact > 1)
         {
@@ -340,10 +363,11 @@ namespace CombatItemPassives
         }
         // Data-defined item effects join the first contact's statuses. On a later contact only they receive gear bonuses and protection.
         // 데이터 정의 장비 효과는 첫 적중의 상태와 합쳐 처리하고, 이후 적중에서는 이 효과에만 장비 추가량과 방어를 적용합니다.
-        if (!A.HitRules.IsEmpty())
+        if (!A.HitRules.IsEmpty() || bInscribedCold)
         {
             TArray<FCombatStatusApplication> Riders;
-            ApplyHitRules(A, Attacker, Defender, Skill, Riders, Damage, Now);
+            if (!A.HitRules.IsEmpty()) ApplyHitRules(A, Attacker, Defender, Skill, Riders, Damage, Now);
+            if (bInscribedCold) Add(Riders, Status_Chilled, 2);
             if (Contact > 1) LimitStatuses(A, D, Defender, Riders, Now);
             for (const FCombatStatusApplication& Rider : Riders) Add(Skill, Rider.Status, Rider.Value);
         }
@@ -415,7 +439,8 @@ namespace CombatItemPassives
         if (Contact == 1
             && D.Has("BleedGuard")
             && CombatStatusRules::Has(Attacker.Statuses, Status_Bleeding)) Damage -= 12.f;
-        Damage = FMath::Max(0.f, Damage - D.NextReduction);
+        if (!D.HitRules.IsEmpty()) GuardHitRules(D, Defender, Attacker, Skill, Damage, Now);
+        Damage = FMath::Max(0.f, Damage - D.NextReduction - D.GuardBeforeAttack);
         D.NextReduction = 0.f;
         if (Now < D.ProtectedUntil)
         {

@@ -53,7 +53,7 @@ FName UCombatCheckpointLibrary::ResolveSavedSkillId(FName SkillId)
 }
 
 bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint, const TArray<FRunPartyMember>& Party, FText& OutError,
-    const FRunWeaponSkillRulesState* WeaponSkillRules, TMap<int32, TArray<FRunEquipmentVisual>>* OutOpponentEquipment)
+    const FRunWeaponSkillRulesState* WeaponSkillRules, TMap<int32, TArray<FRunEquipmentVisual>>* OutOpponentEquipment, FGuid Duelist)
 {
     if (OutOpponentEquipment) OutOpponentEquipment->Reset();
     OutError = NSLOCTEXT("CombatCheckpoint", "Invalid", "전투 체크포인트가 손상되었거나 현재 콘텐츠와 호환되지 않습니다.");
@@ -188,10 +188,12 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         {
             const FRunPartyMember* Member = Party.FindByPredicate([&Unit](const FRunPartyMember& Candidate) { return Candidate.SlotIndex == Unit.PartySlot && Candidate.bCreated; });
             if (!Member
+                || (Duelist.IsValid() && Unit.CharacterId != Duelist)
                 || PartySlots.Contains(Unit.PartySlot)
                 || Member->CharacterId != Unit.CharacterId
                 || !RunTownEffects::ValidateTags(Unit.TownEffects)
                 || RunTownEffects::Teaching(Member->TownGrowth.Effects) != RunTownEffects::Teaching(Unit.TownEffects)
+                || RunTownEffects::Soul(Member->TownGrowth.Effects) != RunTownEffects::Soul(Unit.TownEffects)
                 || RunTownEffects::Lesson(Member->TownGrowth.Effects) != RunTownEffects::Lesson(Unit.TownEffects)
                 || Member->SkillPriority != Unit.SkillPriority
                 || Member->OwnerAccountId != Unit.OwnerAccountId
@@ -300,7 +302,8 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
     }
     for (const FRunPartyMember& Member : Party)
     {
-        if (Member.bCreated && Member.CurrentHP != 0.0f && !PartySlots.Contains(Member.SlotIndex))
+        if (Member.bCreated && Member.CurrentHP != 0.0f
+            && (!Duelist.IsValid() || Member.CharacterId == Duelist) && !PartySlots.Contains(Member.SlotIndex))
         {
             return false;
         }
@@ -337,6 +340,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             if (Member.SkillPriority != Unit.SkillPriority) return false;
             if (!RunTownEffects::ValidateTags(Unit.TownEffects)
                 || RunTownEffects::Teaching(Member.TownEffects) != RunTownEffects::Teaching(Unit.TownEffects)
+                || RunTownEffects::Soul(Member.TownEffects) != RunTownEffects::Soul(Unit.TownEffects)
                 || RunTownEffects::Lesson(Member.TownEffects) != RunTownEffects::Lesson(Unit.TownEffects)) return false;
             if (!FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member.Appearance, &Unit.Appearance, 0)) return false;
             // Compare against the build after equipment, exactly as the encounter spawned it.

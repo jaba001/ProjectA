@@ -12,6 +12,7 @@
 #include "Tests/RunCheckpointTestHelpers.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemSaleRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunSaveGame.h"
@@ -639,7 +640,7 @@ bool FRunItemShopEquipmentSupportTest::RunTest(const FString& Parameters)
 {
     TArray<FRunItemDefinition> Catalog;
     FText Error;
-    if (!TestTrue(TEXT("장비 408종을 모두 불러옴"), RunItemShopCatalog::Load(Catalog, Error) && Catalog.Num() == 408)) return false;
+    if (!TestTrue(TEXT("장비 870종을 모두 불러옴"), RunItemShopCatalog::Load(Catalog, Error) && Catalog.Num() == 870)) return false;
     for (const FRunItemDefinition& Item : Catalog)
     {
         const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Item);
@@ -695,6 +696,13 @@ bool FRunEquipmentRoundTripTest::RunTest(const FString& Parameters)
             Change.ItemIndex = 0;
             Change.TargetSlot = Slot;
             Change.ExpectedRevision = Member.Equipment.Revision;
+            if (Item.Tags.HasTagExact(RunItemCatalog::GetCoreTag()))
+            {
+                TestFalse(TEXT("동력핵은 가방에만 보관"), RunEquipmentRules::CanDrop(Member, 0, Slot, Fixture.Error));
+                TestFalse(TEXT("동력핵 강제 장착 차단"), RunEquipmentRules::Apply(Member, Change, Fixture.Error));
+                Verified.Add(Item.ItemId);
+                continue;
+            }
             if (!TestTrue(Label, RunEquipmentRules::CanDrop(Member, 0, Slot, Fixture.Error) && RunEquipmentRules::Apply(Member, Change, Fixture.Error))) return false;
             TestFalse(Label, RunEquipmentRules::Apply(Member, Change, Fixture.Error));
             const FGameplayTag Destination = URunEquipmentCatalog::ResolveSlot(*Profile, Slot);
@@ -731,7 +739,7 @@ bool FRunEquipmentRoundTripTest::RunTest(const FString& Parameters)
         }
     }
     AddInfo(FString::Printf(TEXT("장비 %d종, 체형별 슬롯 %d건 검사"), Verified.Num(), Checks));
-    return TestTrue(TEXT("모든 장비가 착용·해제 검사를 거쳤다"), !Catalog.IsEmpty() && Verified.Num() == Catalog.Num());
+    return TestTrue(TEXT("전체 목록의 장착 허용·거부와 해제를 확인했다"), !Catalog.IsEmpty() && Verified.Num() == Catalog.Num());
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunItemShopUnsupportedLegacyPurchaseTest, "ProjectA.Run.Shop.UnsupportedLegacyPurchaseAtomicity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -775,7 +783,7 @@ bool FRunItemShopPersistenceTest::RunTest(const FString& Parameters)
     const FRunPartyMember Buyer = Fixture.Member(3);
     const FRunItemShopState Initial = Fixture.Run->GetItemShopState();
     if (!TestEqual(TEXT("The item shop displays exactly five offers"), Initial.Offers.Num(), 5)) return false;
-    TestEqual(TEXT("상점에 기획 카탈로그 408종 고정"), Initial.Catalog.Num(), 408);
+    TestEqual(TEXT("상점에 기획 카탈로그 870종 고정"), Initial.Catalog.Num(), 870);
     TestTrue(TEXT("New runs load authored gameplay names"), Initial.Catalog.ContainsByPredicate([](const FRunItemDefinition& Item) { return Item.DisplayName.ToString() != Item.Asset.GetAssetName(); }));
     TSet<RunItemShopCatalog::FCatalogItemKey> Keys;
     for (const FRunItemShopOffer& Offer : Initial.Offers)

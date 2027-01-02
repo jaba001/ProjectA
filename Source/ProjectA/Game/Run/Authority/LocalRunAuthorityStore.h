@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Game/Run/Authority/RunAuthorityTypes.h"
+#include "Game/Run/RunCheckpointStorage.h"
 
 class FLocalRunAuthorityStore;
 
@@ -32,7 +33,9 @@ private:
 class PROJECTA_API FLocalRunAuthorityStore
 {
 public:
-    static constexpr int32 MaximumPayloadBytes = 3 * 1024 * 1024;
+    // Keep room for the native save header and authority stamp in the same checkpoint file.
+    // 같은 체크포인트 파일 안에 들어갈 네이티브 저장 헤더와 권위 스탬프의 공간을 남깁니다.
+    static constexpr int32 MaximumPayloadBytes = static_cast<int32>(FRunCheckpointStorage::MaximumSaveBytes - 64 * 1024);
 
     explicit FLocalRunAuthorityStore(const FString& InNamespace = TEXT("LocalDevelopment"));
     bool IsValid() const;

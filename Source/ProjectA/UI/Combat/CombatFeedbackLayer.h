@@ -87,6 +87,7 @@ private:
     float LastMaxHP = -1.f;
     float LastShield = -1.f;
     int32 LastSeal = INDEX_NONE;
+    int32 LastShadow = INDEX_NONE;
     float LastTaken = -1.f;
     float LastAbsorbed = -1.f;
     float Damage = 0.f;

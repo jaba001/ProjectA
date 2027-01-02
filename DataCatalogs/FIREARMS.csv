@@ -1,0 +1,4 @@
+﻿"아이템 ID","액티브 태그","탄창","재장전(초)","발사 간격(초)","재장전 후 피해 증가(%)","연발 성공 후 피해 증가(%)","근접 불이익(m)","근접 피해(%)","탄속(cm/s)","사격 동작","재장전 동작","아이콘","회당 소모"
+"Local_NeonPistol","Skill.Active.NeonPistol","6","2","0","50","0","0","100","5000","/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Fire","/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Reload","/Game/User_JeHoon/UI/Shared/SkillIcons/Monsters/T_Special_GunArmCyborg","1"
+"Local_AlloyBurst","Skill.Active.AlloyBurst","12","2","0.12","0","20","0","100","5000","/Game/Characters/Mannequins/Anims/Rifle/MM_Rifle_Fire","/Game/Characters/Mannequins/Anims/Rifle/MM_Rifle_Reload","/Game/User_JeHoon/UI/Shared/SkillIcons/Monsters/T_Special_DroneGunner","3"
+"Local_NeonSniper","Skill.Active.NeonSniper","3","2","0","0","0","3","50","5000","/Game/Characters/Mannequins/Anims/Rifle/MM_Rifle_Fire","/Game/Characters/Mannequins/Anims/Rifle/MM_Rifle_Reload","/Game/User_JeHoon/UI/Shared/SkillIcons/Monsters/T_Special_AshGunner","1"

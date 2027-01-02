@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatItemPassives.h"
+#include "Game/Run/RunItemHitRules.h"
 #include "Combat/Round/CombatStatusRules.h"
 #include "Combat/Library/CombatEffectLibrary.h"
 #include "GAS/CombatGameplayTags.h"
@@ -139,7 +140,13 @@ namespace CombatItemPassives
             || bNewEnemy
             || BoostUntil > Now ? Boost : BaseSpeed;
         const float Other = Has("RevengeSpeed") && RevengeSpeedUntil > Now ? 0.3f : 0.f;
-        return 1.f + FMath::Clamp(Shoe + Other, 0.f, 0.5f);
+        float GearSpeed = SpeedBonus + MeleeSpeed;
+        for (const auto& Rule : HitRules)
+        {
+            if (Rule.MarkedId != LastTarget) GearSpeed += Rule.ApproachBonus;
+            if (Rule.SpeedUntilWalk <= 0.f || Rule.SpeedUntilWalk > WalkTotal) GearSpeed += Rule.ActiveSpeed;
+        }
+        return 1.f + FMath::Clamp(Shoe + Other + GearSpeed, 0.f, 0.5f);
     }
 
     bool IsAttack(const FCombatRoundSkill& Skill)
@@ -152,6 +159,11 @@ namespace CombatItemPassives
     bool IsShot(const FCombatRoundSkill& Skill)
     {
         return Skill.EffectTags.HasTag(Skill_Shape_Projectile) || Skill.Kind == ECombatRoundSkillKind::Projectile;
+    }
+
+    bool IsBasicAttack(const FCombatRoundSkill& Skill)
+    {
+        return UCombatEffectLibrary::IsBasicAction(Skill.EffectTags);
     }
 
     float Life(const FCombatRoundUnitView& Entry)
@@ -179,6 +191,8 @@ namespace CombatItemPassives
 
     void Leech(FState& State, FCombatRoundUnitView& Unit, float Value, double Now)
     {
+        Value *= State.SunlightLeech;
+        if (Value <= 0.f) return;
         const FRule* Dusk = State.FindEquippedRule("Dusk");
         float Ward = 0.f;
         if (Dusk && Value > 0.f
@@ -190,7 +204,18 @@ namespace CombatItemPassives
             const float Healed = FMath::Min(Value, Life(Unit) - Unit.HP);
             Ward = FMath::Clamp(FMath::FloorToFloat(Healed * Dusk->Amount), 0.f, DuskLimit - State.Extra.DuskWard);
         }
+        const bool bInjured = IsValid(Unit.Unit) && Fraction(Unit) < 1.f;
         Grant(Unit, Value - Ward, true, nullptr, true);
+        if (bInjured && Fraction(Unit) >= 1.f)
+        {
+            for (auto& Item : State.HitRules)
+            {
+                for (const auto& Rule : RunItemHitRules::Find(Item.Tag))
+                {
+                    if (Rule.Event == RunItemHitRules::EEvent::Leech) State.Extra.NextSpellDiscount = FMath::Max(State.Extra.NextSpellDiscount, Rule.Amount);
+                }
+            }
+        }
         if (Ward <= 0.f) return;
         Grant(Unit, Ward);
         State.Extra.DuskWard += Ward;
@@ -326,9 +351,28 @@ namespace CombatItemPassives
     void BeginCast(FState& State, FCombatRoundUnitView& Unit, const FCombatRoundSkill& Skill, double Now)
     {
         State.Contacts.Reset();
+        State.LastStrike = 0;
+        State.bCastKilled = false;
+        State.bAlertArrived = false;
+        State.bKillPierce = false;
+        State.bRear = false;
+        State.BranchDistance = 0.f;
+        State.SplitPower = 0.f;
+        State.FireBranchPower = 0.f;
+        State.SupportShot = 0.f;
+        State.ReplayPower = 0.f;
+        State.DashTravel = 0.f;
+        State.CastPower = 0.f;
+        if (IsValid(Unit.Unit)) State.CastOrigin = Unit.Unit->GetActorLocation();
         State.CastReach = 0;
         for (FHitRuleState& Rule : State.HitRules)
         {
+            Rule.Travel = State.Walked;
+            Rule.bInCast = false;
+            if (Rule.bPrimeNext) Rule.bPrimed = true;
+            Rule.bPrimeNext = false;
+            if (Rule.bApproaching && State.Walked > 0.f) Rule.ApproachBonus = 0.f;
+            Rule.bApproaching = Rule.ApproachBonus > 0.f;
             Rule.CastTargets.Reset();
             Rule.CastHits = 0;
         }
@@ -363,6 +407,17 @@ namespace CombatItemPassives
             State.LastAttackTarget = State.LastTarget;
         }
         State.ChargeCredit = 0.f;
+        State.CastAmmo = Unit.Ammo;
+        State.bCastGround = Skill.Kind == ECombatRoundSkillKind::GroundAttack;
+        if (State.bCastGround)
+        {
+            ++State.GroundCasts;
+            State.GroundCharge = 0.f;
+        }
+        if (State.BasicCharge > 0.f && IsBasicAttack(Skill)) State.BasicCharge = 0.f;
+        if (Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Cleave")))
+            || Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Duel")))) State.HeavyCharge = 0.f;
+        if (Skill.EffectTags.HasTag(Skill_Attack_Melee)) State.MeleeCharge = 0.f;
         // A bolt fired below half MP is empowered for this cast.
         // MP가 절반 미만일 때 쏘는 마력탄은 이번 시전 동안 강화됩니다.
         State.Extra.bRuneBolt = State.Has("RuneBolt")
@@ -401,6 +456,8 @@ namespace CombatItemPassives
         }
         if (!bAttack) return;
         ++State.AttackCount;
+        ++State.UnhurtCasts;
+        State.GuardBeforeAttack = 0.f;
         if (State.Use("Odd", Now))
         {
             if (State.AttackCount % 2) Grant(Unit, 6.f);
@@ -424,6 +481,8 @@ namespace CombatItemPassives
         State.bAfterShot = IsShot(Skill);
         if (State.bAfterShot && !State.FirstShot.IsSet()) State.FirstShot = Unit.Unit->GetActorLocation();
         if (State.Walked > 0) State.bFirstWalk = false;
+        State.LastWalk = State.Walked;
+        if (IsValid(Unit.Unit)) State.LastStraight = FVector::Dist2D(State.CastOrigin, Unit.Unit->GetActorLocation());
         if (State.bAfterMelee) State.Approached.Add(State.LastTarget);
         State.Extra.bWalkShot = State.bAfterShot && State.Walked >= WalkShotCm;
         State.Walked = 0.f;

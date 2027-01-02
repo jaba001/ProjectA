@@ -3,6 +3,7 @@
 #include "Game/Run/RunContentMigration.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunTownEffects.h"
+#include "Game/Run/RunRobots.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/Parse.h"
 #include "Unit/UnitDataRules.h"
@@ -83,6 +84,11 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
         return false;
     }
 
+    if (!RunRobots::ValidateSnapshot(Snapshot))
+    {
+        OutError = FText::FromString(TEXT("상대 파티의 전투 로봇과 동력핵 정보가 올바르지 않습니다."));
+        return false;
+    }
     if (!Snapshot.OwnerName.IsEmpty() && !IsReadableName(Snapshot.OwnerName))
     {
         OutError = FText::FromString(TEXT("상대 유저 이름이 올바르지 않습니다."));

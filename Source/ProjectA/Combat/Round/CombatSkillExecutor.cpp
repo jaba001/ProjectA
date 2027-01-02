@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatSkillExecutor.h"
+#include "Game/Run/RunFirearms.h"
 #include "Combat/Audio/CombatAudio.h"
 #include "Combat/Round/CombatSkillVariants.h"
 #include "AbilitySystemComponent.h"
@@ -388,8 +389,10 @@ CombatSkillExecution::FReleaseResult CombatSkillExecution::Release(const FReleas
         TArray<AUnitBase*> AllowedTargets;
         for (const FCombatRoundUnitView& Candidate : Units) AllowedTargets.Add(Candidate.Unit);
         const FVector Origin = Context.TrapOrigin.IsSet() ? *Context.TrapOrigin : CombatSkillVariants::LaunchOrigin(Skill, Units, Context.Source, Context.AimLocation);
-        const float Speed = Skill.ProjectileSpeed * GetProjectileSpeedScale();
+        const float FlightScale = GetProjectileSpeedScale() * FMath::Clamp(Context.FlightScale, 0.1f, 2.f);
+        const float Speed = Skill.ProjectileSpeed * FlightScale;
         const int32 Count = FMath::Clamp(Skill.Variant.ProjectileCount, 1, 5);
+        const auto* Firearm = RunFirearms::IsFirearm(Skill.EffectTags) ? RunFirearms::Find(Skill.SkillId) : nullptr;
         const TSharedPtr<FCombatProjectileCast> CastState = MakeShared<FCombatProjectileCast>();
         CastState->RemainingChains = Skill.Variant.ChainCount;
         CastState->bCanFork = Skill.Variant.bFork;
@@ -416,13 +419,14 @@ CombatSkillExecution::FReleaseResult CombatSkillExecution::Release(const FReleas
             Projectile->SetTargetTagConditions(Skill.TargetTagQuery, Skill.TargetRequiredTags, Skill.TargetBlockedTags);
             Projectile->ConfigurePresentation(Skill);
             FVector Aim = bRepeat && IsValid(Target) ? Target->GetActorLocation() : Context.AimLocation;
-            float Lifetime = Skill.ProjectileLifetime / GetProjectileSpeedScale();
+            float Lifetime = Skill.ProjectileLifetime / FlightScale;
             if (Count > 1 || Skill.Variant.PierceCount > 0
-                || Skill.Variant.bReturnOnly)
+                || Skill.Variant.bReturnOnly || Projectile->TryMealPierce)
             {
                 const float Spread = Skill.Variant.SpreadDegrees > 0.f ? Skill.Variant.SpreadDegrees : 30.f;
                 const int32 Side = Index % 2 == 1 ? -1 : 1;
-                const float Angle = bRepeat || Index == 0 ? 0.f : Side * Spread * 0.5f * ((Index + 1) / 2) / (Count / 2);
+                const bool bStraight = bRepeat || Index == 0;
+                const float Angle = bStraight || (Firearm && Index < Firearm->Shots) ? 0.f : Side * Spread * 0.5f * ((Index + 1) / 2) / (Count / 2);
                 const float Distance = Skill.Variant.bReturnOnly ? Skill.Variant.LengthCm : FMath::Max(Skill.HitRange, Speed * Lifetime);
                 Aim = Origin + (Aim - Origin).GetSafeNormal2D().RotateAngleAxis(Angle, FVector::UpVector) * Distance;
                 if (Skill.Variant.bReturnOnly)
@@ -434,6 +438,8 @@ CombatSkillExecution::FReleaseResult CombatSkillExecution::Release(const FReleas
             const bool bProxy = !Context.TrapOrigin.IsSet() && !Context.Source->GetActorLocation().Equals(Origin, 1.f);
             const float Power = bProxy ? Skill.Power * 0.9f : Skill.Power;
             if (bRepeat) Projectile->DelayRepeat(0.15f);
+            else if (Firearm && Index > 0
+                && Index < Firearm->Shots) Projectile->DelayRepeat(Firearm->Interval * Index);
             Projectile->InitializeProjectile(Context.Source, Target, Aim, Speed, Power, Skill.ProjectileRadius, Lifetime, Skill.bHoming, Skill.bTargetOnly, Context.PresentationTime);
             Result.bSucceeded |= !Projectile->HasResolved();
         }

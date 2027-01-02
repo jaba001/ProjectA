@@ -202,7 +202,7 @@ bool URunStateSubsystem::VoteQuest(const FRunAccountId& AccountId, FGameplayTag 
     if (!Voters.Contains(AccountId) || MissingTownAccounts.Contains(AccountId)) return false;
     OutError = FText::FromString(TEXT("표시된 난이도나 건너뛰기 중 하나를 골라 주세요."));
     const bool bDifficulty = TargetRun.PveDifficulty.Rules.ContainsByPredicate([Choice](const FRunPveDifficultyRule& Rule) { return Rule.DifficultyTag == Choice; });
-    if (!bDifficulty && Choice != RunPveDifficulty::GetSkippedTag()) return false;
+    if (!bDifficulty && (Choice != RunPveDifficulty::GetSkippedTag() || RunCompanions::IsTrial(TargetRun, CompletedNodes.Num()))) return false;
     if (bDifficulty && !RunGladiators::Allows(TargetRun, CompletedNodes.Num(), Choice)) return false;
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     FRunQuestVote* Vote = Save->QuestVote.Votes.FindByPredicate([&AccountId](const FRunQuestVote& Entry) { return Entry.AccountId == AccountId; });
@@ -230,7 +230,9 @@ bool URunStateSubsystem::ApplyQuestDecision(bool bTimeUp)
         // 재개한 파티에서 아직 투표하지 않은 사람만 빠졌을 수 있습니다.
         FRunQuestVoteState Candidate = QuestVote;
         FRandomStream Random(HashCombineFast(TargetRun.EncounterSeed, CompletedNodes.Num()));
-        if (!RunPersonalRules::Decide(Candidate, GetHumanAccounts(), Random, bTimeUp)) return false;
+        if (bTimeUp && Candidate.Votes.IsEmpty()
+            && RunCompanions::IsTrial(TargetRun, CompletedNodes.Num())) Candidate.Decision = RunPveDifficulty::GetLowTag();
+        else if (!RunPersonalRules::Decide(Candidate, GetHumanAccounts(), Random, bTimeUp)) return false;
         TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
         Save->QuestVote = MoveTemp(Candidate);
         if (!CommitSaveCandidate(Save.Get(), SaveError)) return false;

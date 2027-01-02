@@ -32,3 +32,157 @@ Town.Effect.Teaching.Pillar,가르침 · 회복의 기둥,회복의 기둥 전�
 Town.Effect.Teaching.Twist,가르침 · 회복의 소용돌이,회복의 소용돌이 전투당 3회 무료,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/_LevelUpSpawn/DA_DrGame_LevelUpSpawn_LevelUp_Twist_Root.DA_DrGame_LevelUpSpawn_LevelUp_Twist_Root,1.67
 Town.Effect.Teaching.Flash,가르침 · 생명의 섬광,생명의 섬광 전투당 3회 무료,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/_LevelUpSpawn/DA_DrGame_LevelUpSpawn_LevelUp_Burst_Pivot.DA_DrGame_LevelUpSpawn_LevelUp_Burst_Pivot,2
 Town.Effect.Teaching.Time,가르침 · 시간의 회복진,시간의 회복진 전투당 3회 무료,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_TimeSpell.DA_DrGame_AoeVFX_AOE_TimeSpell,2.33
+Town.Effect.Cargo.Egg,정체불명의 알,부화할 마을까지 가방 한 칸 보관,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Hatchling.Fire,아기 화룡,적에게 4초마다 화상 3,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Hatchling.Frost,아기 빙룡,적에게 4초마다 냉각 2,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Hatchling.Bones,아기 골룡,주인이 쓰러지면 4m 안 적에게 피해 15,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Hatchling.Wolf,새끼 늑대,적에게 4초마다 출혈 3,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Hatchling.Tentacle,어린 촉수,적을 4초마다 0.5초 기절,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Hatchling.Spirit,어린 정령,4초마다 가장 다친 아군의 HP 5 회복,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Shadow.Obey,복종의 계약,공격 스킬을 50% 위력으로 한 번 더 사용,15초 후 본체 사망,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Shadow.Rebel,반역의 계약,능력치 100%의 그림자가 함께 전투,15초 후 적으로 전환,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Time.Paradox,시간의 역설,미래 장비 미상환,최대 HP -30%,0.7,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Cargo.Crate,봉인된 상자,세 마을 뒤 배달 보수 14G,개봉 시 배달 보수 포기,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Soul.Owner,영혼 결정화,다른 동료에게 공격 스킬 제공,최대 HP -20%,0.8,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Soul.Skill.Strike,영혼석 · 타격,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Strike,0
+Town.Effect.Soul.Skill.Sweep,영혼석 · 휩쓸기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Sweep,0
+Town.Effect.Soul.Skill.Riposte,영혼석 · 되받아 베기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Riposte,0
+Town.Effect.Soul.Skill.Needle,영혼석 · 꿰뚫는 찌르기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Needle,0
+Town.Effect.Soul.Skill.Breach,영혼석 · 봉인 깨기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Breach,0
+Town.Effect.Soul.Skill.Duel,영혼석 · 일기토,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Duel,0
+Town.Effect.Soul.Skill.BloodSweep,영혼석 · 핏빛 휩쓸기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.BloodSweep,0
+Town.Effect.Soul.Skill.BloodEdge,영혼석 · 선혈 베기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.BloodEdge,0
+Town.Effect.Soul.Skill.Solar,영혼석 · 일광 가르기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Solar,0
+Town.Effect.Soul.Skill.Brand,영혼석 · 화로 베기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Brand,0
+Town.Effect.Soul.Skill.Bank,영혼석 · 불씨 거두기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Bank,0
+Town.Effect.Soul.Skill.Rend,영혼석 · 상처 벌리기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Rend,0
+Town.Effect.Soul.Skill.Cleave,영혼석 · 바위 가르기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Cleave,0
+Town.Effect.Soul.Skill.Silence,영혼석 · 칼등 치기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Silence,0
+Town.Effect.Soul.Skill.Twin,영혼석 · 이중타격,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Twin,0
+Town.Effect.Soul.Skill.Slip,영혼석 · 찌르고 빠지기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Slip,0
+Town.Effect.Soul.Skill.Venom,영혼석 · 맹독 찌르기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Venom,0
+Town.Effect.Soul.Skill.Shadow,영혼석 · 그림자 찌르기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Shadow,0
+Town.Effect.Soul.Skill.Ambush,영혼석 · 그림자 습격,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Ambush,0
+Town.Effect.Soul.Skill.Finish,영혼석 · 숨통 끊기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Finish,0
+Town.Effect.Soul.Skill.Unpick,영혼석 · 실밥 뜯기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Unpick,0
+Town.Effect.Soul.Skill.Fan,영혼석 · 부채칼 던지기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Fan,0
+Town.Effect.Soul.Skill.Extract,영혼석 · 독 뽑기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Extract,0
+Town.Effect.Soul.Skill.Cut,영혼석 · 핏줄 긋기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Cut,0
+Town.Effect.Soul.Skill.BowBash,영혼석 · 활몸 치기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.BowBash,0
+Town.Effect.Soul.Skill.Shot,영혼석 · 사격,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Shot,0
+Town.Effect.Soul.Skill.Barrage,영혼석 · 연사,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Barrage,0
+Town.Effect.Soul.Skill.Rain,영혼석 · 화살비,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Rain,0
+Town.Effect.Soul.Skill.FrostArrow,영혼석 · 북풍 사격,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.FrostArrow,0
+Town.Effect.Soul.Skill.Net,영혼석 · 그물 화살,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Net,0
+Town.Effect.Soul.Skill.Aim,영혼석 · 꿰뚫는 조준,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Aim,0
+Town.Effect.Soul.Skill.StormArrow,영혼석 · 뇌우 사격,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.StormArrow,0
+Town.Effect.Soul.Skill.Scatter,영혼석 · 산개 사격,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Scatter,0
+Town.Effect.Soul.Skill.Return,영혼석 · 귀환 사격,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Return,0
+Town.Effect.Soul.Skill.CinderArrow,영혼석 · 불씨 옮기기,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.CinderArrow,0
+Town.Effect.Soul.Skill.HemArrow,영혼석 · 갈고리 사격,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.HemArrow,0
+Town.Effect.Soul.Skill.StarArrow,영혼석 · 별자리 사격,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.StarArrow,0
+Town.Effect.Soul.Skill.Bolt,영혼석 · 마력탄,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Bolt,0
+Town.Effect.Soul.Skill.Fire,영혼석 · 불덩이,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Fire,0
+Town.Effect.Soul.Skill.Icicle,영혼석 · 고드름 탄환,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Icicle,0
+Town.Effect.Soul.Skill.Spark,영혼석 · 번개탄,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Spark,0
+Town.Effect.Soul.Skill.Toxin,영혼석 · 독침,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Toxin,0
+Town.Effect.Soul.Skill.StaffStrike,영혼석 · 비전 타격,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.StaffStrike,0
+Town.Effect.Soul.Skill.Meteor,영혼석 · 낙하 운석,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Meteor,0
+Town.Effect.Soul.Skill.Lava,영혼석 · 용암 분출,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Lava,0
+Town.Effect.Soul.Skill.Shatter,영혼석 · 서리 파쇄,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Shatter,0
+Town.Effect.Soul.Skill.Conduit,영혼석 · 번개 연결,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Conduit,0
+Town.Effect.Soul.Skill.Spore,영혼석 · 포자 구름,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Spore,0
+Town.Effect.Soul.Skill.Drain,영혼석 · 독액 증류,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Drain,0
+Town.Effect.Soul.Skill.Echo,영혼석 · 맥동하는 고리,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Echo,0
+Town.Effect.Soul.Skill.Hex,영혼석 · 뒤바뀐 길,장비와 관계없이 사용,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,Skill.Active.Hex,0
+Town.Effect.Web.Damage,거미줄 · 무기와 장갑,함께 착용 시 직격 +5%,,1,0,0,1,0.05,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Web.Shield,거미줄 · 갑옷과 신발,함께 착용 시 시작 보호막 10,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Web.Charge,거미줄 · 투구와 액세서리,함께 착용 시 충전 시간 -5%,,1,0,0,1,0,0,0,0,0,0.95,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Feast.Food,거인의 음식,다음 PvE 첫 부상 때 HP 20 회복,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Feast.Shield,거인의 별미,다음 PvE 시작 보호막 10,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Feast.Damage,거인의 축복,다음 PvE 직격 +10%,,1,0,0,1,0.10,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Feast.Slow,체기,다음 PvE 한 번,이동·공격 속도 -20%,1,0,0,1,0,0,0,0,0,1.25,-0.2,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Ferry.Near,근처 부두,안전하게 1G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Ferry.Far,좌우로 젓기,먼 창고 도착 시 4G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Ferry.Reef,우좌로 젓기,좌초 시 빈손,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Flood.Narrow,안쪽 수문,양쪽 전열이 중앙으로 한 걸음,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Flood.Wide,바깥 수문,전열과 후열이 멀어짐,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Guard.Close,밀집,첫 직격 피해를 가까운 동료와 절반씩 나눔,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Guard.Loose,산개,3m 안에 동료가 없으면 이동 속도 +25%,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Flag.Pay,성루에 걸기,사례금 2G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Flag.Carry,기수 맡기,"속도 -15%, 4m 안의 동료 +20%, 쓰러지면 인계",,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Bid.Buy,지금 낙찰,파란 장비 1개,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Bid.Wait,기다리기,"가격 1G 하락, 먼저 팔리면 종료",,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Scales.Arms,무기 수레,흰색 무기 두 점,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Scales.Armor,방어구 수레,흰색 방어구 두 점,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Canal.Tip,정답 구매,수익 배분 1G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Canal.Code,파랑 → 빨강 → 노랑,직접 해독 3G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Canal.Wrong,노랑 → 빨강 → 파랑,실패 시 짐 분실,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Alibi.Weapon,무기점,보수 3G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Alibi.Armor,방어구점,보수 2G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Spark.Short,짧게,개시 직후 전방 적에게 피해 12,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Spark.Long,길게,6초 후 가장 붐비는 곳의 적들에게 피해 20,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Maypole.Start,첫 매듭,참가비 1G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Maypole.Stop,상품 받기,2G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Maypole.Red,빨강 먼저,두 번째 매듭을 풀면 4G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Maypole.Blue,파랑 먼저,꼬이면 빈손,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Scale.First,첫 번째 금관,진품이면 4G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Scale.Second,두 번째 금관,진품이면 4G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Scale.Help,조수와 한 번 더,진품을 찾아 2G씩 나눔,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Guild.Weapon,대장장이 길드,무기점 지원,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Guild.Armor,방어구 길드,방어구점 지원,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Crown.Iron,철관,보호막 30,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Crown.Laurel,월계관,4m 안의 아군 직접 피해 +15%,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Proof.Spear,창이 틀림,다음 장 확인,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Proof.Sword,검이 틀림,오답이면 종료,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Proof.Cash,교정료,2G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Proof.True,방패는 방어,원고 방패의 방어 효과를 고르면 파란 장비,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Proof.False,방패는 화상,오답이면 종료,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Paper.Wing,날개 펴기,적의 첫 투사체 제거,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Paper.Fire,입 벌리기,첫 직격에 화상 8,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Key.Weapon,무기 상자,초록~보라 무기,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Key.Blue,파란 상자,무작위 파란 장비,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Steps.Claim,챙기기,현재 등급의 장비,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Steps.Next,올라가기,다음 등급으로 진행,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Crowd.Fast,15초 안에 승리,성공 시 4G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Crowd.Alive,전원 생존 승리,성공 시 3G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Sand.Cash,품삯 받기,1G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Sand.Soft,푹신한 모래,이동 속도 -20%,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Sand.Hard,단단한 모래,이동 속도 +20%,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Trapeze.Net,안전망 치기,1G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Trapeze.Right,좌 → 우 → 좌,정답 4G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Trapeze.Wrong,우 → 좌 → 우,오답은 출연료 없음,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Hat.Slot,왼쪽 모자,같은 부위 보기,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Hat.Rank,오른쪽 모자,같은 등급 보기,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Hat.Take,바꾸기,맡긴 장비 소모,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Hat.Return,돌려받기,변경 없이 종료,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Bell.Dawn,새벽종,첫 해로운 상태 무효,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Bell.Dusk,저녁종,5초 뒤 해로운 상태 해제,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Glass.Thick,창 하나에 모으기,본인 보호막 32,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Glass.Thin,여러 창에 나누기,생존 아군 모두 보호막 10,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Books.Reverse,거꾸로 꽂기,발사자에게 반사,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Books.Close,덮기,투사체 소멸,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Orb.Foe,적진에 방전,가까운 적 하나 감전,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Orb.Self,자신에게 방전,"자신 감전, 첫 공격으로 주변 적 감전",,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Train.Arms,무기 화차,파란 무기 3G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Train.Armor,방어구 화차,파란 방어구 3G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Ad.Cash,전투 장면 판매,1G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Ad.Wear,광고 투구 착용,"1G, 생존 귀환 시 3G 추가",,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Rescue.Ship,조난선 복귀,구조금 3G,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Rescue.Capsule,탈출정 유도,파란 보급품,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Eclipse.Start,전투 시작,처음 5초,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Eclipse.Kill,첫 처치,첫 사망부터 5초,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Current.Left,왼쪽,같은 벽으로 이동,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Current.Swap,좌우 교대,번갈아 이동,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Coral.Cut,지금 자르기,초록 장신구,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Coral.Grow,산호 키우기,무피격 승리 시 보라 투구,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Cart.Light,가벼운 짐,초록 장비,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Cart.Safe,무거운 금고,"보라 장비, 통행료 3G",,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Fuse.Gate,입구,2초 뒤 아군 쪽 통로,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Fuse.Depth,협곡 안쪽,6초 뒤 적진 쪽 통로,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Fuel.Oil,원유 졸이기,첫 직격에 화상 6,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Fuel.Pure,윗물 거르기,첫 3초 이동 속도 +40%,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Press.Feed,압축,다음 장비 등급으로 진행,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Press.Make,제작,부품을 현재 등급의 장비로 교환,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Guild.Weapon.Used,대장장이 길드,무기점 지원 사용 완료,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0
+Town.Effect.Fair.Guild.Armor.Used,방어구 길드,방어구점 지원 사용 완료,,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,,0

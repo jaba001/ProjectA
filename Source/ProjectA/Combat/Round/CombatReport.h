@@ -66,6 +66,24 @@ struct PROJECTA_API FCombatReportUnit
     FString Name;
 
     UPROPERTY(SaveGame)
+    int32 PartySlot = INDEX_NONE;
+
+    UPROPERTY(SaveGame)
+    float PhysicalLoss = 0.f;
+
+    UPROPERTY(SaveGame)
+    float MagicalLoss = 0.f;
+
+    UPROPERTY(SaveGame)
+    int32 EngineHeat = 0;
+
+    bool AdvanceEngine()
+    {
+        EngineHeat = FMath::Min(5, EngineHeat + 1);
+        return EngineHeat < 5;
+    }
+
+    UPROPERTY(SaveGame)
     bool bEnemy = false;
 
     // Catalog id of a PvE monster; empty for party characters and PvP opponents. Units sharing an id are one species.
@@ -240,6 +258,20 @@ USTRUCT()
 struct PROJECTA_API FCombatReport
 {
     GENERATED_BODY()
+
+    // Server-only evidence for personal inn contracts. The Run settles it before saving the result.
+    // 개인별 여관 약속을 판정하는 서버 전용 근거입니다. 결과 저장 전에 Run에서 정산합니다.
+    TMap<int32, int32> InnAchievements;
+
+    // Only the authoritative encounter settlement consumes these temporary companion outcomes.
+    // 동반자 결과는 서버의 사건 정산에서만 사용하는 임시 값입니다.
+    FGameplayTag Mercenary;
+    FName MercenaryKiller;
+    bool bMercenaryFell = false;
+    bool bFreedCompanion = false;
+    FGameplayTag Robot;
+    bool bRobotBroken = false;
+    bool bRobotSacrificed = false;
 
     // Keep the replicated detail bounded without discarding earlier damage from totals.
     // 복제하는 상세 내역의 크기를 제한하되 이전 피해도 합계에 유지합니다.

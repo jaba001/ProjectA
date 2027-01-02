@@ -11,6 +11,7 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffect, "Town.Effect");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffectClass, "Town.Effect.Class");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffectConstraint, "Town.Effect.Constraint");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffectTeaching, "Town.Effect.Teaching");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffectSoul, "Town.Effect.Soul.Skill");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffectLesson, "Town.Effect.Lesson");
 
 namespace
@@ -111,7 +112,8 @@ namespace
                     }
                     else
                     {
-                        FGameplayTag& Active = Rule.Tag.MatchesTag(TAG_TownEffectTeaching) ? Rule.TeachingActive : Rule.LessonSkill;
+                        FGameplayTag& Active = Rule.Tag.MatchesTag(TAG_TownEffectTeaching) ? Rule.TeachingActive
+                            : Rule.Tag.MatchesTag(TAG_TownEffectSoul) ? Rule.SoulSkill : Rule.LessonSkill;
                         Active = FGameplayTag::RequestGameplayTag(FName(Row[25]), false);
                         bValid = Active.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active")));
                     }
@@ -120,6 +122,7 @@ namespace
                 if (!bValid || !Rule.Tag.MatchesTag(TAG_TownEffect)
                     || Rule.Tag.MatchesTag(TAG_TownEffectTeaching) != Rule.IsTeaching()
                     || (Rule.TeachingCooldown > 0.f && Rule.TeachingAsset.IsNull())
+                    || Rule.Tag.MatchesTag(TAG_TownEffectSoul) != Rule.SoulSkill.IsValid()
                     || Rule.Tag.MatchesTag(TAG_TownEffectLesson) != Rule.LessonSkill.IsValid()
                     || Rules.Contains(Rule.Tag)
                     || Rule.MaxHPScale <= 0.f || Rule.SizeScale <= 0.f || Rule.ChargeScale <= 0.f
@@ -417,6 +420,16 @@ const RunTownEffects::FRule* RunTownEffects::Teaching(const FGameplayTagContaine
     return nullptr;
 }
 
+FGameplayTag RunTownEffects::Soul(const FGameplayTagContainer& Effects)
+{
+    for (const FGameplayTag& Effect : Effects)
+    {
+        if (!Effect.MatchesTag(TAG_TownEffectSoul)) continue;
+        if (const FRule* Rule = Find(Effect)) return Rule->SoulSkill;
+    }
+    return {};
+}
+
 FGameplayTag RunTownEffects::Lesson(const FGameplayTagContainer& Effects)
 {
     for (const FGameplayTag& Effect : Effects)
@@ -474,9 +487,16 @@ bool RunTownEffects::ValidateTags(const FGameplayTagContainer& Effects)
     if (Effects.Num() > MaximumEffects) return false;
     bool bLearned = false;
     bool bTeaching = false;
+    bool bSoul = false;
     for (const FGameplayTag& Effect : Effects)
     {
         if (!Effect.MatchesTag(TAG_TownEffect)) return false;
+        if (const FRule* Rule = Find(Effect); Rule && Effects.HasAnyExact(Rule->Exclusive)) return false;
+        if (Effect.MatchesTag(TAG_TownEffectSoul))
+        {
+            if (bSoul || !Find(Effect)) return false;
+            bSoul = true;
+        }
         if (Effect.MatchesTag(TAG_TownEffectTeaching))
         {
             if (bTeaching || !Find(Effect)) return false;
@@ -516,7 +536,9 @@ FText RunTownEffects::DescribeTransformations(const FGameplayTagContainer& Effec
     };
     // Class changes come first; constraints beside them carry their own label.
     // 전직을 먼저 적고 함께 가진 제약은 이름을 붙여 구분합니다.
-    const FText Classes = Names(TAG_TownEffectClass);
+    const FText Shadow = Names(FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Shadow")));
+    const FText ClassName = Names(TAG_TownEffectClass);
+    const FText Classes = Shadow.IsEmpty() ? ClassName : ClassName.IsEmpty() ? Shadow : FText::Format(FText::FromString(TEXT("{0} · {1}")), ClassName, Shadow);
     const FText Constraints = Names(TAG_TownEffectConstraint);
     if (Classes.IsEmpty()) return Constraints;
     return Constraints.IsEmpty() ? Classes : FText::Format(FText::FromString(TEXT("{0}  |  제약 {1}")), Classes, Constraints);

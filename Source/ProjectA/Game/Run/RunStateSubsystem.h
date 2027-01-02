@@ -64,6 +64,7 @@ public:
     bool StartSavedStandaloneRun(const TArray<FRunPartyMember>& Members, bool bTarget, FText& OutError);
     bool IsTargetRun() const { return TargetRun.SchemaVersion == 1; }
     const FRunTargetState& GetTargetRunState() const { return TargetRun; }
+    FGuid GetNoonDuelParticipant() const { return RunNoonDuel::Participant(TargetRun, CompletedNodes.Num()); }
     // The local candidate pool is never saved. An empty draw mirrors the departing party.
     // 로컬 후보 목록은 저장하지 않습니다. 추첨 후보가 없으면 출전 파티를 복제합니다.
     void SetLocalSnapshotCandidates(TArray<FPartySnapshotCandidate> Candidates) { LocalSnapshotCandidates = MoveTemp(Candidates); }
@@ -286,7 +287,7 @@ private:
     const URunEncounterPoolDataAsset* GetEncounterPool() const;
     bool LeaveTownBuilding();
     bool SkipQuest(bool bTimeUp);
-    bool BuildSpoils(FRunGoldRewardState& Pending, FRunGoldRewardState& OutReward);
+    bool BuildSpoils(FRunGoldRewardState& Pending, FRunGoldRewardState& OutReward, int32 InnTarget = INDEX_NONE);
     // Match the opponent of the Snapshot battle a save candidate is setting out for; a PvE departure changes nothing.
     // 저장 후보가 출발하려는 Snapshot 전투의 상대를 배정하며 PvE 출발에는 아무것도 바꾸지 않습니다.
     bool AssignPvpOpponent(URunSaveGame& Save, FText& OutError) const;

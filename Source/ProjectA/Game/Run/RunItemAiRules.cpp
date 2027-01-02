@@ -42,6 +42,16 @@ namespace RunItemAiTags
     UE_DEFINE_GAMEPLAY_TAG(MoveClearLine, "AI.Move.ClearLine");
     UE_DEFINE_GAMEPLAY_TAG(SkillSaveAmmo, "AI.Skill.SaveAmmo");
     UE_DEFINE_GAMEPLAY_TAG(FilterChilled, "AI.Target.Filter.Chilled");
+    UE_DEFINE_GAMEPLAY_TAG(FilterShielded, "AI.Target.Filter.Shielded");
+    UE_DEFINE_GAMEPLAY_TAG(FilterBleeding, "AI.Target.Filter.Bleeding");
+    UE_DEFINE_GAMEPLAY_TAG(FilterBurning, "AI.Target.Filter.Burning");
+    UE_DEFINE_GAMEPLAY_TAG(FilterNearby, "AI.Target.Filter.Nearby");
+    UE_DEFINE_GAMEPLAY_TAG(FilterUnburned, "AI.Target.Filter.Unburned");
+    UE_DEFINE_GAMEPLAY_TAG(FilterUnpoisoned, "AI.Target.Filter.Unpoisoned");
+    UE_DEFINE_GAMEPLAY_TAG(FilterApproaching, "AI.Target.Filter.Approaching");
+    UE_DEFINE_GAMEPLAY_TAG(FilterOpenShot, "AI.Target.Filter.OpenShot");
+    UE_DEFINE_GAMEPLAY_TAG(SortHighestStrength, "AI.Target.Sort.HighestStrength");
+    UE_DEFINE_GAMEPLAY_TAG(SortNearest, "AI.Target.Sort.Nearest");
     UE_DEFINE_GAMEPLAY_TAG(SkillInterrupt, "AI.Skill.Interrupt");
     UE_DEFINE_GAMEPLAY_TAG(FilterIsolated, "AI.Target.Filter.Isolated");
     UE_DEFINE_GAMEPLAY_TAG(FilterEvadedCaster, "AI.Target.Filter.EvadedCaster");
@@ -95,6 +105,16 @@ namespace
         {&FilterPoisoned, TEXT("중독된 적 우선")},
         {&FilterShocked, TEXT("감전된 적 우선")},
         {&FilterChilled, TEXT("냉각된 적 우선")},
+        {&FilterShielded, TEXT("보호막이 있는 적 우선")},
+        {&FilterBleeding, TEXT("출혈 중인 적 우선")},
+        {&FilterBurning, TEXT("화상 중인 적 우선")},
+        {&FilterNearby, TEXT("3m 안의 적 우선")},
+        {&FilterUnburned, TEXT("화상이 없는 적 우선")},
+        {&FilterUnpoisoned, TEXT("중독되지 않은 적 우선")},
+        {&FilterApproaching, TEXT("접근 중인 적 우선")},
+        {&FilterOpenShot, TEXT("사선이 열린 적 우선")},
+        {&SortHighestStrength, TEXT("힘이 가장 높은 적 우선")},
+        {&SortNearest, TEXT("가장 가까운 적 우선")},
         {&FilterCasting, TEXT("스킬을 시전 중인 적 우선")},
         {&FilterIsolated, TEXT("반경 3m에 다른 적이 없는 대상 우선")},
         {&FilterPursue, TEXT("직전 공격 대상을 한 번 더 추적")},

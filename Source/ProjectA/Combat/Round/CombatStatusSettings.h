@@ -102,7 +102,7 @@ public:
     // MP starts at zero and every unit with an MP pool regains this much plus a share of its maximum MP each second.
     // MP는 0에서 시작하며 최대 MP가 있는 유닛은 매초 이 값과 최대 MP의 일정 비율을 더해 회복합니다.
     UPROPERTY(Config, EditAnywhere, Category = "Mana", meta = (ClampMin = "0.0", ClampMax = "100.0"))
-    float ManaPerSecond = 0.5f;
+    float ManaPerSecond = 0.6f;
 
     UPROPERTY(Config, EditAnywhere, Category = "Mana", meta = (ClampMin = "0.0", ClampMax = "100.0"))
     float ManaMaxPercentPerSecond = 1.f;

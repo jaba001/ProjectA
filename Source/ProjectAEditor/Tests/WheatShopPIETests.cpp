@@ -114,6 +114,7 @@ namespace WheatShopPIE
         ReenterInn,
         InspectInn,
         PayInn,
+        ConfirmInn,
         PaidInn,
         ClaimKit,
         TalkToChief,
@@ -951,14 +952,13 @@ namespace WheatShopPIE
             const FRunPartyMember* Member = View.FindCreatedMember(Id);
             const FRunShopBuyerView* Resources = View.ResourceViews.FindByPredicate([Id](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Id; });
             if (!Test->TestTrue(TEXT("여관에서 본인의 체력과 마나를 확인한다"), Member && Resources)) return false;
-            const bool bFullHP = Member->CurrentHP < 0.f || Member->CurrentHP >= Resources->MaxHP;
-            const bool bFullMP = Member->CurrentMP < 0.f || Member->CurrentMP >= Resources->MaxMP;
+            if (!Test->TestTrue(TEXT("오늘의 요리와 손님 두 명"), Resources->Inn.Meal.IsValid() && Resources->Inn.Trade.IsValid()
+                && Resources->Inn.Story.IsValid())) return false;
             for (const TCHAR* Name : {TEXT("Button_Rest"), TEXT("Button_Meditation"), TEXT("Button_Treatment")})
             {
                 const UButton* Button = Cast<UButton>(Inn->GetWidgetFromName(Name));
                 if (!Test->TestTrue(FString(Name) + TEXT(" 버튼이 보인다"), RunEncounterPIE::IsWidgetVisible(Button))) return false;
-                if (bFullHP && bFullMP
-                    && !Test->TestFalse(FString(Name) + TEXT(" 체력과 마나가 모두 차면 비활성화된다"), Button->GetIsEnabled())) return false;
+                if (Member->Gold >= 1 && !Test->TestTrue(FString(Name) + TEXT(" 전투 자원이 가득 차도 선택 가능"), Button->GetIsEnabled())) return false;
             }
             return true;
         }
@@ -1684,7 +1684,14 @@ namespace WheatShopPIE
                 const auto* Rest = CastChecked<UButton>(Inn->GetWidgetFromName(TEXT("Button_Rest")));
                 if (Step == EStep::PayInn)
                 {
-                    if (!Test->TestTrue(TEXT("부상 후 휴식 가능"), Rest->GetIsEnabled()) || !Capture(World, TEXT("13_Inn"))) return End();
+                    if (!Test->TestTrue(TEXT("오늘의 요리 선택 가능"), Rest->GetIsEnabled()) || !Capture(World, TEXT("13_Inn"))) return End();
+                    return Advance(EStep::ConfirmInn, Click(Inn, TEXT("Button_Rest")));
+                }
+                if (Step == EStep::ConfirmInn)
+                {
+                    const FGameplayViewState Preview = Controller->GetCurrentViewState();
+                    const FRunPartyMember* Buyer = Preview.FindCreatedMember(Controller->GetInventoryCharacterId(Preview));
+                    if (!Test->TestTrue(TEXT("주문 확정 전에는 결제하지 않는다"), Buyer && Buyer->Gold == InnBalance)) return End();
                     return Advance(EStep::PaidInn, Click(Inn, TEXT("Button_Rest")));
                 }
                 if (Controller->IsTownServicePending() || VisibleWidget<UInventoryNoticeWidget>(World)) return false;
@@ -1695,9 +1702,8 @@ namespace WheatShopPIE
                 if (!Capture(World, TEXT("13b_Paid"))) return End();
                 if (!Test->TestTrue(TEXT("결제한 본인의 자원"), Guest && Stats)) return End();
                 Test->TestEqual(TEXT("본인 골드 1 차감"), Guest->Gold, InnBalance - 1);
-                Test->TestEqual(TEXT("휴식 후 생명력 80%"), Guest->CurrentHP, Stats->MaxHP * 8.f / 10.f, UE_KINDA_SMALL_NUMBER);
-                Test->TestEqual(TEXT("휴식 후 마나 30%"), Guest->CurrentMP, Stats->MaxMP * 3.f / 10.f, UE_KINDA_SMALL_NUMBER);
-                Test->TestEqual(TEXT("회복할 것이 남고 골드가 있으면 다시 휴식 가능"), Rest->GetIsEnabled(), Guest->Gold >= 1);
+                Test->TestTrue(TEXT("식탁 이용 기록"), Stats->Inn.bUsed);
+                Test->TestFalse(TEXT("같은 방문에 두 번 주문할 수 없다"), Rest->GetIsEnabled());
                 return Advance(EStep::ClaimKit, Click(Inn, TEXT("Button_Leave")));
             }
             UInventoryNoticeWidget* Notice = VisibleWidget<UInventoryNoticeWidget>(World);

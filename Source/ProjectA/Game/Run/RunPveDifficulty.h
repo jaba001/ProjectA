@@ -14,6 +14,8 @@ namespace RunPveDifficulty
         float DamageScale = 1.f;
         float ChargeScale = 1.f;
         float OpeningStep = 0.f;
+        float PlayerDelay = 0.f;
+        float EnemyDelay = 0.f;
     };
 
     PROJECTA_API FAttackTuning GetAttackTuning(const FRunTargetState& State, int32 CombatIndex, int32 EnemyCount);

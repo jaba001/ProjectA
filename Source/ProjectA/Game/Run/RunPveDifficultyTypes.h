@@ -128,5 +128,8 @@ struct PROJECTA_API FRunPveDifficultyOffer
     int32 GladiatorRound = 0;
 
     UPROPERTY(BlueprintReadOnly)
+    FText TrialHeading;
+
+    UPROPERTY(BlueprintReadOnly)
     int32 LastGladiatorGold = 0;
 };

@@ -174,6 +174,28 @@ bool FCombatSkillHasteChargeTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatBleedBudgetTest, "ProjectA.Combat.SkillHaste.BleedBudget", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatBleedBudgetTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatStatusRules;
+    TestEqual(TEXT("한 자리 출혈 피해 보존"), BleedDamage(9), 9);
+    TestEqual(TEXT("한 자리 출혈 소모"), BleedSpent(9), 1);
+    TestEqual(TEXT("경계값 피해"), BleedDamage(10), 10);
+    TestEqual(TEXT("경계값 소모"), BleedSpent(10), 2);
+    TestEqual(TEXT("홀수 초과량 올림"), BleedDamage(13), 12);
+    int32 Total = 0;
+    int32 Value = 20;
+    for (int32 Attack = 0; Attack < 5; ++Attack)
+    {
+        Total += BleedDamage(Value);
+        Value -= BleedSpent(Value);
+    }
+    TestEqual(TEXT("재부여 없이 5번 공격한 총 출혈 피해"), Total, 65);
+    TestEqual(TEXT("출혈 잔여량"), Value, 10);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatManaRegenTest, "ProjectA.Combat.Mana.RegeneratesFromZero", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatManaRegenTest::RunTest(const FString& Parameters)

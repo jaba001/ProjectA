@@ -20,6 +20,7 @@ namespace CombatSkillExecution
         FVector AimLocation = FVector::ZeroVector;
         TOptional<FVector> TrapOrigin;
         double PresentationTime = -1.0;
+        float FlightScale = 1.f;
     };
 
     struct PROJECTA_API FReleaseResult

@@ -9,6 +9,10 @@ class USaveGame;
 class PROJECTA_API FRunCheckpointStorage
 {
 public:
+    // A full twelve-town Run stores its frozen catalogs, equipment instances and individual shop histories together.
+    // 12구간 여정은 고정된 카탈로그와 장비 사본 및 개인별 상점 이력을 한 파일에 저장합니다.
+    static constexpr int64 MaximumSaveBytes = 16 * 1024 * 1024;
+
     static bool IsSafeSlotName(const FString& Slot);
     static bool Save(USaveGame* SaveGame, const FString& Slot, FText& OutError);
     static bool MatchesSavedBytes(USaveGame* SaveGame, const FString& Slot);

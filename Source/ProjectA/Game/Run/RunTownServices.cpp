@@ -1,4 +1,5 @@
 #include "Game/Run/RunTownServices.h"
+#include "Game/Run/RunInnTable.h"
 
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "Game/Run/RunChoiceLog.h"
@@ -181,6 +182,7 @@ bool RunTownServices::UseInn(FRunPartyMember& Guest, ETownService Service, const
 
 bool RunTownServices::Validate(const URunSaveGame& Save, FText& OutError)
 {
+    if (!RunInnTable::Validate(Save, OutError)) return false;
     const FRunTargetState& State = Save.TargetRun;
     if (!State.bStarterKitClaimed
         && State.InnVisit == 0
@@ -231,17 +233,20 @@ bool URunStateSubsystem::UseTownService(const FRunAccountId& AccountId, const FR
 
     const bool bHotSpring = RunTownServices::IsHotSpring(Command.TownTag);
     OutError = FText::FromString(TEXT("이 마을에서 이용할 수 없는 서비스입니다."));
-    if (bHotSpring != (Command.Service == ETownService::HotSpring)) return false;
+    if (Command.Service != ETownService::InnTable && (!bHotSpring || Command.Service != ETownService::HotSpring)) return false;
     const int32 Index = PartyMembers.IndexOfByPredicate([&Command](const FRunPartyMember& Member) { return Member.CharacterId == Command.CharacterId; });
     OutError = FText::FromString(TEXT("여관을 이용할 수 없습니다."));
     if (Index == INDEX_NONE) return false;
+    if (Command.Service == ETownService::InnTable)
+    {
+        TStrongObjectPtr<URunSaveGame> Candidate(CreateSaveData());
+        if (!RunInnTable::Apply(*Candidate, Index, Command.Selection, OutError)) return false;
+        return CommitSaveCandidate(Candidate.Get(), OutError);
+    }
     const FRunPartyMember& Guest = PartyMembers[Index];
     if (!FMath::IsFinite(Guest.CurrentMP) || Guest.CurrentMP < 0.f) return false;
     FProfessionDefinition Profession;
     if (!ResolveMemberProfession(Guest, Profession, OutError)) return false;
-    // Charge the guest in the same checkpoint as the healing. The inn has no per-visit limit.
-    // 같은 체크포인트에 이용자의 결제와 회복을 함께 저장합니다. 여관은 방문당 이용 횟수 제한이 없습니다.
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
-    const bool bUsed = bHotSpring ? RunTownServices::TakeBath(*Save, Index, Profession, Command, OutError) : RunTownServices::UseInn(Save->Party[Index], Command.Service, Profession, OutError);
-    return bUsed && CommitSaveCandidate(Save.Get(), OutError);
+    return RunTownServices::TakeBath(*Save, Index, Profession, Command, OutError) && CommitSaveCandidate(Save.Get(), OutError);
 }

@@ -5,6 +5,7 @@
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunPveDifficultyTypes.h"
+#include "Game/Run/RunTownServices.h"
 #include "Game/Run/TargetRunTypes.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
@@ -64,6 +65,34 @@ namespace
         return Pool[Random.RandRange(0, Pool.Num() - 1)];
     }
 
+    // The extra choice keeps the rolled grade. Use the common drop table only if the roster has no second match.
+    // 추가 선택지는 원래 등급을 유지하며 출전 편성에 다른 후보가 없을 때만 전체 일반 전리품 표를 사용합니다.
+    TArray<int32> PortraitPool(const FRunItemShopState& Shop, TConstArrayView<FName> Species, const FRunItemDefinition& Common)
+    {
+        TArray<int32> Pool;
+        for (const FName Id : Species)
+        {
+            for (const int32 Index : RunCombatRewards::FindMonsterDrops(Shop, Id, false))
+            {
+                const FRunItemDefinition& Entry = Shop.Catalog[Index];
+                if (Entry.ItemId != Common.ItemId && Entry.CatalogRarityTag == Common.RarityTag) Pool.AddUnique(Index);
+            }
+        }
+        if (!Pool.IsEmpty()) return Pool;
+        TSet<FName> DropIds;
+        for (const auto& Rule : Shop.DropRules) DropIds.Append(Rule.CommonItemIds);
+        for (int32 Index = 0; Index < Shop.Catalog.Num(); ++Index)
+        {
+            const FRunItemDefinition& Entry = Shop.Catalog[Index];
+            if (Entry.ItemId != Common.ItemId
+                && Entry.CatalogRarityTag == Common.RarityTag
+                && DropIds.Contains(Entry.ItemId)
+                && IsDropSource(Entry, NAME_None, false)
+                && CanDraw(Entry)) Pool.Add(Index);
+        }
+        return Pool;
+    }
+
     bool SplitIds(const FString& Text, TArray<FName>& OutIds)
     {
         // An empty cell means no candidates, but the engine would split it into one empty name.
@@ -104,12 +133,13 @@ namespace
 
     // Equipment the opponent actually wears, read from the frozen catalog and listed once per item.
     // 상대가 실제로 착용한 장비를 고정된 카탈로그에서 찾아 아이템마다 한 번만 모읍니다.
-    TArray<int32> FindWornItems(const FRunItemShopState& Shop, const FPartySnapshot& Opponent)
+    TArray<int32> FindWornItems(const FRunItemShopState& Shop, const FPartySnapshot& Opponent, int32 OnlySlot = INDEX_NONE)
     {
         TArray<int32> Worn;
         const TMap<FName, int32> Indices = IndexById(Shop.Catalog);
         for (const FPartySnapshotMember& Member : Opponent.Members)
         {
+            if (OnlySlot != INDEX_NONE && Member.FormationSlot != OnlySlot) continue;
             FRunPartyMember Wearer;
             SnapshotLoadout::BuildMember(Member, {}, Shop.Catalog, Wearer);
             for (const FRunEquipmentSlot& Slot : Wearer.Equipment.Slots)
@@ -154,7 +184,33 @@ bool RunCombatRewards::LoadDropRules(FRunItemShopState& Shop, FText& OutError)
         OutError = FText::FromString(TEXT("몬스터 전리품 CSV를 읽을 수 없습니다."));
         return false;
     }
-    return LoadDropRulesFromString(MoveTemp(DropCsv), MoveTemp(RateCsv), Shop, OutError);
+    FRunItemShopState Pending;
+    Pending.Catalog = Shop.Catalog;
+    if (!LoadDropRulesFromString(MoveTemp(DropCsv), MoveTemp(RateCsv), Pending, OutError)) return false;
+    // Check the complete authored pool only at new-run creation. Saved runs retain their own frozen drop lists.
+    // 새 모험을 시작할 때만 기획 전리품 전체를 검사하고 저장된 모험은 기존 전리품 목록을 유지합니다.
+    TSet<FName> Linked;
+    for (const auto& Rule : Pending.DropRules)
+    {
+        if (Rule.UniqueItemIds.IsEmpty()) continue;
+        if (Rule.UniqueItemIds.Num() != 2)
+        {
+            OutError = FText::Format(FText::FromString(TEXT("{0}의 고유 전리품은 두 개씩 등록해야 합니다.")), FText::FromName(Rule.MonsterId));
+            return false;
+        }
+        for (FName ItemId : Rule.UniqueItemIds) Linked.Add(ItemId);
+    }
+    for (const FRunItemDefinition& Item : Pending.Catalog)
+    {
+        if (Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag()) && !Linked.Contains(Item.ItemId))
+        {
+            OutError = FText::Format(FText::FromString(TEXT("{0} 고유 장비의 전리품 등록이 빠졌습니다.")), Item.DisplayName);
+            return false;
+        }
+    }
+    Shop.DropRules = MoveTemp(Pending.DropRules);
+    Shop.DropRates = MoveTemp(Pending.DropRates);
+    return true;
 }
 
 bool RunCombatRewards::LoadDropRulesFromString(FString DropCsv, FString RateCsv, FRunItemShopState& Shop, FText& OutError)
@@ -206,10 +262,13 @@ bool RunCombatRewards::ValidateDropRules(const FRunItemShopState& Shop, FText& O
         Monsters.Add(Rule.MonsterId);
         const auto Matches = [&Shop, &Indices, &Rule](const TArray<FName>& Ids, bool bUnique)
         {
+            TSet<FName> Seen;
             for (const FName Id : Ids)
             {
                 const int32* Index = Indices.Find(Id);
-                if (!Index || !IsDropSource(Shop.Catalog[*Index], Rule.MonsterId, bUnique)) return false;
+                if (!Index || Seen.Contains(Id)
+                    || !IsDropSource(Shop.Catalog[*Index], Rule.MonsterId, bUnique)) return false;
+                Seen.Add(Id);
             }
             return true;
         };
@@ -254,6 +313,7 @@ void RunCombatRewards::BuildPreviews(const FRunItemShopState& Shop, TArrayView<F
     {
         Offer.Drops.Reset();
         Offer.UniqueBasisPoints = 0;
+        if (!Offer.TrialHeading.IsEmpty()) continue;
         for (const FName MonsterId : GetSpecies(Offer.EnemyRoster))
         {
             FRunPveDropPreview Preview;
@@ -265,6 +325,14 @@ void RunCombatRewards::BuildPreviews(const FRunItemShopState& Shop, TArrayView<F
             Offer.Drops.Add(MoveTemp(Preview));
         }
     }
+}
+
+int32 RunCombatRewards::InnTarget(const FRunTargetState& State, FGuid CharacterId, int32 CombatIndex)
+{
+    const FRunInnSeat* Seat = State.InnTable.Seats.Find(CharacterId);
+    if (!Seat || Seat->Visit != RunTownServices::VisitNumber(CombatIndex)) return INDEX_NONE;
+    const FName Kind = CombatIndex % 2 ? TEXT("Town.Guest.Jin") : TEXT("Town.Guest.Dam");
+    return Seat->Chosen.MatchesTag(FGameplayTag::RequestGameplayTag(Kind, false)) ? Seat->LootSlot : INDEX_NONE;
 }
 
 bool RunCombatRewards::BuildLoot(FName NodeId, const FRunItemShopState& Shop, const FRunWeaponSkillRulesState& Rules, const TArray<int32>& GoldChoices,
@@ -293,6 +361,18 @@ bool RunCombatRewards::BuildLoot(FName NodeId, const FRunItemShopState& Shop, co
     State.NodeId = NodeId;
     for (const int32 Index : Drops) if (!RunWeaponSkillRules::Generate(Shop.Catalog[Index], Rules, LootRandom, State.ItemChoices.AddDefaulted_GetRef(), OutError)) return false;
     State.BonusGold = LootRandom.RandRange(Minimum, Maximum);
+    if (Encounter.bPortrait)
+    {
+        const TArray<int32> Pool = PortraitPool(Shop, Species, State.ItemChoices[0]);
+        if (!Pool.IsEmpty())
+        {
+            FRunItemDefinition Alternative;
+            const int32 Index = Pool[LootRandom.RandRange(0, Pool.Num() - 1)];
+            if (!RunWeaponSkillRules::Generate(Shop.Catalog[Index], Rules, LootRandom, Alternative, OutError)) return false;
+            State.ItemChoices.Insert(MoveTemp(Alternative), 1);
+            State.SchemaVersion = FRunGoldRewardState::PortraitVersion;
+        }
+    }
     if (!ValidateLoot(State, Shop, Rules, GoldChoices, Encounter, OutError)) return false;
     OutState = MoveTemp(State);
     Random = LootRandom;
@@ -313,10 +393,16 @@ bool RunCombatRewards::ValidateLoot(const FRunGoldRewardState& State, const FRun
         || State.BonusGold < Minimum
         || State.BonusGold > Maximum) return false;
     const TArray<FName> Species = GetSpecies(Encounter.Roster);
+    if (State.IsPortrait() && !Encounter.bPortrait) return false;
+    if (Encounter.bPortrait)
+    {
+        const TArray<int32> Pool = PortraitPool(Shop, Species, State.ItemChoices[0]);
+        if (State.IsPortrait() != !Pool.IsEmpty()) return false;
+        if (State.IsPortrait() && !Pool.ContainsByPredicate([&](int32 Index) { return Shop.Catalog[Index].ItemId == State.ItemChoices[1].ItemId; })) return false;
+    }
     for (int32 Index = 0; Index < State.ItemChoices.Num(); ++Index)
     {
-        // The first copy is the guaranteed common and the second the extra unique.
-        // 첫 사본은 보장된 일반 장비이고 두 번째는 추가 고유 장비입니다.
+        if (State.IsPortrait() && Index == 1) continue;
         const bool bUnique = Index > 0;
         const FRunItemDefinition& Item = State.ItemChoices[Index];
         if (bUnique && GetUniqueBasisPoints(Shop, Encounter.DifficultyTag) <= 0) return false;
@@ -333,7 +419,7 @@ bool RunCombatRewards::ValidateLoot(const FRunGoldRewardState& State, const FRun
 }
 
 bool RunCombatRewards::BuildPlunder(FName NodeId, const FRunItemShopState& Shop, const FRunWeaponSkillRulesState& Rules, const FPartySnapshot& Opponent,
-    FRandomStream& Random, FRunGoldRewardState& OutState, FText& OutError)
+    FRandomStream& Random, FRunGoldRewardState& OutState, FText& OutError, int32 PreferredSlot)
 {
     OutError = FText::FromString(TEXT("약탈 후보를 만들 전투 노드 또는 저장된 장비 규칙이 올바르지 않습니다."));
     if (NodeId.IsNone() || Shop.SchemaVersion != 1 || Rules.SchemaVersion != 1) return false;
@@ -343,17 +429,19 @@ bool RunCombatRewards::BuildPlunder(FName NodeId, const FRunItemShopState& Shop,
     FRunGoldRewardState State;
     if (!Pool.IsEmpty())
     {
+        const TArray<int32> Priority = PreferredSlot == INDEX_NONE ? TArray<int32>() : FindWornItems(Shop, Opponent, PreferredSlot);
         State.SchemaVersion = FRunGoldRewardState::PlunderVersion;
         State.NodeId = NodeId;
         for (int32 Count = FMath::Min(ItemChoiceCount, Pool.Num()); Count > 0; --Count)
         {
-            const int32 Picked = PlunderRandom.RandRange(0, Pool.Num() - 1);
+            const int32 Picked = State.ItemChoices.IsEmpty() && !Priority.IsEmpty()
+                ? Pool.Find(Priority[PlunderRandom.RandRange(0, Priority.Num() - 1)]) : PlunderRandom.RandRange(0, Pool.Num() - 1);
             // Generate a new copy, so the opponent's snapshot keeps its own equipment.
             // 새 사본을 만들므로 상대 스냅샷의 장비는 그대로 남습니다.
             if (!RunWeaponSkillRules::Generate(Shop.Catalog[Pool[Picked]], Rules, PlunderRandom, State.ItemChoices.AddDefaulted_GetRef(), OutError)) return false;
             Pool.RemoveAt(Picked);
         }
-        if (!ValidatePlunder(State, Shop, Rules, Opponent, OutError)) return false;
+        if (!ValidatePlunder(State, Shop, Rules, Opponent, OutError, PreferredSlot)) return false;
     }
     OutState = MoveTemp(State);
     Random = PlunderRandom;
@@ -361,7 +449,8 @@ bool RunCombatRewards::BuildPlunder(FName NodeId, const FRunItemShopState& Shop,
     return true;
 }
 
-bool RunCombatRewards::ValidatePlunder(const FRunGoldRewardState& State, const FRunItemShopState& Shop, const FRunWeaponSkillRulesState& Rules, const FPartySnapshot& Opponent, FText& OutError)
+bool RunCombatRewards::ValidatePlunder(const FRunGoldRewardState& State, const FRunItemShopState& Shop, const FRunWeaponSkillRulesState& Rules, const FPartySnapshot& Opponent,
+    FText& OutError, int32 PreferredSlot)
 {
     OutError = FText::FromString(TEXT("저장된 약탈 후보가 상대의 착용 장비와 일치하지 않습니다."));
     if (!State.IsPlunder()
@@ -370,6 +459,11 @@ bool RunCombatRewards::ValidatePlunder(const FRunGoldRewardState& State, const F
         || State.BonusGold != 0
         || !State.HasValidChoiceCount()
         || IsMirror(Opponent)) return false;
+    if (PreferredSlot != INDEX_NONE)
+    {
+        const TArray<int32> Priority = FindWornItems(Shop, Opponent, PreferredSlot);
+        if (!Priority.IsEmpty() && !Priority.ContainsByPredicate([&](int32 Index) { return Shop.Catalog[Index].ItemId == State.ItemChoices[0].ItemId; })) return false;
+    }
     for (const FRunItemDefinition& Item : State.ItemChoices)
     {
         if (!Opponent.Members.ContainsByPredicate([&Item](const FPartySnapshotMember& Member) { return Member.EquipmentIds.Contains(Item.ItemId); })) return false;

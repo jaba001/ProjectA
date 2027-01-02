@@ -29,8 +29,10 @@
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunInnTable.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownShops.h"
+#include "Game/Run/RunTownFair.h"
 #include "Game/Run/RunWeaponOrders.h"
 #include "Game/Town/TownBuilding.h"
 #include "UI/Gameplay/GameplayActionButton.h"
@@ -306,6 +308,7 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
             Balance = FText::Format(FText::FromString(TEXT("{0} · HP {1}/{2}")), Balance, FText::AsNumber(Buyer->CurrentHP), FText::AsNumber(BuyerView->MaxHP));
             if (Buyer->CurrentMP >= 0.f) Balance = FText::Format(FText::FromString(TEXT("{0} · MP {1}/{2}")), Balance, FText::AsNumber(Buyer->CurrentMP), FText::AsNumber(BuyerView->MaxMP));
         }
+        if (BuyerView && !BuyerView->CompanionStatus.IsEmpty()) Balance = FText::Join(FText::FromString(TEXT(" · ")), Balance, BuyerView->CompanionStatus);
         ShopBalance->SetText(Balance);
         UGoldInterestTooltipWidget::Refresh(ShopBalance, View, Buyer);
         if (bItemShop)
@@ -337,6 +340,7 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
                 const FText Next = FText::FromString(View.bCanRerollItemShop ? TEXT("리롤하여 새 상품을 확인하거나 나갈 수 있습니다.") : TEXT("리롤할 수 없습니다. 나가기를 선택해 진행할 수 있습니다."));
                 Hint = FText::Format(FText::FromString(TEXT("{0}\n{1} {2}")), Hint, StockHint, Next);
             }
+            if (View.ItemShopState.bBreaksInnPromise) Hint = FText::FromString(TEXT("구매하거나 리롤하면 별과의 약속이 깨집니다."));
             ShopHint->SetText(View.ItemShopState.SchemaVersion == 0 ? NSLOCTEXT("RunItemShop", "LegacyRun", "이전 저장에는 아이템 상점이 적용되지 않습니다. 새 Run에서 이용할 수 있습니다.") : Hint);
         }
         else if (bService) ShopHint->SetText(FText::GetEmpty());
@@ -406,6 +410,14 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
         else if (bItemShop) DisplayMessage = NSLOCTEXT("RunItemShop", "HostLeaves", "본인 골드로 아이템 구매와 리롤을 할 수 있습니다. 상점 나가기는 Host가 결정합니다.");
         else if (bInShop && View.SkillShopState.Revision > 0) DisplayMessage = NSLOCTEXT("RunSkillShop", "HostShopActions", "본인 골드로 스킬 구매, HP 회복과 리롤을 할 수 있습니다. 상점 나가기는 Host가 결정합니다.");
         else DisplayMessage = bInShop ? NSLOCTEXT("RunSkillShop", "HostLeaves", "본인 캐릭터의 스킬과 HP 회복을 구매할 수 있습니다. 상점 나가기는 Host가 결정합니다.") : NSLOCTEXT("RunEncounter", "HostOnly", "Host의 진행을 기다리는 중입니다.");
+    }
+    if (bTownOverview)
+    {
+        const auto* Speaker = View.ResourceViews.FindByPredicate([&](const FRunShopBuyerView& Entry)
+        {
+            return !Entry.CompanionQuote.IsEmpty() && (!View.bPersonalTown || Entry.CharacterId == BuyerCharacterId);
+        });
+        if (Speaker) DisplayMessage = DisplayMessage.IsEmpty() ? Speaker->CompanionQuote : FText::Join(FText::FromString(TEXT("\n")), DisplayMessage, Speaker->CompanionQuote);
     }
     Message->SetText(DisplayMessage);
     Message->SetVisibility(DisplayMessage.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
@@ -498,12 +510,13 @@ void URunEncounterWidget::RefreshItemCard(int32 Index, int32 OfferIndex, const F
     if (Offer.bSold) Blocked = Offer.bPartyOrder ? TEXT("주문 마감") : TEXT("품절");
     else if (View.ItemShopState.SchemaVersion != 1 || !HasShopRevision(View.ItemShopState.Revision)) Blocked = TEXT("이용 불가");
     const FGameplayTag Town = Offer.bPartyOrder ? FGameplayTag() : View.ItemShopState.ActiveTownTag;
-    const int32 TownPrice = Offer.bPartyOrder ? RunWeaponOrders::Price : RunTownShops::Price(Offer.Item, Town);
-    const FShopAction Action = ResolveShopAction(Controller, Buyer, TownPrice, Blocked, Town);
+    const int32 TownPrice = Offer.bPartyOrder ? RunWeaponOrders::Price : RunTownShops::Price(Offer.Item, Town) - Offer.InnDiscount;
+    const FShopAction Action = ResolveShopAction(Controller, Buyer, TownPrice, Blocked, Town, Offer.InnDiscount > 0 && TownPrice == 0);
     Button->Configure(Offer.OfferId, Action.Label);
     ShopNames[Index]->SetText(RunItemPresentation::Name(Offer.Item, View.ItemRarities));
     if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Offer.Item, View.ItemRarities)) ShopNames[Index]->SetColorAndOpacity(Rarity->Color);
-    const FText Price = Offer.bPartyOrder ? FText::Format(FText::FromString(TEXT("파티 주문 · {0}G")), FText::AsNumber(TownPrice)) : RunTownShops::DescribePrice(Offer.Item, Town, Buyer);
+    FText Price = Offer.bPartyOrder ? FText::Format(FText::FromString(TEXT("파티 주문 · {0}G")), FText::AsNumber(TownPrice)) : RunTownShops::DescribePrice(Offer.Item, Town, Buyer);
+    if (Offer.InnDiscount > 0) Price = FText::Format(FText::FromString(TEXT("별 할인 · 본인 {0}G")), FText::AsNumber(TownPrice));
     // Keep every price on one line. The card tooltip lists all skills and their effects.
     // 모든 상품의 가격 줄을 한 줄로 맞추고 전체 스킬과 효과는 카드 툴팁에 표시합니다.
     TArray<FText> SkillNames;
@@ -575,11 +588,14 @@ void URunEncounterWidget::RefreshReroll(const FGameplayViewState& View, const AG
 {
     const FGameplayTag Town = bItemShop ? View.ItemShopState.ActiveTownTag : FGameplayTag();
     const int32 BasePrice = bItemShop ? View.ItemShopState.RerollPrice : View.SkillShopState.RerollPrice;
-    const int32 Price = RunTownEffects::RerollPrice(Buyer, BasePrice, bItemShop);
+    int32 Price = RunTownEffects::RerollPrice(Buyer, BasePrice, bItemShop);
+    const auto* Selected = View.EncounterProgress.FindSelectedOffer();
+    const bool bAllowed = !bItemShop || !Buyer || !Selected
+        || RunTownFair::Shop(*Buyer, Selected->GetResolvedTag(), true, Price);
     const bool bFreeReroll = bItemShop && Price == 0
         && BasePrice > 0;
     const bool bEligible = bItemShop ? View.bCanRerollItemShop : !View.SkillShopState.Offers.IsEmpty() && BasePrice < MAX_int32;
-    const bool bAvailable = bEligible && HasShopRevision(ShopRevision);
+    const bool bAvailable = bAllowed && bEligible && HasShopRevision(ShopRevision);
     const FShopAction Action = ResolveShopAction(Controller, Buyer, Price, bAvailable ? nullptr : TEXT("이용 불가"), Town, bFreeReroll);
     const FName OfferId = bItemShop ? FRunItemShopState::GetRerollOfferId() : FRunSkillShopState::GetRerollOfferId();
     FText Label = bFreeReroll ? FText::FromString(TEXT("리롤 · 무료")) : FText::Format(FText::FromString(TEXT("리롤 · {0}")), RunTownShops::CostText(RunTownShops::GetCost(Town, Price)));
@@ -731,7 +747,20 @@ void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool
             Name->SetText(FText::FromString(View.bPveQuestAvailable ? TEXT("출발 · 퀘스트 없이 PvP") : ReturnText));
         }
         else if (Index == QuestIndex) Name->SetText(FText::FromString(TEXT("용병 길드 · 퀘스트")));
-        else if (Index == InnIndex) Name->SetText(FText::FromString(RunTownServices::IsHotSpring(View.EncounterProgress.TownTag) ? TEXT("온천") : TEXT("여관")));
+        else if (Index == InnIndex)
+        {
+            const bool bBath = RunTownServices::IsHotSpring(View.EncounterProgress.TownTag);
+            const FGuid OwnerId = Controller->GetInventoryCharacterId(View);
+            const FRunShopBuyerView* Owner = View.ResourceViews.FindByPredicate([OwnerId](const FRunShopBuyerView& Entry) { return Entry.CharacterId == OwnerId; });
+            FString Caption = bBath ? TEXT("온천") : TEXT("여관");
+            if (!bBath && Owner
+                && Owner->Inn.Meal.IsValid())
+            {
+                Caption += TEXT(" · ") + RunInnTable::Summary(Owner->Inn);
+            }
+            Name->SetText(FText::FromString(Caption));
+            Name->SetToolTipText(Name->GetText());
+        }
         else if (Index == ChiefIndex) Name->SetText(FText::FromString(TEXT("촌장")));
         else if (Index == SiteIndex)
         {

@@ -276,7 +276,8 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
     const int32 NextNodeIndex = View.CompletedNodes.Num();
     const bool bSnapshotPreview = View.bSnapshotPreview && View.Phase == ERunPhase::Map && View.Nodes.IsValidIndex(NextNodeIndex);
     const bool bSeries = View.PveDifficultyOffers.Num() == 1 && View.PveDifficultyOffers[0].GladiatorRound > 0;
-    const bool bPveChoice = View.Phase == ERunPhase::Map && (bSeries || View.PveDifficultyOffers.Num() == 3)
+    const bool bTrial = View.PveDifficultyOffers.Num() == 1 && !View.PveDifficultyOffers[0].TrialHeading.IsEmpty();
+    const bool bPveChoice = View.Phase == ERunPhase::Map && (bSeries || bTrial || View.PveDifficultyOffers.Num() == 3)
         && View.Nodes.IsValidIndex(NextNodeIndex) && View.AvailableNodes.Contains(View.Nodes[NextNodeIndex].NodeId);
     PveNodeId = bPveChoice ? View.Nodes[NextNodeIndex].NodeId : NAME_None;
     PveDifficultyTags.Reset();
@@ -308,6 +309,7 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
         const FText Difficulty = ProjectALocalization::Content(TEXT("Difficulty.") + Offer.DifficultyTag.ToString() + TEXT(".Name"), Offer.DisplayName);
         FText Heading = FText::Format(FText::FromString(TEXT("난이도 {0}\n{1} · 총 {2}마리")), Difficulty, PveFormationName(Offer.Formation), Offer.EnemyRoster.Num());
         if (bSeries) Heading = FText::Format(FText::FromString(TEXT("{0}경기 · 난이도 {1}\n승리 시 각자 {2}~{3}G")), Offer.GladiatorRound, Difficulty, Offer.GoldMin, Offer.GoldMax);
+        if (bTrial) Heading = Offer.TrialHeading;
         // Keep one portrait per species in order of first appearance, counting every monster in this offer.
         // 이 카드에 등장하는 몬스터를 모두 세고 처음 등장한 순서대로 종마다 초상화를 하나씩 보입니다.
         TMap<FName, int32> KindCounts;
@@ -393,6 +395,11 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
             PveDifficultyTitle->SetText(Offer.GladiatorRound == 1 ? FText::FromString(TEXT("검투사 연전 · 첫 경기")) : Title);
             PveRewardHint->SetText(FText::FromString(TEXT("이어서 싸우면 체력이 유지됩니다. 마을로 돌아가면 전원이 회복되고, 성문을 지나면 연전이 끝납니다.")));
         }
+        if (bTrial)
+        {
+            PveDifficultyTitle->SetText(View.PveDifficultyOffers[0].DisplayName);
+            PveRewardHint->SetText(FText::FromString(TEXT("전투가 끝나면 전원이 회복되고 원래 퀘스트를 다시 선택할 수 있습니다.")));
+        }
         // Losing the last life ends the Run instead of reviving the party.
         // 마지막 목숨을 잃으면 파티가 부활하지 않고 Run이 끝납니다.
         const FText WipeNotice = View.LivesRemaining > 1 ? NSLOCTEXT("RunMap", "WipeSpendsLife", "전멸하면 목숨 1개를 잃습니다.") : FText::FromString(TEXT("마지막 목숨이라 전멸하면 Run이 끝납니다."));
@@ -403,7 +410,8 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
             : FText::FromString(TEXT("호스트가 토벌 퀘스트를 고르고 있습니다."));
         // The panel fits one message line, so the tally replaces the longer voting guide.
         // 패널에는 안내가 한 줄만 들어가므로 투표 현황이 있으면 긴 투표 안내 대신 표시합니다.
-        if (bVote && !View.FlowMessage.IsEmpty()) PveDifficultyMessage->SetText(FText::Format(FText::FromString(TEXT("{0} · 모두 투표하면 출발합니다.")), View.FlowMessage));
+        if (bTrial) PveDifficultyMessage->SetText(FText::FromString(TEXT("패배해도 목숨이 줄지 않습니다.")));
+        else if (bVote && !View.FlowMessage.IsEmpty()) PveDifficultyMessage->SetText(FText::Format(FText::FromString(TEXT("{0} · 모두 투표하면 출발합니다.")), View.FlowMessage));
         else PveDifficultyMessage->SetText(View.FlowMessage.IsEmpty() ? HostMessage : FText::Format(FText::FromString(TEXT("{0}\n{1}")), HostMessage, View.FlowMessage));
     }
     if (!NodeList) return;

@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatAIPlanning.h"
+#include "Game/Run/RunFirearms.h"
 #include "Combat/Library/CombatCollisionPolicy.h"
 #include "Combat/Round/CombatPlanValidator.h"
 #include "Combat/Round/CombatSkillExecutor.h"
@@ -308,6 +309,10 @@ namespace
             if (Context.Rules.Contains(SkillDefensive) && HealthRatio(Entry.Unit) <= CombatAIPlanning::AllyDangerRatio) Narrow([UnitIndex](const FTargetCandidate& Candidate) { return Candidate.Index == UnitIndex; });
             Score = [&View](const FTargetCandidate& Candidate) { return static_cast<double>(HealthRatio(View.Units[Candidate.Index].Unit)); };
         }
+        else if (RunFirearms::PrefersFarthest(Skill.EffectTags))
+        {
+            Score = [&](const FTargetCandidate& Candidate) { return -Distance(Candidate); };
+        }
         else
         {
             if (Context.Rules.Contains(SkillAreaThree)
@@ -329,6 +334,36 @@ namespace
                 else if (Rule == FilterHealer) Narrow([&](const FTargetCandidate& Candidate) { return HasSkillMatching(State, View.Units[Candidate.Index], [](const FCombatRoundSkill& Other) { return Other.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal); }); });
                 else if (Rule == FilterLastAttacker && Context.LastAttacker) Narrow([&](const FTargetCandidate& Candidate) { return Context.LastAttacker(UnitIndex) == View.Units[Candidate.Index].UnitId; });
                 else if (Rule == FilterNoStatus) Narrow([&](const FTargetCandidate& Candidate) { return CombatStatusRules::CountAilments(View.Units[Candidate.Index].Statuses) == 0; });
+                else if (Rule == FilterShielded) Narrow([&](const FTargetCandidate& Candidate) { return Attribute(Unit(Candidate), &UAS_Unit::GetShield) > 0.f; });
+                else if (Rule == FilterNearby) Narrow([&](const FTargetCandidate& Candidate) { return Distance(Candidate) <= FMath::Square(300.0); });
+                else if (Rule == FilterOpenShot)
+                {
+                    Narrow([&](const FTargetCandidate& Candidate)
+                    {
+                        const FVector End = Unit(Candidate)->GetActorLocation();
+                        for (const auto& Other : View.Units)
+                        {
+                            if (Other.bEnemy == Entry.bEnemy || !IsValid(Other.Unit)
+                                || Other.Unit == Unit(Candidate) || !Other.Unit->IsUnitAlive()) continue;
+                            if (FMath::PointDistToSegment(Other.Unit->GetActorLocation(), Origin, End) <= 35.f + Skill.ProjectileRadius) return false;
+                        }
+                        return true;
+                    });
+                }
+                else if (Rule == FilterApproaching) Narrow([&](const FTargetCandidate& Candidate) { return View.Units[Candidate.Index].ActionPhase == ECombatRoundActionPhase::Approaching; });
+                else if (Rule == FilterUnpoisoned)
+                {
+                    Narrow([&](const FTargetCandidate& Candidate) { return !CombatStatusRules::Has(View.Units[Candidate.Index].Statuses, ProjectACombatTags::Status_Poisoned); });
+                }
+                else if (Rule == FilterUnburned)
+                {
+                    Narrow([&](const FTargetCandidate& Candidate) { return !CombatStatusRules::Has(View.Units[Candidate.Index].Statuses, ProjectACombatTags::Status_Burning); });
+                }
+                else if (Rule == FilterBleeding || Rule == FilterBurning)
+                {
+                    const FGameplayTag Status = Rule == FilterBleeding ? ProjectACombatTags::Status_Bleeding.GetTag() : ProjectACombatTags::Status_Burning.GetTag();
+                    Narrow([&](const FTargetCandidate& Candidate) { return CombatStatusRules::Has(View.Units[Candidate.Index].Statuses, Status); });
+                }
                 else if (Rule == FilterPoisoned
                     || Rule == FilterShocked
                     || Rule == FilterChilled)
@@ -407,7 +442,9 @@ namespace
             if (Context.Rules.Contains(SortLowestHealth)) Score = [&](const FTargetCandidate& Candidate) { return static_cast<double>(Attribute(Unit(Candidate), &UAS_Unit::GetHP)); };
             else if (Context.Rules.Contains(SortHighestHealth)) Score = [&](const FTargetCandidate& Candidate) { return -static_cast<double>(Attribute(Unit(Candidate), &UAS_Unit::GetHP)); };
             else if (Context.Rules.Contains(SortFarthest)) Score = [&](const FTargetCandidate& Candidate) { return -Distance(Candidate); };
+            else if (Context.Rules.Contains(SortNearest)) Score = Distance;
             else if (Context.Rules.Contains(SortHighestIntelligence)) Score = [&](const FTargetCandidate& Candidate) { return -static_cast<double>(Attribute(Unit(Candidate), &UAS_Unit::GetIntelligence)); };
+            else if (Context.Rules.Contains(SortHighestStrength)) Score = [&](const FTargetCandidate& Candidate) { return -static_cast<double>(Attribute(Unit(Candidate), &UAS_Unit::GetStrength)); };
             else if (Context.Rules.Contains(SortHighestPower)) Score = [&](const FTargetCandidate& Candidate) { return -static_cast<double>(FMath::Max(Attribute(Unit(Candidate), &UAS_Unit::GetStrength), Attribute(Unit(Candidate), &UAS_Unit::GetIntelligence))); };
             else if (Context.Rules.Contains(SortMostCrowded))
             {

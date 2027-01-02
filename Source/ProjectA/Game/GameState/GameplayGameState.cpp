@@ -11,6 +11,13 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunWeaponOrders.h"
 #include "Game/Run/RunTownServices.h"
+#include "Game/Run/RunCompanions.h"
+#include "Game/Run/RunTownMiddleEvents.h"
+#include "Game/Run/RunTownRituals.h"
+#include "Game/Run/RunFixedEvents.h"
+#include "Game/Run/RunInnTable.h"
+#include "Game/Run/RunTownEarlyEvents.h"
+#include "Game/Run/RunTownShops.h"
 #include "Game/Run/RunTownPairs.h"
 #include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownThemeDataAsset.h"
@@ -77,6 +84,22 @@ namespace
         View.ActiveTownTag = Source.ActiveTownTag;
         View.ActiveItemQuery = Source.ActiveItemQuery;
         View.ActiveStockPolicyVersion = Source.ActiveStockPolicyVersion;
+        if (!Owner.IsValid() && !Run.UsesPersonalTown())
+        {
+            const auto* Buyer = Run.GetPartyMembers().FindByPredicate([](const auto& Member) { return Member.bCreated && Member.bPlayerControlled; });
+            if (Buyer) Owner = Buyer->CharacterId;
+        }
+        const auto* Seat = Run.GetTargetRunState().InnTable.Seats.Find(Owner);
+        const auto* Shop = Progress.FindSelectedOffer();
+        if (Seat && Shop && Shop->IsItemShop())
+        {
+            if (Seat->ExtraShop == Shop->EncounterId) View.Offers.Append(Seat->ExtraStock);
+            View.bBreaksInnPromise = RunInnTable::FamilyShop(Seat->Active, Shop->GetResolvedTag());
+            if (Seat->bCoupon && RunInnTable::FamilyShop(Seat->Chosen, Shop->GetResolvedTag()))
+            {
+                for (auto& Offer : View.Offers) if (!Offer.bSold) Offer.InnDiscount = FMath::Min(2, RunTownShops::Price(Offer.Item, Source.ActiveTownTag));
+            }
+        }
         RunWeaponOrders::AppendCards(Source, Progress, View.Offers);
         if (!Run.UsesPersonalTown() || Owner.IsValid())
         {
@@ -111,6 +134,25 @@ FGameplayPersonalView FGameplayPersonalView::FromRun(URunStateSubsystem* Run, FG
         View.ItemShopState = BuildShopView(*Run, View.CharacterId);
         View.bCanRerollItemShop = Run->CanShowItemShopReroll();
         View.ServiceRevision = Run->GetRecoveryState().Revision;
+        if (Run->GetPhase() == ERunPhase::EncounterChoice)
+        {
+            const auto* Member = Run->GetPartyMembers().FindByPredicate([&](const auto& Entry) { return Entry.CharacterId == View.CharacterId; });
+            if (Member)
+            {
+                const auto& Target = Run->GetTargetRunState();
+                const auto& Progress = Run->GetEncounterProgress();
+                View.Inn = RunInnTable::Menu(Target, Progress, *Member);
+                const int32 Completed = Run->GetCompletedNodes().Num();
+                const int32 Visit = RunTownServices::VisitNumber(Completed);
+                const auto Situation = RunTownEncounters::MakeSituation(Target, Progress.TownTag, Completed);
+                for (const auto* Event : RunTownEncounters::FindInTown(Progress.TownTag))
+                {
+                    if (!RunTownMiddleEvents::UsesStock(*Event)) continue;
+                    auto& Menu = View.StockEvents.Add_GetRef(RunTownEncounters::MakeView(Target.TownEncounter, *Event, Member->CharacterId, Visit, Situation));
+                    RunTownMiddleEvents::Fill(*Run, Menu, *Event, *Member, Visit);
+                }
+            }
+        }
         View.Reward = Run->GetGoldRewardState();
     });
     return View;
@@ -124,6 +166,16 @@ void FGameplayPersonalView::ApplyTo(FGameplayViewState& View) const
     View.ItemShopState = ItemShopState;
     View.bCanRerollItemShop = bCanRerollItemShop;
     View.RecoveryState.Revision = ServiceRevision;
+    for (auto& Resource : View.ResourceViews)
+    {
+        if (Resource.CharacterId != CharacterId) continue;
+        Resource.Inn = Inn;
+        for (auto& Menu : Resource.Encounters)
+        {
+            const auto* PrivateMenu = StockEvents.FindByPredicate([&](const auto& Row) { return Row.EncounterId == Menu.EncounterId && Row.Uses == Menu.Uses; });
+            if (PrivateMenu) Menu = *PrivateMenu;
+        }
+    }
     // The party may already have left town when an older personal view is still shown.
     // 개인 화면이 갱신되기 전에 파티가 먼저 마을을 떠났을 수 있습니다.
     if (View.Phase != ERunPhase::EncounterChoice) return;
@@ -270,10 +322,24 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 Resource.MaxHP = Profession.MaxHP;
                 Resource.MaxMP = static_cast<float>(Profession.MaxMP);
                 Resource.BathCount = Run->GetTargetRunState().BathCount(Member.CharacterId, Visit);
+                Resource.CompanionStatus = RunCompanions::Status(Run->GetTargetRunState(), Member);
+                if (EncounterState.Robot.Owner == Member.CharacterId && EncounterState.Robot.Body.bAwake
+                    && EncounterState.Robot.Awakening == Visit)
+                {
+                    Resource.CompanionQuote = FText::FromString(TEXT("질문이 있습니다. 저는 부서지면 수리하면 됩니다. 하지만 주인님은 어떻게 수리합니까?"));
+                }
                 Resource.HotSpringStacks = Run->GetTargetRunState().HotSpringStacks(Member.CharacterId);
+                if (!View.bPersonalTown && View.Phase == ERunPhase::EncounterChoice
+                    && Member.bPlayerControlled) Resource.Inn = RunInnTable::Menu(Run->GetTargetRunState(), View.EncounterProgress, Member);
                 for (const RunTownEncounters::FEncounter* Encounter : Encounters)
                 {
                     auto& VisitView = Resource.Encounters.Add_GetRef(RunTownEncounters::MakeView(EncounterState, *Encounter, Member.CharacterId, Visit, Situation));
+                    RunFixedEvents::Preview(*Run, VisitView, *Encounter, Member, Visit);
+                    RunTownEarlyEvents::Fill(*Run, *Encounter, Member, Visit, VisitView);
+                    if (View.bPersonalTown && RunTownMiddleEvents::UsesStock(*Encounter)) VisitView.Last = FRunTownEncounterRecord();
+                    else if (RunTownMiddleEvents::Handles(*Encounter)) RunTownMiddleEvents::Fill(*Run, VisitView, *Encounter, Member, Visit);
+                    if (Encounter->Mode == RunTownEncounters::EMode::DragonTrial && Member.OwnerAccountId != Run->GetRunIdentity().HostAccountId) VisitView.Remaining = 0;
+                    if (RunTownRituals::IsRitual(Encounter->Mode)) RunTownRituals::Fill(*Run, VisitView, EncounterState, Encounter->Mode, View.PartyMembers, Member, Visit);
                     if (Encounter->bPairTarget) RunTownPairs::FillView(VisitView, EncounterState, *Encounter, Member, View.PartyMembers, Run->GetParticipation().HumanParticipants, Visit);
                 }
                 FRunPartyPortraitView& Portrait = View.SnapshotPartyPortraits.AddDefaulted_GetRef();

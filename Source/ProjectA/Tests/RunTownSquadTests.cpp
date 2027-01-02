@@ -63,7 +63,7 @@ bool FRunTownSquadCardsTest::RunTest(const FString& Parameters)
     if (!Load(*this, State, 0)) return false;
     // Totals and damage follow the table in TOWNS.md.
     // 총 체력과 피해는 TOWNS.md의 표를 따릅니다.
-    constexpr float HighHP[] = {150.f, 440.f, 550.f, 660.f, 770.f, 880.f, 990.f, 1100.f, 1210.f, 1320.f};
+    constexpr float HighHP[] = {150.f, 250.f, 310.f, 370.f, 430.f, 490.f, 550.f, 610.f, 670.f, 730.f};
     constexpr float HighBase[] = {2.f, 2.f, 2.f, 2.f, 2.f, 2.5f, 2.5f, 3.f, 3.f, 4.f};
     TSet<TPair<FGameplayTag, int32>> Seen;
     for (int32 Stage = 0; Stage < 10; ++Stage)
@@ -111,7 +111,7 @@ bool FRunTownSquadCardsTest::RunTest(const FString& Parameters)
                     if (!FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&Battle[Index], &Offer.EnemyRoster[Index], 0)) return TestTrue(Context + TEXT("의 전투 능력치가 카드와 같다"), false);
                 }
                 const int32 Count = Battle.Num();
-                const float Damage = Card == 2 ? 1.f : State.PveDifficulty.Rules[Card].DamageScaleByGroup[Stage];
+                const float Damage = Card == 2 ? 0.72f + 0.02f * Stage : State.PveDifficulty.Rules[Card].DamageScaleByGroup[Stage];
                 float Correction = 1.f;
                 if (Count == 1) Correction = Card == 2 ? 1.2f + 0.15f * (HighBase[Stage] - 2.f) : 1.2f;
                 else if (Count >= 5) Correction = Card == 2 ? 1.25f * HighBase[Stage] / Count : (Count >= 9 ? 20.f / (Count * Count) : 2.5f / Count);

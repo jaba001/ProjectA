@@ -5,26 +5,10 @@
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Controller/GameplayPlayerController.h"
-#include "Game/Run/RunTownEffects.h"
+#include "Game/Run/RunInnTable.h"
 #include "Game/Run/RunTownServices.h"
 #include "ProjectA.h"
 #include "UI/Theme/DemonicUITheme.h"
-
-namespace
-{
-    FText DescribeRecovery(const RunTownServices::FInnService& Inn)
-    {
-        const auto Part = [](const TCHAR* Stat, float Ratio)
-        {
-            return Ratio >= 1.f ? FString::Printf(TEXT("%s 전부"), Stat) : FString::Printf(TEXT("최대 %s의 %g%%"), Stat, Ratio * 100.f);
-        };
-        if (Inn.HP > 0.f && Inn.HP < 1.f && Inn.HP == Inn.MP) return FText::FromString(FString::Printf(TEXT("최대 HP와 MP의 %g%%씩 회복"), Inn.HP * 100.f));
-        TArray<FString> Parts;
-        if (Inn.HP > 0.f) Parts.Add(Part(TEXT("HP"), Inn.HP));
-        if (Inn.MP > 0.f) Parts.Add(Part(TEXT("MP"), Inn.MP));
-        return FText::FromString(FString::Join(Parts, TEXT(", ")) + TEXT(" 회복"));
-    }
-}
 
 void UTownInnWidget::NativeOnInitialized()
 {
@@ -43,6 +27,8 @@ void UTownInnWidget::NativeOnInitialized()
 void UTownInnWidget::NativeOnDeactivated()
 {
     RestoreInn();
+    Choices.Reset();
+    Table = {};
     Super::NativeOnDeactivated();
 }
 
@@ -72,48 +58,21 @@ void UTownInnWidget::RefreshService(const FGameplayViewState& View)
     Mana->SetText(FText::Format(FText::FromString(TEXT("MP  {0} / {1}")), FText::AsNumber(Guest->CurrentMP), FText::AsNumber(Resources->MaxMP)));
     const bool bWaiting = Controller->IsTownServicePending();
     const bool bCanUse = Controller->CanChangeEquipment(View, Id);
-    if (RunTownServices::IsHotSpring(View.EncounterProgress.TownTag))
+    if (Choices.ContainsByPredicate([&](int32 Index)
+    {
+        return !Resources->Inn.Options.IsValidIndex(Index) || Table.Options[Index].Selection != Resources->Inn.Options[Index].Selection;
+    })) Choices.Reset();
+    Table = Resources->Inn;
+    bTableReady = bCanUse && !bWaiting;
+    if (RunTownServices::IsHotSpring(View.EncounterProgress.TownTag) && Choices.IsEmpty())
     {
         RefreshBath(*Guest, *Resources, bWaiting, bCanUse);
+        if (UWidget* Ribbon = GetWidgetFromName(TEXT("MeditationRibbon"))) Ribbon->SetVisibility(Table.Options.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+        if (!Table.Options.IsEmpty()) ShowRow(1, TEXT("정산"), Table.Options[0].Label, TEXT("확인"), true);
         return;
     }
     RestoreInn();
-    const bool bAvailable = bCanUse && !bWaiting;
-    bool bNeedsRecovery = false;
-    bool bCanPay = false;
-    // Prices and recovery text come from INN_SERVICES.csv, so the layout keeps only placeholder copy.
-    // 요금과 회복 문구는 INN_SERVICES.csv에서 가져오므로 배치 에셋의 문구는 자리 표시만 합니다.
-    auto ShowPrice = [&](ETownService Service, UButton* Button, UTextBlock* Label, FName Title, FName Description)
-    {
-        const RunTownServices::FInnService* Inn = RunTownServices::FindInn(Service);
-        const int32 Price = Inn ? Inn->Price : 0;
-        const auto Amount = RunTownServices::Recovery(Service, *Guest, Resources->MaxHP, Resources->MaxMP);
-        bNeedsRecovery |= Amount.HasEffect();
-        bCanPay |= Amount.HasEffect() && Guest->Gold >= Price;
-        Button->SetIsEnabled(bAvailable && Inn && Amount.HasEffect()
-            && Guest->Gold >= Price);
-        Label->SetText(Inn ? FText::Format(FText::FromString(TEXT("{0}G")), FText::AsNumber(Price)) : FText::FromString(TEXT("-")));
-        if (!Inn) return;
-        if (UTextBlock* Text = Cast<UTextBlock>(GetWidgetFromName(Title))) Text->SetText(FText::FromString(Inn->Name));
-        if (UTextBlock* Text = Cast<UTextBlock>(GetWidgetFromName(Description))) Text->SetText(DescribeRecovery(*Inn));
-    };
-    ShowPrice(ETownService::Rest, Button_Rest, RestPrice, TEXT("RestTitle"), TEXT("RestDescription"));
-    ShowPrice(ETownService::Meditation, Button_Meditation, MeditationPrice, TEXT("MeditationTitle"), TEXT("MeditationDescription"));
-    ShowPrice(ETownService::Treatment, Button_Treatment, TreatmentPrice, TEXT("TreatmentTitle"), TEXT("TreatmentDescription"));
-    const bool bCapped = Guest->PaidHP > 0;
-    const FText Limit = FText::AsNumber(FMath::FloorToInt32(RunTownEffects::RecoveryLimit(*Guest, Resources->MaxHP)));
-    if (UTextBlock* Rule = Cast<UTextBlock>(GetWidgetFromName(TEXT("InnRule"))))
-    {
-        Rule->SetText(bCapped
-            ? FText::Format(FText::FromString(TEXT("체력으로 낸 HP {0}만큼 회복 상한이 낮아졌습니다.\n다음 전투가 시작되기 전까지 HP {1}까지만 회복합니다.")), FText::AsNumber(Guest->PaidHP), Limit)
-            : FText::FromString(TEXT("본인만 회복합니다. 이용 횟수에는 제한이 없습니다.")));
-    }
-    const TCHAR* Status = TEXT("원하는 회복 방법을 선택하세요.");
-    if (bWaiting) Status = TEXT("회복 중입니다.");
-    else if (!bAvailable) Status = TEXT("지금은 여관을 이용할 수 없습니다.");
-    else if (!bNeedsRecovery) Status = bCapped ? TEXT("지금 회복할 수 있는 만큼 모두 회복했습니다.") : TEXT("생명력과 마나가 모두 가득 찼습니다.");
-    else if (!bCanPay) Status = TEXT("골드가 부족합니다.");
-    InnStatus->SetText(FText::FromString(Status));
+    ShowTable();
 }
 
 void UTownInnWidget::SetBathLabel(FName Name, const FText& Text)
@@ -185,25 +144,116 @@ void UTownInnWidget::RestoreInn()
     DisplayedBathCount = INDEX_NONE;
 }
 
+void UTownInnWidget::ShowRow(int32 Row, const FString& Title, const FString& Body, const FString& Action, bool bEnabled, const FString& Tip)
+{
+    UButton* Buttons[] = {Button_Rest.Get(), Button_Meditation.Get(), Button_Treatment.Get()};
+    UTextBlock* Labels[] = {RestPrice.Get(), MeditationPrice.Get(), TreatmentPrice.Get()};
+    const TCHAR* Keys[] = {TEXT("Rest"), TEXT("Meditation"), TEXT("Treatment")};
+    const FString Prefix(Keys[Row]);
+    SetBathLabel(FName(*(Prefix + TEXT("Title"))), FText::FromString(Title));
+    SetBathLabel(FName(*(Prefix + TEXT("Description"))), FText::FromString(Body));
+    Labels[Row]->SetText(FText::FromString(Action));
+    Buttons[Row]->SetIsEnabled(bTableReady && bEnabled);
+    Buttons[Row]->SetToolTipText(FText::FromString(Tip.IsEmpty() ? Body : Tip));
+}
+
+void UTownInnWidget::ShowTable()
+{
+    SetBathLabel(TEXT("InnTitle"), FText::FromString(TEXT("여관의 식탁")));
+    if (Choices.IsEmpty())
+    {
+        const auto Payments = Table.Options.FilterByPredicate([](const auto& Entry) { return Entry.Selection.Action != ERunInnAction::Dine; });
+        const FString Rule = Table.bPrepaid ? TEXT("선결제 또는 휴식권 · 한 자리 무료") : TEXT("한 사람에 한 자리 · 확정할 때 1G");
+        SetBathLabel(TEXT("InnRule"), FText::FromString(Rule + TEXT("\n선택 전에 장비와 약속 조건을 확인하세요.")));
+        const FString Food = RunInnTable::Name(Table.Meal);
+        const FString Label = Payments.IsEmpty() ? Food : Table.bUsed ? Payments[0].Label : Food + TEXT(" · 정산 가능");
+        ShowRow(0, Table.bUsed && !Payments.IsEmpty() ? TEXT("정산") : TEXT("요리"), Label, TEXT("확인"), !Table.Options.IsEmpty());
+        auto ShowGuest = [&](int32 Row, FGameplayTag Guest)
+        {
+            TArray<FString> Options;
+            for (const auto& Entry : RunInnTable::Guests())
+            {
+                if (Guest != Entry.Tag) continue;
+                for (const auto& Offer : Entry.Options) Options.Add(Offer.Name);
+            }
+            const FString Names = FString::Join(Options, TEXT(" / "));
+            ShowRow(Row, RunInnTable::Name(Guest), Names, TEXT("합석"), !Table.bUsed && Guest.IsValid());
+        };
+        ShowGuest(1, Table.Trade);
+        ShowGuest(2, Table.Story);
+        InnStatus->SetText(FText::FromString(Table.Status.IsEmpty() ? TEXT("둘러보거나 나가는 것은 무료입니다.") : Table.Status));
+        return;
+    }
+    const FRunInnOptionView& Option = Table.Options[Choices[Cursor]];
+    const FString Price = Option.Selection.Action != ERunInnAction::Dine ? TEXT("정산") : Table.bPrepaid ? TEXT("무료") : TEXT("1G");
+    const FString Full = Option.Label + TEXT("\n") + Option.Detail;
+    const FString Pages = FString::Printf(TEXT("%d / %d"), Cursor + 1, Choices.Num());
+    SetBathLabel(TEXT("InnRule"), FText::FromString(Option.Detail.Left(36) + TEXT("\n") + Option.Detail.Mid(36, 36)));
+    ShowRow(0, Price, Option.Label, TEXT("확정"), Option.Blocked.IsEmpty(), Full);
+    ShowRow(1, Pages, Option.Detail.Len() > 72 ? Option.Detail.Mid(72, 27) : TEXT("다른 제안과 대상 보기"), TEXT("다음"), Choices.Num() > 1, Full);
+    ShowRow(2, TEXT("취소"), TEXT("처음으로 돌아갑니다."), TEXT("뒤로"), true);
+    InnStatus->SetText(FText::FromString(Option.Blocked.IsEmpty() ? TEXT("확정 전에는 비용이 들지 않습니다. 버튼 위에 마우스를 올리면 전체 조건을 봅니다.") : Option.Blocked));
+}
+
+void UTownInnWidget::Choose(int32 Row)
+{
+    if (!bTableReady) return;
+    if (Choices.IsEmpty())
+    {
+        for (int32 Index = 0; Index < Table.Options.Num(); ++Index)
+        {
+            const auto& Pick = Table.Options[Index].Selection;
+            const bool bSettle = Pick.Action != ERunInnAction::Dine;
+            int32 Group = 0;
+            if (!bSettle && Pick.Option.MatchesTag(Table.Trade)) Group = 1;
+            else if (!bSettle && Pick.Option.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Guest")))) Group = 2;
+            if (Group == (DisplayedBathCount == INDEX_NONE ? Row : 0)) Choices.Add(Index);
+        }
+        if (Choices.IsEmpty()) return;
+        Cursor = 0;
+        RestoreInn();
+    }
+    else if (Row == 0)
+    {
+        const auto Option = Table.Options[Choices[Cursor]];
+        if (!Option.Blocked.IsEmpty()) return;
+        Choices.Reset();
+        if (auto* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestTownService(ETownService::InnTable, 0, Option.Selection);
+        return;
+    }
+    else if (Row == 1) Cursor = (Cursor + 1) % Choices.Num();
+    else
+    {
+        Leave();
+        return;
+    }
+    ShowTable();
+}
+
 void UTownInnWidget::Rest()
 {
     auto* Controller = GetOwningPlayer<AGameplayPlayerController>();
     if (!Controller || !Button_Rest->GetIsEnabled()) return;
-    if (DisplayedBathCount == INDEX_NONE) Controller->RequestTownService(ETownService::Rest);
+    if (DisplayedBathCount == INDEX_NONE) Choose(0);
     else Controller->RequestTownService(ETownService::HotSpring, DisplayedBathCount);
 }
 
 void UTownInnWidget::Meditation()
 {
-    if (auto* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestTownService(ETownService::Meditation);
+    Choose(1);
 }
 
 void UTownInnWidget::Treatment()
 {
-    if (auto* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestTownService(ETownService::Treatment);
+    Choose(2);
 }
 
 void UTownInnWidget::Leave()
 {
-    DeactivateWidget();
+    if (Choices.IsEmpty()) DeactivateWidget();
+    else
+    {
+        Choices.Reset();
+        if (auto* Controller = GetOwningPlayer<AGameplayPlayerController>()) RefreshService(Controller->GetCurrentViewState());
+    }
 }

@@ -575,6 +575,17 @@ struct PROJECTA_API FCombatRoundUnitView
     UPROPERTY(BlueprintReadOnly)
     bool bEnemy = false;
 
+    // Companions use their own combat ID and retain the summoner's ID even when changing teams.
+    // 동반자는 별도 전투 ID를 가지며 진영이 바뀌어도 소환자의 ID를 유지합니다.
+    UPROPERTY(BlueprintReadOnly)
+    int32 CompanionOf = INDEX_NONE;
+
+    UPROPERTY(BlueprintReadOnly)
+    FGameplayTag CompanionTag;
+
+    UPROPERTY(BlueprintReadOnly)
+    bool bTurned = false;
+
     UPROPERTY(BlueprintReadOnly)
     TObjectPtr<AUnitBase> Unit = nullptr;
 
@@ -624,6 +635,9 @@ struct PROJECTA_API FCombatRoundUnitView
     // 유닛이 고치에서 나올 때까지 남은 초이며 고치가 없으면 0입니다.
     UPROPERTY(BlueprintReadOnly)
     int32 SealSeconds = 0;
+
+    UPROPERTY(BlueprintReadOnly)
+    int32 ShadowSeconds = 0;
 
     // Instant stuns do not occupy a stack in Statuses. Only the server knows when the action lock expires.
     // 즉시 적용되는 스턴은 상태 수치로 남지 않으며 행동 제한의 종료는 서버가 판정합니다.

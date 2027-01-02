@@ -10,6 +10,7 @@
 #include "Game/Run/RunPvpMatchTypes.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunTownEncounters.h"
+#include "Game/Run/RunInnTypes.h"
 #include "Game/Snapshot/PartySnapshotTypes.h"
 #include "TargetRunTypes.generated.h"
 
@@ -199,6 +200,9 @@ struct PROJECTA_API FRunTargetState
     // 퀘스트 복귀와 후반 마을 재방문을 구분하도록 마지막 온천 이용 구간을 보관합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame)
     int32 InnVisit = 0;
+
+    UPROPERTY(SaveGame)
+    FRunInnTable InnTable;
 
     UPROPERTY(SaveGame)
     TMap<FGuid, FRunHotSpringGuest> HotSpringGuests;

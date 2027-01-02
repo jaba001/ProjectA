@@ -2,6 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
+#include "Game/Run/RunTownContractsTypes.h"
+#include "Game/Run/RunDragonTrial.h"
+#include "Game/Run/RunNoonDuel.h"
+#include "Game/Run/RunCompanions.h"
+#include "Game/Run/RunRobotTypes.h"
+#include "Game/Run/RunTownMiddleTypes.h"
+#include "Game/Run/RunRitualTypes.h"
 #include "RunTownEncounters.generated.h"
 
 class URunSaveGame;
@@ -136,6 +143,15 @@ struct PROJECTA_API FRunTownEncounterRecord
     int32 Roll = 0;
 
     UPROPERTY(SaveGame)
+    FGuid FairItem;
+
+    UPROPERTY(SaveGame)
+    FGuid ReturnHelmet;
+
+    UPROPERTY(SaveGame)
+    bool bFairContinue = false;
+
+    UPROPERTY(SaveGame)
     int32 RecoveryPercent = 0;
 
     UPROPERTY(SaveGame)
@@ -155,6 +171,27 @@ struct PROJECTA_API FRunTownEncounterRecord
 
     UPROPERTY(SaveGame)
     bool bWorkshopSaleLocked = false;
+
+    UPROPERTY(SaveGame)
+    bool bFailedChoice = false;
+
+    UPROPERTY(SaveGame)
+    bool bSavedFood = false;
+
+    UPROPERTY(SaveGame)
+    bool bWebBroken = false;
+
+    UPROPERTY(SaveGame)
+    TArray<FName> EarlyGoods;
+
+    UPROPERTY(SaveGame)
+    bool bEarlySpent = false;
+
+    UPROPERTY(SaveGame)
+    FName FixedPrize;
+
+    UPROPERTY(SaveGame)
+    int32 RestVisit = 0;
 
     UPROPERTY(SaveGame)
     FRunTownEncounterCommand WorkshopClaim;
@@ -237,6 +274,37 @@ struct PROJECTA_API FRunTownEncounterState
 
     UPROPERTY(SaveGame)
     TArray<FRunTownPairConsent> PairConsents;
+
+    UPROPERTY(SaveGame)
+    TArray<FRunFutureOffer> FutureOffers;
+
+    UPROPERTY(SaveGame)
+    FRunCaravanCrate Crate;
+
+    UPROPERTY(SaveGame)
+    TArray<FRunDragonTrial> DragonTrials;
+
+    UPROPERTY(SaveGame)
+    TArray<FRunNoonDuel> Duels;
+
+    UPROPERTY(SaveGame)
+    TArray<FRunSoulstone> Souls;
+
+    UPROPERTY(SaveGame)
+    TArray<FRunMirrorBuild> Mirrors;
+
+    UPROPERTY(SaveGame)
+    FRunOrcHire Orc;
+
+    UPROPERTY(SaveGame)
+    FRunRobotState Robot;
+
+    UPROPERTY(SaveGame)
+    TArray<FRunMiddlePlay> Middle;
+
+    UPROPERTY(SaveGame)
+    TArray<FRunMiddleStock> PreviousStocks;
+
     // Co-op gives every character its own uses, even of encounters a single-player party shares.
     // 협동은 싱글플레이 파티가 공유하는 인카운터도 캐릭터마다 횟수를 따로 셉니다.
     UPROPERTY(SaveGame)
@@ -255,6 +323,27 @@ struct PROJECTA_API FRunTownEncounterView
 
     UPROPERTY()
     TArray<FName> VisibleOptions;
+
+    UPROPERTY()
+    TArray<int32> RobotCosts;
+
+    UPROPERTY()
+    TArray<FText> EarlyOffers;
+
+    UPROPERTY()
+    FText FixedPreview;
+
+    UPROPERTY()
+    int32 BellTone = 0;
+
+    UPROPERTY()
+    bool bReplacingRobot = false;
+
+    UPROPERTY()
+    TArray<FRunRitualOption> Rituals;
+
+    UPROPERTY()
+    FText MiddleNotice;
 
     UPROPERTY()
     int32 Uses = 0;
@@ -279,6 +368,12 @@ struct PROJECTA_API FRunTownEncounterView
 
     UPROPERTY()
     TArray<FRunTownPairView> Pairs;
+
+    UPROPERTY()
+    TArray<FRunFutureOffer> FutureOffers;
+
+    UPROPERTY()
+    int32 CrateAge = INDEX_NONE;
 };
 
 namespace RunTownEncounters
@@ -298,7 +393,23 @@ namespace RunTownEncounters
         Mirage,
         Spring,
         Exchange,
-        Forge
+        Forge,
+        Inscribe,
+        Fair,
+        Pearl,
+        Engine,
+        Extract,
+        Soul,
+        Mirror,
+        Borrow,
+        Repay,
+        Carry,
+        OpenCrate,
+        DragonTrial,
+        NoonDuel,
+        LakeWeapon,
+        GiantFeast,
+        Weave
     };
 
     struct FOption
@@ -317,6 +428,11 @@ namespace RunTownEncounters
         int32 Gold = 0;
         TArray<FGameplayTag> Rarities;
         FGameplayTag Effect;
+        FGameplayTag Companion;
+        FGameplayTag Robot;
+        FGameplayTag Fixed;
+        FGameplayTag Middle;
+        FGameplayTag Early;
         TArray<int32> WinningFaces;
     };
 

@@ -13,6 +13,7 @@ class PROJECTA_API UProjectATextBlock : public UTextBlock
 
 public:
     void EnableStatusIcons(UTextBlock* InHelp = nullptr);
+    void EnableItemLabel() { bItemLabel = true; }
     static bool ContainsStatus(const FText& Text);
     static bool MakeStatusBrush(const FString& Name, float Size, FSlateBrush& Brush);
     virtual void ReleaseSlateResources(bool bReleaseChildren) override;
@@ -24,6 +25,7 @@ protected:
     virtual void SynchronizeProperties() override;
 
 private:
+    bool bItemLabel = false;
     TWeakObjectPtr<UTextBlock> Help;
     UPROPERTY(Transient)
     TObjectPtr<UTexture2D> StatusSheet;

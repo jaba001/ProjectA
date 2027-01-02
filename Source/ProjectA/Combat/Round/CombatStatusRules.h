@@ -48,6 +48,11 @@ namespace CombatStatusRules
         FShares Shares;
     };
 
+    // Preserve small bleeds and taper the excess once a stack reaches double digits.
+    // 작은 출혈은 유지하고 두 자릿수 중첩부터 초과분의 피해를 완화합니다.
+    inline int32 BleedDamage(int32 Value) { return Value <= 10 ? Value : 10 + (Value - 9) / 2; }
+    inline int32 BleedSpent(int32 Value) { return Value >= 10 ? 2 : 1; }
+
     PROJECTA_API TConstArrayView<FGameplayTag> SupportedStatuses();
     PROJECTA_API bool IsSupportedStatus(const FGameplayTag& Status);
 
@@ -92,6 +97,7 @@ namespace CombatStatusRules
     {
         double ExpireTime = 0.0;
         int32 Value = 0;
+        int32 DessertSource = INDEX_NONE;
     };
 
     // Record chill added since the last call, drop the oldest stacks for chill consumed elsewhere, then expire finished stacks. Returns true if chill changed.

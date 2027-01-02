@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
+#include "Game/Run/RunInnTypes.h"
 #include "RunTownServices.generated.h"
 
 class URunSaveGame;
@@ -15,7 +16,8 @@ enum class ETownService : uint8
     Rest,
     Meditation,
     Treatment,
-    HotSpring
+    HotSpring,
+    InnTable
 };
 
 USTRUCT()
@@ -37,6 +39,9 @@ struct PROJECTA_API FRunTownServiceCommand
 
     UPROPERTY()
     int32 ExpectedBathCount = 0;
+
+    UPROPERTY()
+    FRunInnSelection Selection;
 };
 
 namespace RunTownServices

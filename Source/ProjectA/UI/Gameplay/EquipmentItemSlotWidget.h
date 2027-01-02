@@ -33,7 +33,13 @@ public:
     FEquipmentItemMenuDelegate ItemMenuRequested;
 
 protected:
+    virtual UImage* GetInscriptionIcon() const { return Icon; }
     virtual void NativeOnInitialized() override;
+    virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Clip, FSlateWindowElementList& Elements,
+        int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override;
+
+    UPROPERTY(Transient)
+    FSlateBrush InscriptionBrush;
     // Designer cells share the inventory drag identity and validation with native slots.
     // 디자이너 셀도 기존 슬롯과 같은 인벤토리 드래그 식별 정보와 검증을 사용합니다.
     virtual void InitializeSlotVisuals();

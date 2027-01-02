@@ -34,7 +34,8 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
     const TSet<FName> BasicSkills =
     {
         TEXT("Skill.Active.Strike"), TEXT("Skill.Active.Twin"), TEXT("Skill.Active.Brand"), TEXT("Skill.Active.GuardHit"),
-        TEXT("Skill.Active.Shot"), TEXT("Skill.Active.BowBash"), TEXT("Skill.Active.Bolt"), TEXT("Skill.Active.StaffStrike")
+        TEXT("Skill.Active.Shot"), TEXT("Skill.Active.BowBash"), TEXT("Skill.Active.Bolt"), TEXT("Skill.Active.StaffStrike"),
+        TEXT("Skill.Active.NeonPistol"), TEXT("Skill.Active.AlloyBurst"), TEXT("Skill.Active.NeonSniper")
     };
     TSet<FName> Seen;
     TSet<FName> AreaSkills;
@@ -175,8 +176,8 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
             TestTrue(*Id, bBasic);
         }
     }
-    TestEqual(TEXT("Every weapon other than quivers grants an action"), Count, 88);
-    TestEqual(TEXT("Every authored active has a valid weapon loadout"), Seen.Num(), 63);
+    TestEqual(TEXT("화살통 외 모든 무기의 액티브 제공"), Count, 218);
+    TestEqual(TEXT("Every authored active has a valid weapon loadout"), Seen.Num(), 66);
     TestEqual(TEXT("원형 8종, 부채꼴 4종, 직사각형 2종"), AreaSkills.Num(), 14);
     return true;
 }

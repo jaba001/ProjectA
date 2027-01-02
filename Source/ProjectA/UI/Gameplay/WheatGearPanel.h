@@ -16,6 +16,7 @@ class PROJECTA_API UWheatGearCell : public UEquipmentItemSlotWidget
     GENERATED_BODY()
 
 protected:
+    virtual UImage* GetInscriptionIcon() const override { return CellIcon; }
     virtual void InitializeSlotVisuals() override;
     virtual void RefreshSlotVisuals(const FRunItemDefinition* Item, FName EmptyIcon, const FText& SlotLabel, bool bSupported) override;
     virtual void UpdateSlotHighlight() override;

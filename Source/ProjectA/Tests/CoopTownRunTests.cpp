@@ -709,7 +709,11 @@ bool FCoopTownAiTest::RunTest(const FString& Parameters)
 {
     FCoopTownFixture Fixture(2);
     URunStateSubsystem* Run = Fixture.StartTown();
-    if (!TestNotNull(TEXT("Two participants start a town Run"), Run)) return false;
+    if (!TestNotNull(TEXT("Two participants start a town Run"), Run))
+    {
+        AddError(Fixture.Error.ToString());
+        return false;
+    }
     const FGameplayTag Easy = FCoopTownFixture::Difficulty(Run, 0);
     const FGuid A = Fixture.Character(0);
     const FGuid B = Fixture.Character(1);

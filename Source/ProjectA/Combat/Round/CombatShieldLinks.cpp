@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Game/Run/RunItemHitRules.h"
 
 #include "GAS/Attribute/AS_Unit.h"
 #include "Unit/UnitBase.h"
@@ -44,9 +45,16 @@ void ACombatRoundCoordinator::HandleShieldGranted(int32 SourceId, float Amount, 
     CombatItemPassives::FState& Recipient = Passives[Index];
     CombatItemPassives::FShieldLinks& Links = Recipient.ShieldLinks;
     Links.Reconcile(View.Units[Index].Unit->GetAttributeSet()->GetShield() - Amount);
+    if (Recipient.WardPenaltyUntil > SimulationTime)
+    {
+        Amount *= 0.5f;
+        auto* Stats = View.Units[Index].Unit->GetAttributeSet();
+        Stats->SetShield(FMath::Max(0.f, Stats->GetShield() - Amount));
+    }
     Links.Layers.Add({bAlly ? SourceId : INDEX_NONE, Amount});
     if (bAlly && Links.PendingGiver == INDEX_NONE
         && Recipient.Ready(RunItemPassives::Effect("BlessedTwin"), SimulationTime)) Links.PendingGiver = SourceId;
+    TriggerMonsterRules(RunItemHitRules::EEvent::Ward, Index, Source, FGameplayTag(), FMath::RoundToInt(Amount));
 }
 
 // A cast consumes its own pending bonus even if it misses. A grant during this cast waits for a later attack.

@@ -21,8 +21,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogRunCheckpoint, Log, All);
 
 namespace
 {
-    constexpr int64 MaximumSaveBytes = 4 * 1024 * 1024;
-
 #if WITH_DEV_AUTOMATION_TESTS
     bool bFailNextWrite = false;
     bool bFailNextDelete = false;
@@ -35,7 +33,7 @@ namespace
         LARGE_INTEGER Size;
         if (!::GetFileInformationByHandle(Handle, &Info) || (Info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) return false;
         if (!::GetFileSizeEx(Handle, &Size) || Size.QuadPart <= 0
-            || Size.QuadPart > MaximumSaveBytes) return false;
+            || Size.QuadPart > FRunCheckpointStorage::MaximumSaveBytes) return false;
         if (ExpectedSize != INDEX_NONE && Size.QuadPart != ExpectedSize) return false;
         Bytes.SetNumUninitialized(static_cast<int32>(Size.QuadPart));
         DWORD ReadBytes = 0;

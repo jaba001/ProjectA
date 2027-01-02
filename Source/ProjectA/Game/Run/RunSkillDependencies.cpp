@@ -81,6 +81,7 @@ namespace RunSkillDependencies
                 {
                     for (const auto& Rule : RunItemHitRules::Find(Tag))
                     {
+                        if (Rule.Event != RunItemHitRules::EEvent::Strike) continue;
                         if (!Rule.Status.IsValid() || Rule.Value <= 0
                             || (Rule.bAmmo && Skill.AmmoCost < 1)
                             || (!Rule.Skills.IsEmpty() && !Skill.EffectTags.HasAny(Rule.Skills))
@@ -206,6 +207,7 @@ namespace RunSkillDependencies
             }
             for (const RunItemHitRules::FRule& Rule : RunItemHitRules::Find(Tag))
             {
+                if (Rule.Event != RunItemHitRules::EEvent::Strike) continue;
                 Requirements.AddUnique(Rule.bAmmo ? TEXT("화살을 쓰는 스킬 필요") : TEXT("조건에 맞는 공격 필요"));
                 for (const FCombatRoundSkill& Skill : Actions)
                 {

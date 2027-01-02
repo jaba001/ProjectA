@@ -97,8 +97,14 @@ void UWheatGearPanel::RefreshResources(const FGameplayViewState& View)
     FText NameLabel = Member.CharacterName.IsEmpty() ? ClassLabel : Member.CharacterName;
     if (!Member.bCreated) NameLabel = FText::FromString(TEXT("캐릭터 없음"));
     SetGearText(GearName, NameLabel);
-    SetGearText(GearClass, !Member.bCreated || ClassLabel.EqualTo(NameLabel) ? FText::GetEmpty() : ClassLabel);
+    FText Occupation = !Member.bCreated || ClassLabel.EqualTo(NameLabel) ? FText::GetEmpty() : ClassLabel;
     const FRunShopBuyerView* Resource = View.ResourceViews.FindByPredicate([this](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Member.CharacterId; });
+    if (Resource && !Resource->CompanionStatus.IsEmpty())
+    {
+        Occupation = Occupation.IsEmpty() ? Resource->CompanionStatus : FText::Join(FText::FromString(TEXT(" · ")), Occupation, Resource->CompanionStatus);
+    }
+    SetGearText(GearClass, Occupation);
+    if (GearClass) GearClass->SetToolTipText(Occupation);
     SetResource(HealthText, HealthBar, TEXT("HP"), Member.CurrentHP, Resource ? Resource->MaxHP : 0.0f);
     SetResource(ManaText, ManaBar, TEXT("MP"), Member.CurrentMP, Resource ? Resource->MaxMP : 0.0f);
 }
@@ -208,6 +214,21 @@ void UWheatGearPanel::RefreshGear(const FGameplayViewState& View, FGuid Characte
             BagItems->AddChildToWrapBox(Cell);
         }
         RefreshCell(Cell, Index, FGameplayTag(), NAME_None, View.ItemRarities);
+        ++Count;
+    }
+    for (const FText& Cargo : RunItemPresentation::Cargo(View, Member))
+    {
+        UWheatGearCell* Cell = Cast<UWheatGearCell>(BagItems->GetChildAt(Count));
+        if (!Cell)
+        {
+            Cell = CreateWidget<UWheatGearCell>(GetOwningPlayer(), MainHandCell->GetClass());
+            if (!Cell) return;
+            BagItems->AddChildToWrapBox(Cell);
+        }
+        Cell->CanAcceptDrop.Unbind();
+        Cell->ReceiveDrop.Unbind();
+        Cell->RefreshSlot(Member.CharacterId, Member.Equipment.Revision, INDEX_NONE, nullptr, {}, NAME_None, Cargo, false);
+        Cell->SetToolTipText(Cargo);
         ++Count;
     }
     while (BagItems->GetChildrenCount() > Count) BagItems->RemoveChildAt(BagItems->GetChildrenCount() - 1);

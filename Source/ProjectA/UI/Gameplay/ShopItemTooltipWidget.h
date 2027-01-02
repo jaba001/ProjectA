@@ -23,6 +23,11 @@ public:
 
 protected:
     virtual void NativeOnInitialized() override;
+    virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Clip, FSlateWindowElementList& Elements,
+        int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override;
+
+    UPROPERTY(Transient)
+    FSlateBrush InscriptionBrush;
 
 private:
     UTextBlock* AddText(UVerticalBox* Parent, int32 FontSize, float WrapWidth, bool bHeading = false);

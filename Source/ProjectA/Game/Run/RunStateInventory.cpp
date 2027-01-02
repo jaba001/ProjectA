@@ -1,5 +1,6 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunStateValidation.h"
+#include "Game/Run/RunTownMiddleEvents.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunIdentityLibrary.h"
 #include "Game/Run/RunChoiceLog.h"
@@ -9,7 +10,10 @@
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
+#include "Game/Run/RunInnTable.h"
+#include "Game/Run/RunTownEarlyEvents.h"
 #include "Game/Run/RunTownShops.h"
+#include "Game/Run/RunTownFair.h"
 #include "Game/Run/RunWeaponOrders.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunPersonalScope.h"
@@ -144,6 +148,8 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
     int32 Price = 0;
     int32 ItemIndex = INDEX_NONE;
     bool bOrder = false;
+    bool bExtra = false;
+    const auto* Seat = TargetRun.InnTable.Seats.Find(CharacterId);
     const FRunSkillShopOffer* Offer = nullptr;
     if (bItemShop)
     {
@@ -156,6 +162,11 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
         {
             const auto Matches = [OfferId](const FRunItemShopOffer& Candidate) { return Candidate.OfferId == OfferId; };
             ItemIndex = ItemShopState.Offers.IndexOfByPredicate(Matches);
+            if (ItemIndex == INDEX_NONE && Seat && Seat->ExtraShop == EncounterProgress.SelectedEncounterId)
+            {
+                ItemIndex = Seat->ExtraStock.IndexOfByPredicate(Matches);
+                bExtra = ItemIndex != INDEX_NONE;
+            }
             if (ItemIndex == INDEX_NONE)
             {
                 // Other buyers keep their personal revision. Always check the party's sale on the server as well.
@@ -165,7 +176,7 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
                 if (ItemIndex == INDEX_NONE) return false;
                 bOrder = true;
             }
-            const FRunItemShopOffer& Product = bOrder ? ItemShopState.PartyOrders[ItemIndex] : ItemShopState.Offers[ItemIndex];
+            const FRunItemShopOffer& Product = bExtra ? Seat->ExtraStock[ItemIndex] : bOrder ? ItemShopState.PartyOrders[ItemIndex] : ItemShopState.Offers[ItemIndex];
             if (Product.bSold) return false;
             const FRunItemDefinition& Item = Product.Item;
             if (!bOrder)
@@ -211,6 +222,12 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
     if (!Member) return false;
     float RecoveredHP = Member->CurrentHP;
     if (bItemReroll || bSkillReroll) Price = RunTownEffects::RerollPrice(Member, Price, bItemReroll);
+    if (bItemShop && Selected && !bOrder
+        && !RunTownFair::Shop(*Member, Selected->GetResolvedTag(), bItemReroll, Price))
+    {
+        OutError = FText::FromString(TEXT("이번 방문에는 계약 때문에 해당 거래를 할 수 없습니다."));
+        return false;
+    }
     if (bRecovery)
     {
         FProfessionDefinition Profession;
@@ -246,7 +263,11 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
             }
         }
     }
-    const RunTownShops::FCost Cost = RunTownShops::GetCost(bItemShop && !bOrder ? ItemShopState.ActiveTownTag : FGameplayTag(), Price);
+    const bool bCoupon = bItemShop && !bItemReroll && !bOrder
+        && Selected && Seat && Seat->bCoupon
+        && !Command.RecipientId.IsValid() && RunInnTable::FamilyShop(Seat->Chosen, Selected->GetResolvedTag());
+    const int32 Discount = bCoupon ? FMath::Min(Price, 2) : 0;
+    const RunTownShops::FCost Cost = RunTownShops::GetCost(bItemShop && !bOrder ? ItemShopState.ActiveTownTag : FGameplayTag(), Price - Discount);
     if (!RunTownShops::CanPay(*Member, Cost))
     {
         OutError = FText::FromString(Cost.HP > 0 ? TEXT("체력이 부족합니다. 내고 나서 HP가 1 이상 남아야 합니다.") : TEXT("골드가 부족합니다."));
@@ -262,11 +283,14 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
     // Log new stock for rerolls and the stock before a sale for purchases.
     // 리롤은 새 진열을 제시하며 구매는 그 시점에 아직 팔던 상품과 견줍니다.
     const FName ShopId = EncounterProgress.SelectedEncounterId;
+    auto* SavedSeat = Save->TargetRun.InnTable.Seats.Find(CharacterId);
+    if (bItemShop && Selected && SavedSeat) RunInnTable::Trade(*SavedSeat, Selected->GetResolvedTag(), ShopId, bItemReroll, Discount);
     if (bItemReroll)
     {
         const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
-        if (!RunItemShopCatalog::Reroll(Save->ItemShopState, OutError, FrozenWeaponRules)) return false;
-        PurchasedMember->bFreeTownReroll = false;
+        if (!Selected || !RunTownFair::SpendGuildReroll(*PurchasedMember, Selected->GetResolvedTag())) PurchasedMember->bFreeTownReroll = false;
+        RunTownMiddleEvents::Remember(*Save, *PurchasedMember);
+        if (!RunTownEarlyEvents::Reroll(*Save, CharacterId, FrozenWeaponRules, OutError)) return false;
         RunChoiceLog::Add(*Save, ERunChoiceKind::Reroll, ShopId, CharacterId, NAME_None, RunChoiceLog::ItemStock(Save->ItemShopState.Offers), -Price);
     }
     else if (bSkillReroll)
@@ -276,11 +300,11 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
     }
     else if (bItemShop)
     {
-        FRunItemShopOffer& PurchasedOffer = bOrder ? Save->ItemShopState.PartyOrders[ItemIndex] : Save->ItemShopState.Offers[ItemIndex];
+        FRunItemShopOffer& PurchasedOffer = bExtra ? SavedSeat->ExtraStock[ItemIndex] : bOrder ? Save->ItemShopState.PartyOrders[ItemIndex] : Save->ItemShopState.Offers[ItemIndex];
         const int32 PurchasedIndex = PurchasedMember->Items.Add(RunTownShops::MakePurchase(PurchasedOffer.Item, Cost));
         PurchasedOffer.bSold = true;
         ++Save->ItemShopState.Revision;
-        const auto& Stock = bOrder ? ItemShopState.PartyOrders : ItemShopState.Offers;
+        const auto& Stock = bExtra ? Seat->ExtraStock : bOrder ? ItemShopState.PartyOrders : ItemShopState.Offers;
         const FName Context = bOrder ? FName(TEXT("PartyWeaponOrder")) : ShopId;
         RunChoiceLog::Add(*Save, ERunChoiceKind::Purchase, Context, CharacterId, RunChoiceLog::ItemKey(PurchasedOffer.Item), RunChoiceLog::ItemStock(Stock), -Price);
         if (Command.RecipientId.IsValid())
@@ -394,6 +418,8 @@ bool URunStateSubsystem::ChangeBagItem(const FRunAccountId& AccountId, const FRu
 
 bool URunStateSubsystem::CommitBagItem(URunSaveGame& Save, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError)
 {
+    OutError = FText::FromString(TEXT("여관에 맡긴 장비는 옮길 수 없습니다."));
+    if (RunInnTable::Locked(Save.TargetRun.InnTable, Command.CharacterId, Command.ItemInstanceId)) return false;
     const TArray<FGuid> Humans = GetHumanLoadoutCharacterIds();
     TArray<FRunBagItemNotice> Pending;
     if (!RunBagItemRules::Apply(Save, Command, Humans, Pending, OutError)) return false;
@@ -420,6 +446,8 @@ bool URunStateSubsystem::CanSellItem(const FRunAccountId& AccountId, const FRunI
     OutError = NSLOCTEXT("RunItemSale", "LivingOwnerOnly", "본인이 직접 조작하는 생존 캐릭터의 보유품만 판매할 수 있습니다.");
     const FRunPartyMember* Member = ResolveInventoryActor(AccountId, Command.CharacterId, OutError);
     if (!Member) return false;
+    OutError = FText::FromString(TEXT("여관에 맡긴 장비는 판매할 수 없습니다."));
+    if (RunInnTable::Locked(TargetRun.InnTable, Command.CharacterId, Command.ItemInstanceId)) return false;
     return RunItemSaleRules::Validate(*Member, ItemShopState, EncounterProgress, Command, OutError);
 }
 

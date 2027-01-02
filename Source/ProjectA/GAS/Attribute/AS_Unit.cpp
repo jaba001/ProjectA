@@ -66,6 +66,9 @@ bool UAS_Unit::PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data)
     if (Data.EvaluatedData.Attribute != GetHPAttribute() && Data.EvaluatedData.Attribute != GetShieldAttribute()) return true;
     const AUnitBase* Unit = Data.Target.AbilityActorInfo.IsValid() ? Cast<AUnitBase>(Data.Target.AbilityActorInfo->AvatarActor.Get()) : nullptr;
     if (Unit && !Unit->IsUnitAlive()) return false;
+    if (Data.EvaluatedData.Attribute == GetShieldAttribute()
+        && Data.EvaluatedData.ModifierOp == EGameplayModOp::Additive
+        && Data.EvaluatedData.Magnitude > 0.f) BeforeShieldGranted.ExecuteIfBound(Data.EvaluatedData.Magnitude);
     if (Data.EvaluatedData.Attribute == GetHPAttribute() && Data.EvaluatedData.ModifierOp == EGameplayModOp::Additive)
     {
         if (Data.EvaluatedData.Magnitude > 0.0f && GetHP() <= 0.0f) return false;

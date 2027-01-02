@@ -196,6 +196,8 @@ public:
     // Apply town effects and their body size on the server; the combat coordinator reads the tags for its rules.
     // 서버에서 마을 효과와 몸 크기를 적용하며 전투 조정자가 태그로 전투 규칙을 읽습니다.
     void SetTownEffects(const FGameplayTagContainer& Effects, int32 Bond = 0);
+    void SetShadowBody(bool bEnabled);
+    bool IsShadowBody() const { return bShadowBody; }
     const FGameplayTagContainer& GetTownEffects() const { return TownEffects; }
     // Two living units of one team with the same nonzero number are tied together.
     // 같은 편에서 0이 아닌 번호가 같은 두 유닛은 서로 이어져 있습니다.
@@ -245,6 +247,9 @@ protected:
 
     UFUNCTION()
     void OnRep_TownEffects();
+
+    UPROPERTY(ReplicatedUsing = OnRep_TownForm)
+    bool bShadowBody = false;
 
     UPROPERTY(ReplicatedUsing = OnRep_TownForm)
     ETownForm TownForm = ETownForm::None;

@@ -9,6 +9,12 @@
 #include "Combat/Round/CombatSkillVariants.h"
 #include "Combat/Round/CombatStatusRules.h"
 #include "Combat/Round/CombatItemPassives.h"
+#include "Combat/Round/CombatInnTable.h"
+#include "Combat/Round/CombatFixedEvents.h"
+#include "Combat/Round/CombatEarlyEvents.h"
+#include "Combat/Round/CombatFairEvents.h"
+#include "Combat/Round/CombatMiddleEvents.h"
+#include "Combat/Round/CombatCompanions.h"
 #include "Combat/Library/CombatBodySpacing.h"
 #include "Game/Development/CombatDebugSkillTiming.h"
 #include "Game/Run/RunPveDifficulty.h"
@@ -113,6 +119,9 @@ private:
     friend class FEquipmentStatusPowerHitTest;
     friend class FCombatEquipmentMovementTest;
     friend struct FCombatPassiveConditionFixture;
+    friend class FCombatInnTableTest;
+    friend class FCombatFixedEventsTest;
+    friend class FCombatCompanionsTest;
     friend class FCombatEquipmentPresentationTest;
     friend class FCombatAutoTacticsTest;
     friend class FCombatLethalEquipmentTest;
@@ -234,12 +243,33 @@ private:
     TArray<double> EnemyHitStatusReadyAt;
     void ApplyEnemyHitStatuses(int32 Index, int32 SourceIndex);
     TArray<CombatItemPassives::FState> Passives;
+    friend struct FCombatInnTable;
+    FCombatInnTable Inn;
+    friend struct FCombatFixedEvents;
+    FCombatFixedEvents FixedEvents;
+    friend struct FCombatEarlyEvents;
+    FCombatEarlyEvents EarlyEvents;
+    friend struct FCombatFairEvents;
+    friend class FCombatFairEventsTest;
+    FCombatFairEvents FairEvents;
+    friend struct FCombatMiddleEvents;
+    FCombatMiddleEvents MiddleEvents;
+    friend struct FCombatCompanions;
+    FCombatCompanions Companions;
     void UpdateEquipment(int32 Index, float StepSeconds);
     void WatchAreaEvade(ACombatSkillEffectActor* Effect, int32 Index, int32 CasterId, FVector Origin);
     bool TryEquipmentMove(int32 Index, const FCombatRoundCommand* Proposed);
 
     UFUNCTION(NetMulticast, Unreliable)
     void MulticastEquipmentRoll(AUnitBase* Unit, float Duration);
+
+    UFUNCTION(NetMulticast, Unreliable)
+    void MulticastFirearmMotion(AUnitBase* Unit, FName SkillId, bool bReload, float Duration);
+
+    bool UpdateFirearmReload(int32 Index);
+    void ReleaseFirearm(int32 Index, const FCombatRoundSkill& Skill);
+    void RecordFirearmShot(int32 Index, const FCombatRoundSkill& Skill);
+    void SettleFirearm(int32 Index);
 
     UFUNCTION(NetMulticast, Unreliable)
     void MulticastEquipmentBlink(FVector_NetQuantize StartFeet, FVector_NetQuantize EndFeet);
@@ -263,6 +293,7 @@ private:
     void HandleEquipmentHealing(int32 SourceId, FName SkillId, float Healed, float Excess, int32 TargetIndex);
     void HandleShieldAbsorbed(float Absorbed, int32 Index);
     void HandleShieldGranted(int32 SourceId, float Amount, int32 Index);
+    void PrepareInnShield(float& Amount, int32 Index) { Inn.Ward(Index, Amount); }
     void BeginShieldLinkCast(int32 Index, const FCombatRoundSkill& Skill);
     TArray<double> ActionBlockedUntil;
     // Auto-battle chill applications per unit, each with its own expiry.
@@ -308,6 +339,8 @@ private:
         // Constraint state: whether this unit was alive last step, who struck it last, mourning and the firework chain.
         // 제약이 쓰는 상태로, 직전 단계의 생존 여부·쓰러뜨린 유닛·슬픔·연속 폭죽을 기록합니다.
         bool bWasAlive = false;
+        bool bFoodReady = false;
+        bool bUsedSilver = false;
         int32 Killer = INDEX_NONE;
         double GriefUntil = 0.0;
         double LastFirework = -1.0;
@@ -401,6 +434,15 @@ private:
     int32 FindAdjacentUnit(int32 Index, float Range) const;
     void ApplyOpeningPassives();
     void UpdateEquipmentAuras(int32 Index);
+    bool TriggerMonsterRules(RunItemHitRules::EEvent Event, int32 Index, int32 Other = INDEX_NONE, FGameplayTag Status = FGameplayTag(), int32 Value = 0, FCombatRoundSkill* Skill = nullptr);
+    void ApplyMonsterSplash(const RunItemHitRules::FRule& Rule, int32 Index, int32 Center, float Power = 0.f);
+    void UpdateMonsterRules(int32 Index);
+    void ReadMonsterHit(int32 Index, int32 SourceIndex, const FCombatRoundSkill& Hit);
+    void TrackMonsterWalk(int32 Index, FVector From, FVector To);
+    void UpdateMonsterPulses(int32 Index);
+    void ResolveMonsterStrike(int32 Index, int32 Other, const RunItemHitRules::FRule& Rule, const FCombatRoundSkill& Skill);
+    void SettleMonsterAttack(int32 Index, const RunItemHitRules::FRule& Rule, CombatItemPassives::FHitRuleState& State);
+    void MoveMonsterGear(int32 Index, int32 Target, float Distance, int32 Fallback);
     void SpreadBurnOnDeath(int32 Index);
     // Quiver effects add one non-triggering hit to the first arrow contact of a cast.
     // 화살통 효과는 시전의 첫 화살 적중에 추가 효과를 일으키지 않는 피해를 한 번 더합니다.
@@ -491,6 +533,9 @@ private:
     // 피격은 생존한 대상을 밀어낼 수 있으며 고정 스텝이 유닛 ID별로 미끄러뜨리고 멈출 때까지 보행을 미룹니다.
     struct FKnockback
     {
+        int32 SourceIndex = INDEX_NONE;
+        float Traveled = 0.f;
+        float PerMeter = 0.f;
         FVector Direction = FVector::ZeroVector;
         float Distance = 0.f;
         float Moved = 0.f;
@@ -501,6 +546,7 @@ private:
     void AdvanceKnockbacks(float StepSeconds);
     struct FShockDischarge;
     void ApplyHit(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill, FCombatProjectileCast* Shot = nullptr);
+    void ResolveHit(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill, FCombatProjectileCast* Shot, bool bShadow);
     void DischargeShock(int32 Index, int32 SourceIndex, AUnitBase* Source, AUnitBase* Target, bool bEquipment, FShockDischarge& Shock);
     void RegisterRoundProjectile(ACombatRoundProjectile* Projectile, int32 Index, const FCombatRoundSkill& Skill);
     void HandleProjectileResolved(ACombatRoundProjectile* Projectile);

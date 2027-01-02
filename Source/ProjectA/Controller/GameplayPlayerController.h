@@ -141,7 +141,7 @@ public:
     bool IsVisitingTownEncounter() const;
     bool IsVisitingVillageChief() const;
     void CloseTownInn();
-    void RequestTownService(ETownService Service, int32 ExpectedBathCount = 0);
+    void RequestTownService(ETownService Service, int32 ExpectedBathCount = 0, const FRunInnSelection& Selection = {});
     // Fill in the visitor and the visit here; the widget only chooses the option, target and wager.
     // 방문자와 방문 정보는 여기서 채우며 화면은 선택지·대상·거는 금액만 정합니다.
     void RequestTownEncounter(FRunTownEncounterCommand Command);
@@ -299,6 +299,8 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UInventoryNoticeWidget> CompanionLog;
+
+    TSharedPtr<struct FStreamableHandle> TownPresentation;
 
     FText ItemSaleMessage;
     bool bItemSalePending = false;

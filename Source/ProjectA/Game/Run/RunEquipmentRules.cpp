@@ -236,6 +236,7 @@ static bool ValidateEquipmentSlots(const FRunPartyMember& Member, FText& OutErro
     for (const FRunEquipmentSlot& Slot : State.Slots)
     {
         if (!Member.Items.IsValidIndex(Slot.ItemIndex) || Copies.Contains(Slot.ItemIndex)) return false;
+        if (Member.Items[Slot.ItemIndex].Tags.HasTagExact(RunItemCatalog::GetCoreTag())) return false;
         if (!Town.AllowsItem(Member.Items[Slot.ItemIndex].Tags))
         {
             OutError = FText::Format(FText::FromString(TEXT("{0}은(는) 이 장비를 착용할 수 없습니다.")), RunTownEffects::DescribeTransformations(Member.TownGrowth.Effects));
@@ -314,6 +315,12 @@ FRunItemStatBonus RunEquipmentRules::StatBonuses(const FRunPartyMember& Member)
     for (const FRunEquipmentSlot& Slot : Member.Equipment.Slots)
     {
         if (!Member.Items.IsValidIndex(Slot.ItemIndex)) continue;
+        const auto Upgrade = Member.Items[Slot.ItemIndex].Upgrade;
+        if (Upgrade.IsValid())
+        {
+            if (Upgrade == FGameplayTag::RequestGameplayTag(TEXT("Item.Upgrade.Pearl.Shell"))) Total.Strength += 4;
+            if (Upgrade == FGameplayTag::RequestGameplayTag(TEXT("Item.Upgrade.Pearl.Prism"))) Total.Intelligence += 4;
+        }
         const FRunItemStatBonus& Bonus = Member.Items[Slot.ItemIndex].Stats;
         Total.MaxHP += Bonus.MaxHP;
         Total.MaxHPPercent += Bonus.MaxHPPercent;
@@ -519,11 +526,25 @@ bool RunEquipmentRules::Apply(FRunPartyMember& Member, const FRunEquipmentComman
     else
     {
         OutError = NSLOCTEXT("RunEquipment", "UnsupportedSlot", "이 아이템은 해당 슬롯에 장착할 수 없습니다. 장착 분류가 없는 아이템은 보관만 가능합니다.");
+        if (Member.Items[Command.ItemIndex].IsSealed())
+        {
+            OutError = FText::FromString(TEXT("진주가 자랄 때까지 봉인 중입니다."));
+            return false;
+        }
         const FRunEquipmentProfile* Profile = Catalog.ResolveProfile(Member.Items[Command.ItemIndex]);
+        if (Member.Items[Command.ItemIndex].Tags.HasTagExact(RunItemCatalog::GetCoreTag())) return false;
         if (!Profile || !Profile->AllowedSlots.HasTagExact(Command.TargetSlot)) return false;
         const FGameplayTag Target = Catalog.ResolveSlot(*Profile, Command.TargetSlot);
         if (PreviousSlot == Target) return false;
         const FGameplayTagContainer Required = Catalog.GetOccupiedSlots(*Profile, Target);
+        const auto& Effects = Member.TownGrowth.Effects;
+        const bool bHeadReserved = Effects.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Fair.Crown")))
+            || Effects.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Fair.Ad.Wear")));
+        if (bHeadReserved && Required.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Head"))))
+        {
+            OutError = FText::FromString(TEXT("이번 전투의 지정 투구를 벗을 수 없습니다."));
+            return false;
+        }
         TArray<FRunEquipmentSlot> Displaced;
         for (const FRunEquipmentSlot& Slot : Candidate.Slots)
         {
@@ -570,6 +591,7 @@ FGameplayTag RunEquipmentRules::FindQuickEquipSlot(const FRunPartyMember& Member
 {
     OutError = FText::FromString(TEXT("가방에 있는 장비만 장착할 수 있습니다."));
     if (!Member.Items.IsValidIndex(ItemIndex) || IsItemEquipped(Member, ItemIndex)) return {};
+    if (Member.Items[ItemIndex].Tags.HasTagExact(RunItemCatalog::GetCoreTag())) return {};
     const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Member.Items[ItemIndex]);
     OutError = FText::FromString(TEXT("장착할 수 있는 슬롯이 없습니다."));
     if (!Profile) return {};
@@ -701,6 +723,9 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         FRunEquipmentVisual Visual;
         Visual.SlotTag = Slot.SlotTag;
         Visual.ItemTags = Item.Tags;
+        if (Item.Upgrade.IsValid()) Visual.ItemTags.AddTag(Item.Upgrade);
+        if (Item.Inscription.IsValid()) Visual.ItemTags.AddTag(Item.Inscription);
+        if (Item.LakeMetal.IsValid()) Visual.ItemTags.AddTag(Item.LakeMetal);
         Visual.WeaponSkillAssets = Item.GrantedSkills;
         Visual.WeaponDamage = Item.WeaponDamage;
         if (Item.Tags.HasTagExact(RunItemPassives::Effect("TreasureBlade"))) Visual.OpeningGold = Member.Gold;

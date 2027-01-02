@@ -1,9 +1,16 @@
 #include "UI/Gameplay/RunItemPresentation.h"
+#include "Game/Run/RunFirearms.h"
 
 #include "Components/Image.h"
+#include "Rendering/DrawElements.h"
+#include "UI/Theme/ProjectATextBlock.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/Texture2D.h"
 #include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunInscription.h"
+#include "Game/Run/RunTownEffects.h"
+#include "Game/Run/RunTownContracts.h"
+#include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Combat/Round/CombatRoundTypes.h"
@@ -34,7 +41,9 @@ namespace RunItemPresentationInternal
 
     FSoftObjectPath IllustrationPath(FName ItemId)
     {
-        const FString Id = ItemId.ToString();
+        if (const auto* Rule = RunFirearms::ByItem(ItemId)) return Rule->Icon;
+        const FRunItemDesignEntry* Design = RunItemCatalog::FindEntry(ItemId);
+        const FString Id = Design && !Design->IconSource.IsNone() ? Design->IconSource.ToString() : RunItemHitRules::IconSource(ItemId).ToString();
         const FString Package = TEXT("/Game/User_JeHoon/UI/Shared/ItemIcons/T_Item_") + Id;
         const FString Path = Package + TEXT(".T_Item_") + Id;
         if (!ItemId.IsNone()
@@ -133,6 +142,45 @@ bool RunItemPresentation::TrySetIllustration(UImage* Image, FName ItemId, const 
     return true;
 }
 
+TArray<FText> RunItemPresentation::Cargo(const FGameplayViewState& View, const FRunPartyMember& Member)
+{
+    TArray<FText> Result;
+    const auto& Effects = Member.TownGrowth.Effects;
+    if (Effects.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Cargo.Egg")))) Result.Add(FText::FromString(TEXT("정체불명의 알 · 부화 대기")));
+    if (Effects.HasTagExact(RunTownContracts::CrateTag()))
+    {
+        FText Title = FText::FromString(TEXT("봉인된 상자"));
+        const auto* Resources = View.ResourceViews.FindByPredicate([&](const auto& Entry) { return Entry.CharacterId == Member.CharacterId; });
+        if (Resources)
+        {
+            const auto* Crate = Resources->Encounters.FindByPredicate([](const auto& Entry) { return Entry.EncounterId == TEXT("Caravan_Open"); });
+            if (Crate) Title = FText::Format(FText::FromString(TEXT("{0} · {1}")), Title, RunTownContracts::CrateLabel(Crate->CrateAge));
+        }
+        Result.Add(Title);
+    }
+    return Result;
+}
+
+void RunItemPresentation::SetInscriptionBrush(FSlateBrush& Brush, const FRunItemDefinition& Item)
+{
+    Brush = FSlateBrush();
+    if (!Item.Inscription.IsValid()) return;
+    const bool bFire = Item.Inscription == RunInscription::Fire();
+    if (UProjectATextBlock::MakeStatusBrush(bFire ? TEXT("화상") : TEXT("냉각"), 18.f, Brush)) Brush.DrawAs = ESlateBrushDrawType::Image;
+}
+
+int32 RunItemPresentation::PaintInscription(const UImage* Icon, const FSlateBrush& Brush, FSlateWindowElementList& Elements, int32 Layer)
+{
+    if (!Icon || !Brush.GetResourceObject() || !Icon->IsVisible()) return Layer;
+    const FGeometry& Bounds = Icon->GetCachedGeometry();
+    const FVector2D Size = Bounds.GetLocalSize();
+    const double Side = FMath::Min(22.0, FMath::Min(Size.X, Size.Y) * 0.48);
+    if (Side <= 0.) return Layer;
+    const auto Mark = Bounds.ToPaintGeometry(FVector2D(Side), FSlateLayoutTransform(FVector2D(Size.X - Side, 0)));
+    FSlateDrawElement::MakeBox(Elements, Layer + 1, Mark, &Brush, ESlateDrawEffect::None, FLinearColor::White);
+    return Layer + 1;
+}
+
 void RunItemPresentation::SetItemIcon(UImage* Image, const FRunItemDefinition& Item, const FRunWeaponRarityRule* Rarity)
 {
     const FName IconId = RunEquipmentRules::IsStartingOutfit(Item) ? RunEquipmentRules::GetStartingOutfitIcon(Item.ItemId) : Item.ItemId;
@@ -176,8 +224,21 @@ FText RunItemPresentation::BaseName(const FRunItemDefinition& Item)
 {
     // Different items can share a mesh while keeping distinct names in the run.
     // 외형이 같은 장비도 여정에 저장된 개별 아이템 이름을 유지합니다.
-    if (!Item.ItemId.IsNone() && !Item.DisplayName.IsEmpty()) return Item.DisplayName;
-    return ProjectALocalization::AssetName(Item.Asset, Item.DisplayName.IsEmpty() ? FText::FromString(Item.Asset.GetAssetName()) : Item.DisplayName);
+    FText Title = Item.DisplayName;
+    if (Item.ItemId.IsNone() || Title.IsEmpty()) Title = ProjectALocalization::AssetName(Item.Asset, Title.IsEmpty() ? FText::FromString(Item.Asset.GetAssetName()) : Title);
+    if (Item.IsFutureLoan())
+    {
+        const FText When = Item.FutureWinsNeeded ? FText::Format(FText::FromString(TEXT("남은 PvP {0}승")), FText::AsNumber(Item.FutureWinsNeeded)) : FText::FromString(TEXT("상환 기한"));
+        Title = FText::Format(FText::FromString(TEXT("{0} [{1}]")), Title, When);
+    }
+    if (Item.LakeMetal.IsValid())
+    {
+        const bool bGold = Item.LakeMetal == FGameplayTag::RequestGameplayTag(TEXT("Item.Lake.Gold"));
+        Title = FText::Format(FText::FromString(bGold ? TEXT("황금 {0}") : TEXT("은빛 {0}")), Title);
+    }
+    if (Item.Woven.IsValid()) Title = FText::Format(FText::FromString(TEXT("{0} [직조]")), Title);
+    if (Item.Inscription.IsValid()) return FText::Format(FText::FromString(TEXT("{0} ({1})")), Title, RunInscription::Label(Item.Inscription));
+    return Title;
 }
 
 FText RunItemPresentation::Name(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities)
@@ -354,8 +415,26 @@ FText RunItemPresentation::EquipmentDescription(const FRunItemDefinition& Item)
 
 FText RunItemPresentation::EquipmentDetails(const FRunItemDefinition& Item)
 {
-    if (Item.ItemId.IsNone()) return EquipmentDescription(Item);
-    TArray<FText> Lines = {EquipmentSlotDescription(Item)};
+    TArray<FText> Lines = {Item.ItemId.IsNone() ? EquipmentDescription(Item) : EquipmentSlotDescription(Item)};
+    if (Item.Upgrade.IsValid())
+    {
+        if (Item.IsSealed()) Lines.Add(FText::FromString(TEXT("조개에 봉인 중 · 다음 일반 퀘스트 후 개방")));
+        else if (Item.Upgrade == FGameplayTag::RequestGameplayTag(TEXT("Item.Upgrade.Engine"))) Lines.Add(FText::FromString(TEXT("과부하 · 첫 4회 행동 직접 피해 +30%, 5회째 고장")));
+        else if (Item.Upgrade == FGameplayTag::RequestGameplayTag(TEXT("Item.Upgrade.Pearl.Shell"))) Lines.Add(FText::FromString(TEXT("조개 진주 · 힘 +4")));
+        else Lines.Add(FText::FromString(TEXT("빛의 진주 · 지능 +4")));
+    }
+    if (Item.Inscription.IsValid()) Lines.Add(RunInscription::Effect(Item, Item.Inscription));
+    if (Item.LakeMetal.IsValid())
+    {
+        const bool bGold = Item.LakeMetal == FGameplayTag::RequestGameplayTag(TEXT("Item.Lake.Gold"));
+        Lines.Add(FText::FromString(bGold ? TEXT("황금 무기 · 판매가 +3G") : TEXT("은빛 무기 · 전투마다 이 무기로 가한 첫 직격 +10%")));
+    }
+    if (Item.Woven.IsValid())
+    {
+        if (const auto* Rule = RunTownEffects::Find(Item.Woven)) Lines.Add(FText::Format(FText::FromString(TEXT("{0} · {1}\n처분·양도 시 연결 해제")), Rule->Name, Rule->Blessing));
+    }
+    if (Item.IsFutureLoan()) Lines.Add(FText::FromString(TEXT("미래의 나 · 판매·양도·합성·교환 불가. 미상환 시 장비 소멸 및 최대 HP -30%")));
+    if (Item.ItemId.IsNone()) return FText::Join(FText::FromString(TEXT("\n")), Lines);
     if (RunEquipmentRules::IsStartingOutfit(Item)) Lines.Add(FText::FromString(TEXT("시작 의상 · 능력치와 효과 없음 · 판매 불가")));
     if (Item.bSaleLocked) Lines.Add(FText::FromString(TEXT("체력으로 산 장비 · 판매 불가")));
     const FText Stats = DesignStats(Item);

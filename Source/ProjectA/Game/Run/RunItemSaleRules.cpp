@@ -2,17 +2,23 @@
 
 #include "Game/Run/RunEncounterTypes.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 
 int32 RunItemSaleRules::GetPrice(const FRunItemDefinition& Item)
 {
-    return Item.Price > 0 ? FMath::Max(1, Item.Price / 2) : 0;
+    if (Item.Tags.HasTagExact(RunItemCatalog::GetCoreTag())) return 0;
+    const int32 Extra = Item.LakeMetal == FGameplayTag::RequestGameplayTag(TEXT("Item.Lake.Gold")) ? 3 : 0;
+    return Item.Price > 0 ? FMath::Max(1, Item.Price / 2) + Extra : 0;
 }
 
 FText RunItemSaleRules::GetLockReason(const FRunItemDefinition& Item)
 {
+    if (Item.Tags.HasTagExact(RunItemCatalog::GetCoreTag())) return FText::FromString(TEXT("멈춰버린 동력핵은 판매할 수 없습니다."));
+    if (Item.IsSealed()) return FText::FromString(TEXT("진주가 자랄 때까지 봉인한 장비는 팔 수 없습니다."));
+    if (Item.IsFutureLoan()) return FText::FromString(TEXT("미래의 나에게 빌린 장비는 갚기 전까지 판매할 수 없습니다."));
     if (RunEquipmentRules::IsStartingOutfit(Item)) return FText::FromString(TEXT("시작 의상은 판매할 수 없습니다."));
-    return Item.bSaleLocked ? FText::FromString(TEXT("체력으로 산 장비는 판매할 수 없습니다.")) : FText::GetEmpty();
+    return Item.bSaleLocked ? FText::FromString(TEXT("체력으로 산 장비와 물려받은 검은 판매할 수 없습니다.")) : FText::GetEmpty();
 }
 
 bool RunItemSaleRules::Validate(const FRunPartyMember& Member, const FRunItemShopState& Shop, const FRunEncounterProgress& Encounter, const FRunItemSaleCommand& Command, FText& OutError)

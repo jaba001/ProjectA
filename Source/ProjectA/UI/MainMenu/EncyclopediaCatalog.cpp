@@ -167,8 +167,8 @@ namespace
         Add(Entries, Category, FText::FromString(TEXT("중독")), PoisonBody);
         // A duration of N boundaries survives N pulses and is removed by the next one, the (N + 1)th after the hit.
         // 지속시간 N은 펄스 N회를 넘기고 그다음, 곧 부여 후 (N + 1)번째 펄스에 제거됩니다.
-        const FText BleedBody = FText::Format(FText::FromString(TEXT("출혈 상태에서 공격 스킬을 시작할 때마다 현재 출혈 수치만큼 피해를 받습니다. 회복이나 보호막을 쓸 때는 출혈 피해를 받지 않습니다.\n\n")
-            TEXT("출혈 피해를 받을 때마다 출혈이 1씩 줄어듭니다. 출혈을 유지하는 장비 효과가 발동하면 수치가 줄지 않습니다.\n\n")
+        const FText BleedBody = FText::Format(FText::FromString(TEXT("출혈 상태에서 공격 스킬을 시작할 때마다 현재 출혈 수치만큼 피해를 받습니다. 10을 넘는 부분은 절반만 더합니다(올림). 회복이나 보호막을 쓸 때는 출혈 피해를 받지 않습니다.\n\n")
+            TEXT("출혈 피해를 받을 때마다 출혈이 1씩 줄어듭니다. 수치가 10 이상이면 2씩 줄어듭니다. 출혈을 유지하는 장비 효과가 발동하면 수치가 줄지 않습니다.\n\n")
             TEXT("출혈이 0이 되면 즉시 사라집니다. 수치가 더 이상 바뀌지 않으면 {0}번째 상태 펄스에 사라집니다.")), FText::AsNumber(Tuning.BleedingRounds + 1));
         Add(Entries, Category, FText::FromString(TEXT("출혈")), BleedBody);
         // Compute the chill example with the combat rule so the text cannot drift from combat.
@@ -503,7 +503,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
         FText::FromString(TEXT("마을 장비 상점은 공통 장비와 이 마을 특산품 중 최대 5개를 진열합니다. 골드로 다시 뽑을 때도 같은 등급 확률을 적용합니다. 주황색 장비는 마을에서 팔지 않습니다.")),
         FText::FromString(TEXT("마을에서 I 키로 가방을 열고 장비를 슬롯에 끌어 놓으세요. 가방의 장비를 우클릭하면 버리거나 생존한 파티원에게 전달할 수 있습니다. 판매는 장비 상점에서만 가능합니다."))}));
     Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("여관·부활")), Join({
-        FText::FromString(TEXT("일반 여관에서 휴식은 HP와 MP 일부를, 명상은 MP 전부를, 치료는 HP 전부를 회복합니다. 직접 조작하는 캐릭터가 본인 골드로 이용하며 횟수 제한은 없습니다. 요금은 구간이 올라도 같습니다.")),
+        FText::FromString(TEXT("일반 여관에서 방문마다 한 번, 본인의 1G로 특산 요리를 먹거나 손님과 합석합니다. 요리는 다음 전투 한 번에 적용됩니다. 손님의 제안은 추가 비용과 기한을 확인한 뒤 결정하세요.")),
         FText::Format(FText::FromString(TEXT("온천은 무료입니다. 캐릭터마다 첫 입욕으로 HP와 MP를 모두 회복합니다. 재입욕할 때마다 최대 HP의 10%를 잃고 다음 전투에서 직접 적중할 때마다 주는 화염 피해가 {0}씩 증가합니다.")), RunTownServices::FireDamagePerStack),
         FText::FromString(TEXT("마을에 도착하거나 퀘스트를 마치고 돌아올 때마다 쓰러진 파티원을 포함한 전원의 HP가 모두 회복됩니다. 목숨은 줄지 않습니다."))}));
     FRunItemRarityProbabilityState ItemProbabilities;

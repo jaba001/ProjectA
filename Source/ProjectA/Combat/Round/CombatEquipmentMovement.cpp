@@ -252,6 +252,7 @@ bool ACombatRoundCoordinator::TrySleepwalk(int32 Index)
 
 bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCommand* Proposed)
 {
+    if (MiddleEvents.Blocked(Index)) return false;
     if (!Passives.IsValidIndex(Index) || !View.Units.IsValidIndex(Index)) return false;
     CombatItemPassives::FState& State = Passives[Index];
     if (State.bMoving) return true;
@@ -270,7 +271,8 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
         && (!Rule
             || !State.Ready(State.Motion, SimulationTime))) return false;
     const FVector Start = Unit->GetActorLocation();
-    const float Range = bCrisis ? 200.f : Rule->RangeCm;
+    if (!bCrisis && Rule->Cost > 0 && Inn.BlocksEvade(Index)) return false;
+    const float Range = bCrisis ? 200.f : (Rule->Cost > 0 ? Inn.EvadeDistance(Index, Rule->RangeCm) : Rule->RangeCm);
     const float Duration = bCrisis ? 0.4f : Rule->Seconds;
     const FCombatRoundSkill* Skill = Proposed ? FindSkill(Proposed->SkillId, Entry.UnitId) : nullptr;
     const bool bMelee = Skill && Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee);

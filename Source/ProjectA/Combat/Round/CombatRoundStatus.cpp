@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Game/Run/RunItemHitRules.h"
 #include "ProjectA.h"
 #include "Combat/Library/CombatEffectLibrary.h"
 #include "GAS/CombatGameplayTags.h"
@@ -20,6 +21,7 @@ void ACombatRoundCoordinator::UpdateChill(int32 Index)
 {
     if (!bAutoBattle || !ChillStacks.IsValidIndex(Index) || !View.Units.IsValidIndex(Index)) return;
     FCombatRoundUnitView& Entry = View.Units[Index];
+    Inn.ExpireChill(Index);
     if (!CombatStatusRules::AdvanceChill(Entry.Statuses, ChillStacks[Index], SimulationTime, StatusTuning.ChillSeconds) || !IsValid(Entry.Unit)) return;
     CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
     Entry.Speed = CombatStatusRules::ChilledSpeed(GetEquippedSpeed(Index), Entry.Statuses, StatusTuning);
@@ -97,12 +99,18 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
         if (bWard && (Passives[Index].Has("BurnCounter") || Passives[Index].Has("FireResist"))) Value = FMath::DivideAndRoundUp(Value, 2);
         if (bAutoBattle && Passives.IsValidIndex(Index))
         {
+            if (Value > 0 && Inn.Stops(Index, Status)) continue;
+            if (Value > 0 && EarlyEvents.BlocksStatus(Index, SourceIndex, Status)) continue;
+            if (Value > 0 && FairEvents.BlockStatus(Index, Status)) continue;
             auto& D = Passives[Index];
+            static const auto GasMask = FGameplayTag::RequestGameplayTag(TEXT("Item.Defense.GasMask"));
+            if (Status == ProjectACombatTags::Status_Poisoned && D.Tags.HasTagExact(GasMask)) Value = FMath::DivideAndRoundUp(Value, 2);
             const bool bGear = Skill.Variant.UnitId != INDEX_NONE
                 || !D.Tags.IsEmpty()
                 || (Passives.IsValidIndex(SourceIndex)
                     && !Passives[SourceIndex].Tags.IsEmpty());
             if (!D.TryApplyControl(Status, bGear, SimulationTime, StunSeconds)) continue;
+            if (TriggerMonsterRules(RunItemHitRules::EEvent::Receive, Index, SourceIndex, Status, Value)) continue;
             if (Passives.IsValidIndex(SourceIndex))
             {
                 const int32 InstigatorId = View.Units[SourceIndex].UnitId;
@@ -127,12 +135,24 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
             if (bAutoBattle && ActionBlockedUntil.IsValidIndex(Index))
             {
                 ActionBlockedUntil[Index] = FMath::Max(ActionBlockedUntil[Index], SimulationTime + StunSeconds);
+                Inn.Stun(Index, ActionBlockedUntil[Index]);
+                if (Passives.IsValidIndex(Index)) Passives[Index].bRuleStunned = true;
+                TriggerMonsterRules(RunItemHitRules::EEvent::Inflict, SourceIndex, Index, Status, Value);
                 Entry.Status = FText::FromString(TEXT("스턴: 행동 지연"));
             }
         }
         else
         {
             CombatStatusRules::AddValueStatus(Entry.Statuses, Status, Value, StatusTuning, View.Units.IsValidIndex(SourceIndex) ? View.Units[SourceIndex].UnitId : CombatStatusRules::UnknownApplier);
+            if (bAutoBattle && Passives.IsValidIndex(SourceIndex)
+                && !Passives[SourceIndex].HitRules.IsEmpty())
+            {
+                FCombatRoundSkill SourceSkill;
+                SourceSkill.EffectTags = Skill.EffectTags;
+                TriggerMonsterRules(RunItemHitRules::EEvent::Inflict, SourceIndex, Index, Status, Value, &SourceSkill);
+                if (!Entry.Unit->IsUnitAlive()) break;
+            }
+            if (bAutoBattle) TriggerMonsterRules(RunItemHitRules::EEvent::SelfStatus, Index, Index, Status, CombatStatusRules::GetValue(Entry.Statuses, Status));
         }
         UE_LOG(LogProjectA, Log, TEXT("[RoundStatus] Round=%d Time=%.2f Target=%d Status=%s Value=%d / 상태 부여"), View.RoundNumber, SimulationTime, Entry.UnitId, *Status.ToString(), Value);
     }
@@ -147,6 +167,7 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
     {
         ChillStacks[Index].Last().ExpireTime += Passives[SourceIndex].Amount("ChillExtension");
     }
+    Inn.Chill(Index, SourceIndex, PreviousChills);
 }
 
 void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action, TArray<int32>* DeferredDeaths, ECombatReportOrigin Origin, TConstArrayView<FCombatStatusShare> Credits)
@@ -160,6 +181,7 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
         const auto& D = Passives[Index];
         if (TownRules.IsValidIndex(Index) && Status != ProjectACombatTags::Skill_Effect_Damage_Exhaustion) Amount *= 1.f + TownRules[Index].Taken;
         if (TownRules.IsValidIndex(Index) && Status == ProjectACombatTags::Status_Burning) Amount *= TownRules[Index].FireScale;
+        if (Origin == ECombatReportOrigin::Status && D.StatusGuardUntil > SimulationTime) Amount *= 0.5f;
         if (PreventFatal(Index, Amount) && Amount <= 0.f) return;
     }
     FGameplayTagContainer StatusTags;
@@ -207,6 +229,11 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
     }
     else Killer = View.Units.IndexOfByPredicate([Source](const FCombatRoundUnitView& Other) { return Other.Unit == Source; });
     RecordTownKill(Index, Killer);
+    CombatItemPassives::TrialKill(Passives, View, Killer, Index);
+    if (Passives.IsValidIndex(Index)) Passives[Index].bDeathByBurn = Status == ProjectACombatTags::Status_Burning;
+    Inn.Death(Index, Killer);
+    EarlyEvents.Death(Index);
+    FairEvents.Death(Index);
     if (DeferredDeaths) DeferredDeaths->Add(Index);
     else ResolveStatusDeath(Index);
 }
@@ -247,7 +274,8 @@ void ACombatRoundCoordinator::ApplyRoundEndStatuses()
                     const int32 Igniter = FindUnitIndex(D.BurnSource);
                     if (Passives.IsValidIndex(Igniter)) Amount *= 1.f + Passives[Igniter].Amount("Kindle");
                     const int32 Left = CombatStatusRules::GetValue(Entry.Statuses, Tick.Status);
-                    if (D.bBurnFloor
+                    if (Inn.HoldBurn(Index)) CombatStatusRules::KeepValueStatus(Entry.Statuses, Tick.Status, Tick.Amount - Left, StatusTuning, Tick.Shares);
+                    else if (D.bBurnFloor
                         && Tick.Amount >= 4
                         && Left < 3) CombatStatusRules::KeepValueStatus(Entry.Statuses, Tick.Status, 3 - Left, StatusTuning, Tick.Shares);
                     D.bBurnFloor = false;
@@ -257,6 +285,13 @@ void ACombatRoundCoordinator::ApplyRoundEndStatuses()
             // Death clears all statuses. A later tick in the same pulse must not restore poison on this unit.
             // 사망으로 상태를 정리한 뒤 같은 펄스의 다음 피해에서 중독 유지 효과가 다시 적용되지 않게 합니다.
             if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) break;
+            if (bAutoBattle && Passives.IsValidIndex(Index))
+            {
+                const int32 Left = CombatStatusRules::GetValue(Entry.Statuses, Tick.Status);
+                TriggerMonsterRules(RunItemHitRules::EEvent::Tick, Index, INDEX_NONE, Tick.Status, Tick.Amount);
+                if (Left < Tick.Amount) TriggerMonsterRules(RunItemHitRules::EEvent::Decrease, Index, INDEX_NONE, Tick.Status, Tick.Amount - Left);
+                if (Left == 0) TriggerMonsterRules(RunItemHitRules::EEvent::Expire, Index, INDEX_NONE, Tick.Status);
+            }
         }
         if (IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive()) CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
     }
@@ -265,6 +300,7 @@ void ACombatRoundCoordinator::ApplyRoundEndStatuses()
 void ACombatRoundCoordinator::ClearStatuses(int32 Index)
 {
     if (!View.Units.IsValidIndex(Index)) return;
+    if (Inn.Diners.IsValidIndex(Index)) Inn.Diners[Index].bHoldBurn = false;
     View.Units[Index].Statuses.Reset();
     CombatStatusRules::SyncOwnedTags(View.Units[Index].Unit, View.Units[Index].Statuses);
 }

@@ -9,6 +9,7 @@
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunFirearms.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
@@ -99,6 +100,30 @@ bool FRunWeaponVisualTest::RunTest(const FString& Parameters)
         if (!Item.Tags.HasTag(RunItemShopCatalog::GetWeaponTag())) continue;
         const FString Id = Item.ItemId.ToString();
         ++WeaponCount;
+        if (Item.Tags.HasTag(RunFirearms::WeaponTag()))
+        {
+            const auto* GunProfile = Catalog.ResolveProfile(Item);
+            if (!TestNotNull(Id + TEXT(" 총기 장착 프로필"), GunProfile)) return false;
+            const bool bLongGun = Item.Tags.HasTag(RunItemCatalog::GetTwoHandedTag());
+            TestEqual(Id + TEXT(" 총기 점유 수"), Catalog.GetOccupiedSlots(*GunProfile, Main).Num(), bLongGun ? 2 : 1);
+            Member.Items = {Item};
+            Slot.SlotTag = Main;
+            TArray<FRunEquipmentVisual> GunVisuals;
+            if (!TestTrue(Id + TEXT(" 원본 총기 장착"), RunEquipmentRules::BuildVisuals(Member, GunVisuals, Error) && GunVisuals.Num() == 1)) return false;
+            UObject* Gun = Item.Asset.TryLoad();
+            if (!TestNotNull(Id + TEXT(" 총기 원본"), Gun)) return false;
+            TestTrue(Id + TEXT(" 원본 총기 메시와 오른손 소켓"), GunVisuals[0].Asset == Item.Asset && GunVisuals[0].SocketName == TEXT("hand_r"));
+            if (!TestTrue(Id + TEXT(" 퀸 총기 장착"), Unit->CharacterEquipment->SetEquipment(true, GunVisuals))) return false;
+            bool bAttached = false;
+            for (USceneComponent* Child : Unit->GetMesh()->GetAttachChildren())
+            {
+                if (!Child || !Child->IsRegistered() || Child->GetAttachSocketName() != TEXT("hand_r")) continue;
+                if (const auto* Part = Cast<USkeletalMeshComponent>(Child)) bAttached |= Part->GetSkeletalMeshAsset() == Gun;
+                if (const auto* Part = Cast<UStaticMeshComponent>(Child)) bAttached |= Part->GetStaticMesh() == Gun;
+            }
+            TestTrue(Id + TEXT(" 실제 총기 부착"), bAttached);
+            continue;
+        }
         const FString SourcePrefix = TEXT("/Game/User_JeHoon/Assets/Weapons/SM_");
         TestTrue(Id + TEXT(" 무기 원본 참조"), Item.Asset.GetLongPackageName().StartsWith(SourcePrefix));
         if (Item.Asset.GetLongPackageName() == SourcePrefix + Id) ++DedicatedMeshCount;
@@ -194,7 +219,7 @@ bool FRunWeaponVisualTest::RunTest(const FString& Parameters)
     }
     TestEqual(TEXT("무기 외형 수"), Meshes.Num(), 31);
     TestEqual(TEXT("기존 무기 전용 경로 보존"), DedicatedMeshCount, 31);
-    TestEqual(TEXT("공통·특산·유니크 무기 장착"), WeaponCount, 104);
+    TestEqual(TEXT("공통·특산·유니크 무기 장착"), WeaponCount, 255);
     return true;
 }
 

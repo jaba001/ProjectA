@@ -1,4 +1,5 @@
 #include "Game/Encounter/EncounterManager.h"
+#include "Game/Encounter/EncounterPresentationAssets.h"
 #include "Types/ProjectARandom.h"
 #include "ProjectA.h"
 #include "AbilitySystemComponent.h"
@@ -28,6 +29,7 @@
 #include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunInnCombat.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunParticipationLibrary.h"
 #include "Game/GameModes/GameplayGameModeBase.h"
@@ -389,6 +391,7 @@ bool AEncounterManager::StartPreparedCombat(double ArenaMs, double SpawnMs)
     }
     APlayerController* EntryController = GetWorld()->GetFirstPlayerController();
     const AGameplayPlayerController* PresentationController = Cast<AGameplayPlayerController>(EntryController);
+    EncounterPresentationAssets::BeginArenaTransition();
     Arena->ActivateArena(PresentationController && PresentationController->IsEncounterPresentationTransitioning() ? nullptr : EntryController);
     if (!RunState->MarkCombatStarted())
     {
@@ -507,6 +510,7 @@ void AEncounterManager::FinishBackgroundPreparation(uint32 Generation)
         // 표시 에셋은 스킬과 함께 미리 읽되 HUD 누락으로 전투 시작이 막히지는 않게 합니다.
         if (FApp::CanEverRender())
         {
+            EncounterPresentationAssets::Collect(*RunState, Effects);
             Effects.Emplace(TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_CombatMeterWidget.WBP_CombatMeterWidget_C"));
             Effects.Emplace(TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_CombatMeterRow.WBP_CombatMeterRow_C"));
             Effects.Emplace(TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_CombatFeedbackLayer.WBP_CombatFeedbackLayer_C"));
@@ -542,7 +546,11 @@ void AEncounterManager::FinishBackgroundPreparation(uint32 Generation)
                 FSnapshotResolvedBuild Build;
                 FText Error;
                 if (!Catalog->ResolveBuild(Member, Build, Error, &ItemCatalog, false)) continue;
-                for (const FRunEquipmentVisual& Visual : Build.Visuals) Visual.CollectMeshAssets(Effects);
+                for (const FRunEquipmentVisual& Visual : Build.Visuals)
+                {
+                    Visual.CollectMeshAssets(Effects);
+                    if (FApp::CanEverRender()) EncounterPresentationAssets::Equipment(Visual.ItemTags, Effects);
+                }
             }
         }
         if (!Effects.IsEmpty())
@@ -761,7 +769,8 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
     const FCombatCheckpointData& Checkpoint = RunState->GetCombatCheckpoint();
     TMap<int32, TArray<FRunEquipmentVisual>> OpponentEquipment;
     if (Checkpoint.SchemaVersion != UCombatCheckpointLibrary::CurrentSchemaVersion
-        || !UCombatCheckpointLibrary::Validate(Checkpoint, RunState->GetPartyMembers(), OutError, &RunState->GetWeaponSkillRules(), &OpponentEquipment)) return false;
+        || !UCombatCheckpointLibrary::Validate(Checkpoint, RunState->GetPartyMembers(), OutError, &RunState->GetWeaponSkillRules(),
+            &OpponentEquipment, RunState->GetNoonDuelParticipant())) return false;
     TGuardValue<bool> PreparationGuard(bPreparing, true);
     SetPlayerCombatInput(false);
     const auto FailRestore = [this, &OutError]()
@@ -802,7 +811,10 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
         {
             const FRunPartyMember* Member = RunState->GetPartyMembers().FindByPredicate([&Saved](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.SlotIndex == Saved.PartySlot && Candidate.CharacterId == Saved.CharacterId && Candidate.OwnerAccountId == Saved.OwnerAccountId; });
             TArray<FRunEquipmentVisual> Visuals;
-            if (!Member || !RunEquipmentRules::BuildVisuals(*Member, Visuals, OutError) || !Unit->CharacterEquipment || !Unit->CharacterEquipment->SetEquipment(Member->Equipment.bHasLoadout, Visuals))
+            FRunPartyMember Trial;
+            if (Member && RunInnCombat::AccessoryLoadout(*Member, RunState->GetTargetRunState().InnTable.Seats.Find(Member->CharacterId), Trial)) Member = &Trial;
+            if (!Member || !RunEquipmentRules::BuildVisuals(*Member, Visuals, OutError)
+                || !Unit->CharacterEquipment || !Unit->CharacterEquipment->SetEquipment(Member->Equipment.bHasLoadout, Visuals))
             {
                 if (OutError.IsEmpty()) OutError = NSLOCTEXT("Encounter", "RestoreEquipment", "저장된 캐릭터 장비 메시를 복구하지 못했습니다.");
                 return FailRestore();
@@ -1057,9 +1069,11 @@ bool AEncounterManager::SpawnNextBatch(FSpawnPlan& Plan)
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     Params.Owner = this;
     const TArray<FRunPartyMember>& Party = RunState->GetPartyMembers();
+    const FGuid Duelist = RunState->GetNoonDuelParticipant();
     while (Plan.NextParty < Party.Num())
     {
         const FRunPartyMember& Member = Party[Plan.NextParty++];
+        if (Duelist.IsValid() && Member.CharacterId != Duelist) continue;
         if (!Member.bCreated || Member.CurrentHP == 0.f) continue;
         if (!SpawnPartyMember(Member, Params)) return false;
         if (ShouldYield()) return true;
@@ -1073,8 +1087,11 @@ bool AEncounterManager::SpawnNextBatch(FSpawnPlan& Plan)
     return true;
 }
 
-bool AEncounterManager::SpawnPartyMember(const FRunPartyMember& Member, const FActorSpawnParameters& Params)
+bool AEncounterManager::SpawnPartyMember(const FRunPartyMember& SavedMember, const FActorSpawnParameters& Params)
 {
+    FRunPartyMember Trial;
+    const FRunInnSeat* Seat = RunState->GetTargetRunState().InnTable.Seats.Find(SavedMember.CharacterId);
+    const FRunPartyMember& Member = RunInnCombat::AccessoryLoadout(SavedMember, Seat, Trial) ? Trial : SavedMember;
     if (!Arena->PlayerCoords.IsValidIndex(Member.SlotIndex))
     {
         return RejectEncounterSpawn(FString::Printf(TEXT("party slot %d is outside the arena's %d player coordinates"), Member.SlotIndex, Arena->PlayerCoords.Num()));

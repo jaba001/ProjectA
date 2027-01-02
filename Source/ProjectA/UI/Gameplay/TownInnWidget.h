@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "UI/Gameplay/TownServiceWidget.h"
+#include "Game/Run/RunInnTypes.h"
 #include "TownInnWidget.generated.h"
 
 class UBorder;
@@ -27,6 +28,13 @@ private:
     void RefreshBath(const FRunPartyMember& Guest, const FRunShopBuyerView& Resources, bool bWaiting, bool bCanUse);
     void SetBathLabel(FName Name, const FText& Text);
     void RestoreInn();
+    void ShowTable();
+    void Choose(int32 Row);
+    void ShowRow(int32 Row, const FString& Title, const FString& Body, const FString& Action, bool bEnabled, const FString& Tip = {});
+    FRunInnView Table;
+    TArray<int32> Choices;
+    int32 Cursor = 0;
+    bool bTableReady = false;
 
     int32 DisplayedBathCount = INDEX_NONE;
     TMap<FName, FText> InnLabels;

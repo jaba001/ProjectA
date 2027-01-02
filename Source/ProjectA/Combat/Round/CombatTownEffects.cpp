@@ -28,6 +28,10 @@ void ACombatRoundCoordinator::StartTownEffects()
         {
             FTownState& State = TownStates[Index];
             State.bWasAlive = true;
+            const auto& Effects = Entry.Unit->GetTownEffects();
+            State.bFoodReady = Effects.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Feast.Food")));
+            if (Effects.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Feast.Shield")))) CombatItemPassives::Grant(Entry, 10.f);
+            if (Effects.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Web.Shield")))) CombatItemPassives::Grant(Entry, 10.f);
             const double SealEnd = SimulationTime + Rule.SealSeconds;
             // Stealth starts when the unit leaves its cocoon.
             // 은신은 고치에서 나온 때부터 셉니다.
@@ -136,9 +140,10 @@ float ACombatRoundCoordinator::GetTownActionSpeed(int32 Index) const
 {
     if (!TownRules.IsValidIndex(Index)) return 1.f;
     const RunTownEffects::FRule& Rule = TownRules[Index];
-    if (Rule.BondSpeed <= 0.f) return Rule.ActionSpeed;
+    const float Speed = Rule.ActionSpeed * FCombatCompanions::OpeningDrum(*this, Index) * MiddleEvents.ActionSpeed(Index);
+    if (Rule.BondSpeed <= 0.f) return Speed;
     const int32 Partner = FindTownPartner(Index);
-    return Rule.ActionSpeed * (Partner != INDEX_NONE && View.Units[Partner].Unit->IsUnitAlive() ? 1.f + Rule.BondSpeed : 1.f);
+    return Speed * (Partner != INDEX_NONE && View.Units[Partner].Unit->IsUnitAlive() ? 1.f + Rule.BondSpeed : 1.f);
 }
 
 void ACombatRoundCoordinator::RecordTownKill(int32 Index, int32 KillerIndex)
@@ -229,6 +234,18 @@ void ACombatRoundCoordinator::ResolveTownDeaths()
         for (const int32 Index : Fallen)
         {
             LaunchTownFirework(Index);
+            const auto& Keeper = View.Units[Index];
+            static const FGameplayTag Bones = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Hatchling.Bones"));
+            if (IsValid(Keeper.Unit) && Keeper.Unit->GetTownEffects().HasTagExact(Bones))
+            {
+                for (int32 Other = 0; Other < View.Units.Num(); ++Other)
+                {
+                    const auto& Enemy = View.Units[Other];
+                    if (Enemy.bEnemy == Keeper.bEnemy || !IsValid(Enemy.Unit)
+                        || !Enemy.Unit->IsUnitAlive() || Keeper.Unit->GetDistanceTo(Enemy.Unit) > 400.f) continue;
+                    ApplyStatusDamage(Other, Keeper.Unit, ProjectACombatTags::Skill_Attack_Magic, 15.f, TEXT("골룡의 파편"));
+                }
+            }
             const int32 Partner = FindTownPartner(Index);
             if (Partner != INDEX_NONE && View.Units[Partner].Unit->IsUnitAlive())
             {
@@ -245,9 +262,60 @@ void ACombatRoundCoordinator::AdvanceTownEffects()
 {
     ResolveTownDeaths();
     UpdateTownForms();
+    for (int32 Index = 0; Index < TownStates.Num(); ++Index)
+    {
+        if (!TownStates[Index].bFoodReady) continue;
+        const auto* Unit = View.Units[Index].Unit.Get();
+        if (!IsValid(Unit) || !Unit->IsUnitAlive() || !Unit->GetAttributeSet()
+            || Unit->GetAttributeSet()->GetHP() >= Unit->GetAttributeSet()->GetMaxHP()) continue;
+        TownStates[Index].bFoodReady = false;
+        CombatItemPassives::Grant(View.Units[Index], 20.f, true);
+    }
     if (SimulationTime + 0.00001 < NextTownDrainSecond) return;
     ++NextTownDrainSecond;
     if (GetSurvivalResult() != ECombatResult::None) return;
+    if ((NextTownDrainSecond - 1) % 4 == 0)
+    {
+        static const FGameplayTag Root = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Hatchling"));
+        static const FGameplayTag Fire = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Hatchling.Fire"));
+        static const FGameplayTag Frost = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Hatchling.Frost"));
+        static const FGameplayTag Wolf = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Hatchling.Wolf"));
+        static const FGameplayTag Grab = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Hatchling.Tentacle"));
+        static const FGameplayTag Spirit = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Hatchling.Spirit"));
+        for (const FCombatRoundUnitView& Keeper : View.Units)
+        {
+            if (!IsValid(Keeper.Unit) || !Keeper.Unit->IsUnitAlive()) continue;
+            const auto& Effects = Keeper.Unit->GetTownEffects();
+            if (!Effects.HasTag(Root)) continue;
+            const bool bHealing = Effects.HasTagExact(Spirit);
+            int32 Target = INDEX_NONE;
+            float Best = bHealing ? 1.f : MAX_flt;
+            for (int32 Other = 0; Other < View.Units.Num(); ++Other)
+            {
+                const auto& Candidate = View.Units[Other];
+                if ((Candidate.bEnemy == Keeper.bEnemy) != bHealing || !IsValid(Candidate.Unit)
+                    || !Candidate.Unit->IsUnitAlive() || !Candidate.Unit->GetAttributeSet()) continue;
+                const UAS_Unit* Stats = Candidate.Unit->GetAttributeSet();
+                const float Score = bHealing ? Stats->GetHP() / FMath::Max(1.f, Stats->GetMaxHP()) : Keeper.Unit->GetDistanceTo(Candidate.Unit);
+                if (Score >= Best) continue;
+                Target = Other;
+                Best = Score;
+            }
+            if (Target == INDEX_NONE) continue;
+            auto& Recipient = View.Units[Target];
+            if (bHealing) CombatItemPassives::Grant(Recipient, 5.f, true);
+            else if (Effects.HasTagExact(Grab)) StunTownUnit(Target, 0.5f, FText::FromString(TEXT("촉수의 구속")));
+            else
+            {
+                FGameplayTag Status;
+                if (Effects.HasTagExact(Fire)) Status = ProjectACombatTags::Status_Burning;
+                if (Effects.HasTagExact(Frost)) Status = ProjectACombatTags::Status_Chilled;
+                if (Effects.HasTagExact(Wolf)) Status = ProjectACombatTags::Status_Bleeding;
+                if (!Status.IsValid() || TownRules[Target].Immunities.HasTag(Status)) continue;
+                CombatStatusRules::AddValueStatus(Recipient.Statuses, Status, Status == ProjectACombatTags::Status_Chilled ? 2 : 3, StatusTuning, Keeper.UnitId);
+            }
+        }
+    }
     // Drain every unit before resolving deaths, so the unit order never decides who survives the same second.
     // 같은 초의 생존 여부가 유닛 순서로 갈리지 않도록 전원의 HP를 줄인 뒤 사망을 처리합니다.
     TArray<int32> Deaths;
@@ -272,6 +340,22 @@ float ACombatRoundCoordinator::ScaleTownDamage(int32 SourceIndex, int32 Index, f
     if (Skill && Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Element_Fire)) Power *= TownRules[Index].FireScale;
     if (!TownRules.IsValidIndex(SourceIndex)) return Power;
     const RunTownEffects::FRule& Source = TownRules[SourceIndex];
+    if (Skill && Power > 0.f
+        && TownStates.IsValidIndex(SourceIndex) && !TownStates[SourceIndex].bUsedSilver)
+    {
+        const auto* Gear = View.Units[SourceIndex].Unit->CharacterEquipment.Get();
+        static const auto Silver = FGameplayTag::RequestGameplayTag(TEXT("Item.Lake.Silver"));
+        if (Gear && Gear->GetEquipment().ContainsByPredicate([&](const FRunEquipmentVisual& Weapon)
+        {
+            if (!Weapon.ItemTags.HasTagExact(Silver)) return false;
+            if (Skill->DamageWeaponSlot.IsValid()) return Skill->DamageWeaponSlot == Weapon.SlotTag;
+            return !Skill->SkillId.IsNone() && Weapon.ItemTags.HasTagExact(FGameplayTag::RequestGameplayTag(Skill->SkillId, false));
+        }))
+        {
+            TownStates[SourceIndex].bUsedSilver = true;
+            Power *= 1.10f;
+        }
+    }
     Power *= Source.DamageScale(FVector::Dist2D(View.Units[SourceIndex].Unit->GetActorLocation(), View.Units[Index].Unit->GetActorLocation()));
     if (Skill && Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee)) Power *= 1.f + Source.MeleeDealt;
     if (TownStates.IsValidIndex(SourceIndex) && TownStates[SourceIndex].bAmbush) Power *= Source.AmbushScale;

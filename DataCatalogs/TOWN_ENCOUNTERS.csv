@@ -29,5 +29,125 @@ Capital_Escape,Town.Encounter.Kind.Linked,Town.Theme.Capital,,,,사라진 왕족
 Snow_Spring,Town.Encounter.Kind.General,Town.Theme.Snow,,,,회복의 샘물,샘물,1,0,본인,,,,,,물을 마신다,,HP와 MP를 같은 비율로 회복합니다. 1G마다 완전 회복 확률이 10%p 오릅니다. 방문당 한 번입니다.
 Goblin_Exchange,Town.Encounter.Kind.Fixed,Town.Theme.GoblinJunk,,,,잡동사니 맞교환,맞교환,3,0,본인,,,,,,맞교환,선택한 장비는 사라집니다. 맞교환할까요?,같은 등급의 다른 장비로 바꿉니다. 가방의 흰색부터 보라색까지 맡길 수 있습니다.
 Dwarf_Forge,Town.Encounter.Kind.Fixed,Town.Theme.DwarfMine,,,,장비 합성,합성,0,0,본인,,,,,,합성,선택한 세 장비는 사라집니다. 합성할까요?,같은 등급의 장비 세 개를 녹여 등급을 높입니다. 대성공하면 세 후보 중 하나를 고릅니다.
+Volcano_Inscribe,Town.Encounter.Kind.Fixed,Town.Theme.Volcano,,,,화염 각인,각인,1,0,본인,,,,,,새기기,기존 각인이 있으면 사라집니다. 화염 각인을 새길까요?,광장 화로에서 검·단검·활·스태프에 무료로 새깁니다. 다른 사람에게 건네도 각인은 남습니다.
+Glacier_Inscribe,Town.Encounter.Kind.Fixed,Town.Theme.Glacier,,,,냉기 각인,각인,1,0,본인,,,,,,새기기,기존 각인이 있으면 사라집니다. 냉기 각인을 새길까요?,광장의 푸른 결정에서 검·단검·활·스태프에 무료로 새깁니다. 다른 사람에게 건네도 각인은 남습니다.
+Time_Borrow,Town.Encounter.Kind.Fixed,Town.Theme.Clockwork,,,,미래의 나,대여,1,0,파티,,,,,,받기,이 장비를 빌릴까요?,무료로 주황색 장비를 빌립니다. PvP 3승 뒤 다음 마을에서 주황색 장비 1개를 갚지 않으면 빌린 장비가 사라지고 최대 HP가 30% 줄어듭니다.
+Dragon_Trial,Town.Encounter.Kind.Fixed,Town.Theme.DragonBones,,Town.Encounter.Timing.BeforeQuest,,용의 시련,용의 시련,1,0,본인,,,,,,도전,선택을 저장합니다. 용과 서약을 확정할까요?,퀘스트 게시판에서 용과 먼저 싸웁니다. 승패와 관계없이 마을로 돌아오며 목숨을 잃지 않습니다. 직접 조작하는 캐릭터마다 전용 장비를 받습니다.
+Outlaw_Duel,Town.Encounter.Kind.Fixed,Town.Theme.Outlaw,,Town.Encounter.Timing.BeforeQuest,,정오의 결투,결투,1,0,본인,,,,,,첫 수,수배서와 첫 수를 확정하고 동시에 공개할까요?,수배서와 첫 수를 고르세요. 상성에서 진 쪽은 충전을 1초 늦게 시작합니다. 게시판에서 일대일로 결투한 뒤 마을로 돌아옵니다. 패배해도 목숨을 잃지 않습니다.
+Time_Return,Town.Encounter.Kind.Linked,Town.Theme.Clockwork,,,,과거의 나,상환,1,0,파티,,,,,,보내기,선택한 장비가 사라집니다. 보낼까요?,과거의 나에게 주황색 장비를 보냅니다. 이번 마을을 떠날 때까지 갚지 않으면 빌린 장비를 잃고 최대 HP가 30% 줄어듭니다.
+Caravan_Crate,Town.Encounter.Kind.Fixed,Town.Theme.Caravan,,,,절대로 열지 마시오,운반,1,1,본인,,,,,,맡기,배달을 맡을까요?,가방 한 칸에 상자를 보관합니다. 세 번째 마을까지 열지 않으면 14G를 받습니다. 그 전에 여정이 끝나면 보수는 없습니다.
+Caravan_Open,Town.Encounter.Kind.Linked,Town.Theme.Caravan,,,,봉인된 상자,개봉,1,1,본인,,,,,,결정,이대로 결정할까요?,먼저 열면 운반 보수를 잃습니다. 세 번째 마을을 떠날 때까지 열지 않으면 자동으로 배달합니다.
 School_Lesson,Town.Encounter.Kind.Fixed,Town.Theme.MagicSchool,,,,특별 수업,선택,1,1,본인,,,,,,배운다,이 주문을 배울까요? 모험이 끝날 때까지 바꿀 수 없습니다.,주문 하나를 무료로 배웁니다. 무기를 바꿔도 MP를 쓰지 않고 시전합니다.
 Sanctuary_Teaching,Town.Encounter.Kind.Fixed,Town.Theme.Sanctuary,,,,성직자의 가르침,선택,1,0,본인,,,,,,배운다,이 회복 스킬을 배울까요? 이미 배운 가르침이 있다면 교체됩니다.,회복 스킬 하나를 무료로 배웁니다. 전투마다 세 번까지 MP를 소모하지 않습니다.
+Wheat_Egg,Town.Encounter.Kind.Wandering,Town.Theme.Basic,,,,정체불명의 알,선택,1,1,본인,,,,,,결정한다,이 선택을 확정할까요?,부화할 마을에 따라 동행하는 새끼가 달라집니다. 가방 한 칸에 보관합니다.
+Mushroom_Egg,Town.Encounter.Kind.Wandering,Town.Theme.Mushroom,,,,정체불명의 알,선택,1,1,본인,,,,,,결정한다,이 선택을 확정할까요?,부화할 마을에 따라 동행하는 새끼가 달라집니다. 가방 한 칸에 보관합니다.
+Harbor_Egg,Town.Encounter.Kind.Wandering,Town.Theme.PirateHarbor,,,,정체불명의 알,선택,1,1,본인,,,,,,결정한다,이 선택을 확정할까요?,부화할 마을에 따라 동행하는 새끼가 달라집니다. 가방 한 칸에 보관합니다.
+Caravan_Egg,Town.Encounter.Kind.Wandering,Town.Theme.Caravan,,,,정체불명의 알,선택,1,1,본인,,,,,,결정한다,이 선택을 확정할까요?,부화할 마을에 따라 동행하는 새끼가 달라집니다. 가방 한 칸에 보관합니다.
+Volcano_Hatch,Town.Encounter.Kind.Linked,Town.Theme.Volcano,,,,흔들리는 알,선택,1,1,본인,,,,,,결정한다,이 선택을 확정할까요?,다음에 깨우려면 그냥 떠나세요. 네 번째 방문이 지나면 알이 상합니다.
+Glacier_Hatch,Town.Encounter.Kind.Linked,Town.Theme.Glacier,,,,흔들리는 알,선택,1,1,본인,,,,,,결정한다,이 선택을 확정할까요?,다음에 깨우려면 그냥 떠나세요. 네 번째 방문이 지나면 알이 상합니다.
+Skeleton_Hatch,Town.Encounter.Kind.Linked,Town.Theme.Skeleton,,,,흔들리는 알,선택,1,1,본인,,,,,,결정한다,이 선택을 확정할까요?,다음에 깨우려면 그냥 떠나세요. 네 번째 방문이 지나면 알이 상합니다.
+Moonlight_Hatch,Town.Encounter.Kind.Linked,Town.Theme.Moonlight,,,,흔들리는 알,선택,1,1,본인,,,,,,결정한다,이 선택을 확정할까요?,다음에 깨우려면 그냥 떠나세요. 네 번째 방문이 지나면 알이 상합니다.
+Abyss_Hatch,Town.Encounter.Kind.Linked,Town.Theme.Abyss,,,,흔들리는 알,선택,1,1,본인,,,,,,결정한다,이 선택을 확정할까요?,다음에 깨우려면 그냥 떠나세요. 네 번째 방문이 지나면 알이 상합니다.
+WorldTree_Hatch,Town.Encounter.Kind.Linked,Town.Theme.WorldTree,,,,흔들리는 알,선택,1,1,본인,,,,,,결정한다,이 선택을 확정할까요?,다음에 깨우려면 그냥 떠나세요. 네 번째 방문이 지나면 알이 상합니다.
+Abyss_Contract,Town.Encounter.Kind.Fixed,Town.Theme.Abyss,,,,그림자 계약,선택,1,0,파티,,,,,,계약한다,그림자와 계약할까요? 모험이 끝날 때까지 되돌릴 수 없습니다.,복종은 공격을 복제하고 15초에 본체가 쓰러집니다. 반역은 독립 전투를 하다가 15초에 적으로 돌아섭니다.
+Orc_Mercenary,Town.Encounter.Kind.Fixed,Town.Theme.OrcTribe,,,,오크 용병,선택,1,1,본인,,,,,,고용한다,선택한 용병을 파티에 고용할까요?,파티에서 한 명만 고용합니다. 다음 PvE 전투 3번을 살아남으면 유품을 받고 쓰러지면 처치한 몬스터 종에게 복수합니다.
+Crystal_Extract,Town.Encounter.Kind.Fixed,Town.Theme.Crystal,,,,영혼 결정화,결정화,1,0,본인,,,,,,영혼을 담는다,최대 HP가 20% 감소합니다. 이 스킬을 담을까요?,공격 스킬 하나를 다른 파티원과 공유합니다. 주인은 계속 사용할 수 있습니다.
+Crystal_Soul,Town.Encounter.Kind.General,Town.Theme.Crystal,,,,영혼석 관리,영혼석,0,0,본인,,,,,,확정한다,선택을 확정할까요? 영혼석을 부수면 복구할 수 없습니다.,본인만 장착하거나 벗을 수 있습니다. 주인은 영혼석을 부수고 최대 HP를 되찾습니다.
+SaltLake_Mirror,Town.Encounter.Kind.Fixed,Town.Theme.SaltLake,,,,호수에 비친 나,평행세계,1,0,본인,,,,,,맞바꾼다,"지금의 장비와 성장 배분, 전직과 제약이 영원히 사라집니다. 바꿀까요?","착용 장비와 능력치 배분이 바뀝니다. 가방과 골드, 외모는 유지됩니다."
+Neon_Robot,Town.Encounter.Kind.Fixed,Town.Theme.Cyberpunk,,,,전투 로봇 구매,선택,1,0,본인,,,,,,구매한다,로봇을 구매할까요?,파티당 한 대입니다. 모든 전투에 출전하며 PvE 승리 시 최대 HP가 5 늘어납니다.
+Robot_Repair,Town.Encounter.Kind.General,Town.Theme.Cyberpunk,,,,전투 로봇 수리,선택,1,0,본인,,,,,,수리한다,수리 비용을 낼까요?,부서진 로봇의 주인만 이용할 수 있습니다.
+Orbit_Core,Town.Encounter.Kind.General,Town.Theme.WhiteOrbit,,,,남겨진 동력핵,선택,1,0,본인,,,,,,맡긴다,멈춰버린 동력핵을 사용하시겠습니까?,이 기계… 마지막 순간까지 당신의 생명 신호를 확인하고 있었군요.
+SaltLake_Weapon,Town.Encounter.Kind.General,Town.Theme.SaltLake,,,,호수에 빠진 무기,정령,1,0,본인,,,,,,대답한다,이대로 답할까요? 거짓말을 들키면 맡긴 무기도 잃습니다.,가방에 있는 무기 하나를 맡기고 정령에게 내 것이라고 답할 무기를 고르세요.
+Giant_Table,Town.Encounter.Kind.General,Town.Theme.Giant,,Town.Encounter.Timing.BeforeQuest,,거인의 식탁,식사,5,0,본인,,,,,,선택한다,이번 접시의 선택을 확정할까요?,첫 접시는 안전합니다. 체하면 그 접시의 보상을 잃고 식사가 끝납니다. 앞선 보상은 유지됩니다.
+Spider_Weave,Town.Encounter.Kind.General,Town.Theme.Spider,,,,거미줄 직조공,직조,1,0,본인,,,,,,직조한다,2G를 내고 이 두 장비를 연결할까요?,두 장비를 함께 착용하면 효과가 나타납니다. 한쪽을 벗으면 멈추고 다시 입으면 돌아옵니다. 처분이나 양도 시 연결이 끊깁니다.
+Atlantis_Pearl,Town.Encounter.Kind.Fixed,Town.Theme.Atlantis,,,,심해의 진주,진주,1,1,본인,,,,,,봉인한다,다음 일반 퀘스트를 마칠 때까지 장착하거나 처분할 수 없습니다. 봉인할까요?,"다음 일반 퀘스트에서 더 많이 받은 직접 피해에 따라 물리는 힘 +4, 마법은 지능 +4가 붙습니다. 동률이면 힘이 붙습니다."
+Steam_Engine,Town.Encounter.Kind.Fixed,Town.Theme.Steam,,,,불법 개조소,과부하,1,1,본인,,,,,,부품을 단다,개조할 장비를 확정할까요?,장착 중 첫 4회 행동은 직접 피해 +30%입니다. 다섯 번째 행동부터 부품이 멈추며 다음 전투에서 다시 작동합니다.
+Snow_Egg,Town.Encounter.Kind.Fixed,Town.Theme.Snow,,Town.Encounter.Timing.BeforeQuest,,눈 속의 달걀,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,즉시 팔거나 다음 퀘스트에서 HP 피해 없이 지키세요.
+Snow_Water,Town.Encounter.Kind.Fixed,Town.Theme.Snow,,Town.Encounter.Timing.BeforeQuest,,두 갈래 물길,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,퀘스트에서 양쪽에 같은 영향을 줍니다.
+Volcano_Iron,Town.Encounter.Kind.Fixed,Town.Theme.Volcano,,Town.Encounter.Timing.BeforeQuest,,마지막 쇳물,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,이번 퀘스트 동안 몸을 지킬 보호막을 만드세요.
+Volcano_Cart,Town.Encounter.Kind.Fixed,Town.Theme.Volcano,,Town.Encounter.Timing.BeforeQuest,,광차를 놓지 않는 광부,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,두 손으로 밧줄을 잡으려면 HP가 11 이상이어야 합니다.
+Mushroom_Spore,Town.Encounter.Kind.Fixed,Town.Theme.Mushroom,,Town.Encounter.Timing.BeforeQuest,,포자 우산,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,버섯 시식의 중독과는 별개입니다.
+Mushroom_Market,Town.Encounter.Kind.Fixed,Town.Theme.Mushroom,,Town.Encounter.Timing.BeforeQuest,,숲 아래의 시장,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,한 줄을 당겨 그 장비를 사면 다른 줄은 올라갑니다.
+DesertOasis_Shadow,Town.Encounter.Kind.Fixed,Town.Theme.DesertOasis,,Town.Encounter.Timing.BeforeQuest,,그림자를 빌려드립니다,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,퀘스트에서 적의 첫 공격에만 적용됩니다.
+DesertOasis_Auction,Town.Encounter.Kind.Fixed,Town.Theme.DesertOasis,,Town.Encounter.Timing.BeforeQuest,,모래시계 경매,선택,3,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,같은 물건을 두 번 더 살펴볼 수 있습니다. 기다릴 때마다 1G씩 비싸집니다.
+DwarfMine_Knock,Town.Encounter.Kind.Fixed,Town.Theme.DwarfMine,,Town.Encounter.Timing.BeforeQuest,,갱도에 남은 노크,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,화약 한 통으로 구조할 곳이나 광맥을 고르세요.
+DwarfMine_Magnet,Town.Encounter.Kind.Fixed,Town.Theme.DwarfMine,,Town.Encounter.Timing.BeforeQuest,,자석 광차,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,이번 방문 중 다음 장비 상점 리롤에 적용합니다. 선택한 번호의 미판매 상품에만 사용할 수 있습니다.
+PirateHarbor_Lamp,Town.Encounter.Kind.Fixed,Town.Theme.PirateHarbor,,Town.Encounter.Timing.BeforeQuest,,안개 속 등대,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,한 곳만 비출 수 있습니다.
+PirateHarbor_Hold,Town.Encounter.Kind.Fixed,Town.Theme.PirateHarbor,,Town.Encounter.Timing.BeforeQuest,,선창의 마지막 자리,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,즉시 운임을 받거나 장비 하나를 호송하세요. 패배·건너뛰기 시 화물을 잃습니다.
+SkyIsland_Anchor,Town.Encounter.Kind.Fixed,Town.Theme.SkyIsland,,Town.Encounter.Timing.BeforeQuest,,섬을 붙드는 닻,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,이번 퀘스트의 방어도와 이동 속도를 바꿉니다.
+SkyIsland_Parcel,Town.Encounter.Kind.Fixed,Town.Theme.SkyIsland,,Town.Encounter.Timing.BeforeQuest,,구름 우편국,선택,1,0,본인,,,,,,선택한다,선택을 확정할까요? 바치는 장비는 복구할 수 없습니다.,더 높이 올라가려면 판매 가능한 가방 장비 하나를 버려야 합니다.
+DragonBones_Breath,Town.Encounter.Kind.Fixed,Town.Theme.DragonBones,,Town.Encounter.Timing.BeforeQuest,,잠든 용의 숨결,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,용의 시련과 별개로 이번 퀘스트가 시작될 때 양쪽 모두를 움직입니다.
+DragonBones_Scale,Town.Encounter.Kind.Fixed,Town.Theme.DragonBones,,Town.Encounter.Timing.BeforeQuest,,금빛 허물,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,이번 퀘스트에서 한 번 발동합니다.
+WorldTree_Roots,Town.Encounter.Kind.Fixed,Town.Theme.WorldTree,,Town.Encounter.Timing.BeforeQuest,,나이테를 세는 아이,선택,1,0,본인,,,,,,선택한다,선택을 확정할까요? 바치는 장비는 복구할 수 없습니다.,판매 가능한 가방 장비 한 개를 묻습니다. 장비는 사라집니다.
+WorldTree_Forest,Town.Encounter.Kind.Fixed,Town.Theme.WorldTree,,Town.Encounter.Timing.BeforeQuest,,둥지에서 떨어진 숲,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,이번 퀘스트에서 한 번 자랍니다.
+Bamboo_Joint,Town.Encounter.Kind.Fixed,Town.Theme.Bamboo,,Town.Encounter.Timing.BeforeQuest,,한 마디를 남겨라,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,퀘스트에서 지정한 순번의 공격만 강해집니다.
+Bamboo_Chime,Town.Encounter.Kind.Fixed,Town.Theme.Bamboo,,Town.Encounter.Timing.BeforeQuest,,스스로 울리는 죽통,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,이번 퀘스트에서 양쪽 걸음만 멈춥니다. 투사체는 계속 날아갑니다.
+Glacier_Torch,Town.Encounter.Kind.Fixed,Town.Theme.Glacier,,Town.Encounter.Timing.BeforeQuest,,얼음 밑의 불빛,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,바닥을 깨면 퀘스트에 괴수 한 마리가 추가됩니다. 패배·건너뛰기 시 짐을 잃습니다.
+Glacier_Vault,Town.Encounter.Kind.Fixed,Town.Theme.Glacier,,Town.Encounter.Timing.BeforeQuest,,상인의 얼음 금고,선택,1,0,본인,,,,,,선택한다,선택한 비용과 결과를 확인했나요?,이번 방문에 처음 리롤할 장비 상점의 가격을 얼리거나 금고를 깨세요.
+Wheat_Mill,Town.Encounter.Kind.Fixed,Town.Theme.Basic,,,,멈춰 선 풍차,선택,1,0,본인,,,,,,품삯을 받는다,선택을 확정할까요?,농부와 함께 맷돌을 고쳤습니다. 품삯 대신 흰색 공통 무기를 한 점 주문할 수 있습니다.
+Wheat_Straw,Town.Encounter.Kind.Fixed,Town.Theme.Basic,,Town.Encounter.Timing.BeforeQuest,,밀짚으로 만든 나,선택,1,0,본인,,,,,,허수아비를 배치한다,선택을 확정할까요?,이번 마을의 퀘스트 전투에서만 허수아비를 씁니다.
+Witch_Doll,Town.Encounter.Kind.Fixed,Town.Theme.Witch,,Town.Encounter.Timing.BeforeQuest,,대신 아픈 인형,선택,1,0,본인,,,,,,인형을 맡긴다,선택을 확정할까요?,이번 마을의 퀘스트 전투에서 내게 닿은 첫 직접 타격 한 번에 발동합니다.
+Witch_Name,Town.Encounter.Kind.Fixed,Town.Theme.Witch,,Town.Encounter.Timing.BeforeQuest,,고양이가 삼킨 이름,선택,1,0,본인,,,,,,검은 고양이와 약속한다,선택을 확정할까요?,이번 퀘스트에서 살아 있는 동료가 있으면 이름을 빌려주고 혼자면 울음소리를 빌립니다.
+Cherry_Petal,Town.Encounter.Kind.Fixed,Town.Theme.CherryBlossom,,Town.Encounter.Timing.BeforeQuest,,꽃비가 그치기 전에,선택,1,0,본인,,,,,,꽃을 단다,선택을 확정할까요?,이번 마을의 퀘스트 전투에서 꽃이 한 번 피어납니다.
+Cherry_Letter,Town.Encounter.Kind.Fixed,Town.Theme.CherryBlossom,,,,열어 보지 않은 연서,선택,1,0,본인,,,,,,봉투를 건넨다,선택을 확정할까요?,봉투를 뜯으면 전시된 파란색 장신구를 1G에 삽니다. 봉인째 건네면 무작위 초록색 장신구 한 점을 받습니다.
+Cherry_Seat,Town.Encounter.Kind.Fixed,Town.Theme.CherryBlossom,,,,한 사람 몫의 꽃자리,선택,1,0,본인,,,,,,노인과 자리를 나눈다,선택을 확정할까요?,해마다 한 사람을 위해 남겨 두던 자리입니다.
+Crystal_Prism,Town.Encounter.Kind.Fixed,Town.Theme.Crystal,,Town.Encounter.Timing.BeforeQuest,,빛을 가르는 프리즘,선택,1,0,본인,,,,,,빛의 방향을 정한다,선택을 확정할까요?,이번 마을의 퀘스트에서 첫 직접 타격의 빛을 바꿉니다.
+Crystal_Bell,Town.Encounter.Kind.Fixed,Town.Theme.Crystal,,,,수정 종의 공명,선택,1,0,본인,,,,,,공명을 확인한다,선택을 확정할까요?,음과 파형이 같은 원석을 맞히면 전시된 파란색 장신구를 받습니다. 틀리면 빈손입니다. 첫 감정은 무료입니다.
+Crystal_Crack,Town.Encounter.Kind.Fixed,Town.Theme.Crystal,,Town.Encounter.Timing.BeforeQuest,,안에서 자라는 균열,선택,1,0,본인,,,,,,결정을 다룬다,선택을 확정할까요?,온전한 결정은 이번 퀘스트 시작 보호막으로 쓰거나 결을 따라 쪼갤 수 있습니다. 셋 중 한 방향만 장비를 얻습니다.
+WaterCity_Ferry,Town.Encounter.Kind.Fixed,Town.Theme.WaterCity,,,,사공 없는 나룻배,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,"물살은 오른쪽, 암초는 왼쪽입니다. 반대 순서로 노를 저어 피하세요."
+WaterCity_Flood,Town.Encounter.Kind.Fixed,Town.Theme.WaterCity,,,,물길을 여는 수문,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 퀘스트에서 양쪽 전열의 거리가 바뀝니다.
+KnightFortress_Guard,Town.Encounter.Kind.Fixed,Town.Theme.KnightFortress,,,,방패에 새긴 대형,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 퀘스트에서 방패에 새긴 대형 효과를 얻습니다.
+KnightFortress_Flag,Town.Encounter.Kind.Fixed,Town.Theme.KnightFortress,,,,돌아오지 않은 기수,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,잃어버린 군기를 되찾았습니다.
+Caravan_Bid,Town.Encounter.Kind.Fixed,Town.Theme.Caravan,,,,마지막 호가,장터,4,0,본인,,,,,,선택,선택을 확정할까요?,가격이 내릴 때마다 다른 손님이 30% 확률로 먼저 낙찰받습니다.
+Caravan_Scales,Town.Encounter.Kind.Fixed,Town.Theme.Caravan,,,,수레의 저울,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,가방의 일반 장비 1개를 바꿉니다. 초록 등급 이상만 가능하며 차액은 돌려주지 않습니다.
+ThiefAlley_Canal,Town.Encounter.Kind.Fixed,Town.Theme.ThiefAlley,,,,운하의 암호,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,"등불이 파랑, 빨강, 노랑 순으로 켜졌습니다. 같은 순서로 수문을 여세요."
+ThiefAlley_Alibi,Town.Encounter.Kind.Fixed,Town.Theme.ThiefAlley,,,,알리바이를 팝니다,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,아직 거래하지 않은 가게 한 곳을 이번 방문에 이용하지 못합니다.
+Festival_Spark,Town.Encounter.Kind.Fixed,Town.Theme.Festival,,,,마지막 불꽃 한 발,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 퀘스트에서 터질 불꽃의 도화선을 자르세요.
+Festival_Maypole,Town.Encounter.Kind.Fixed,Town.Theme.Festival,,,,오월 기둥의 리본,장터,2,0,본인,,,,,,선택,선택을 확정할까요?,"위에서부터 붉은 리본, 푸른 리본이 교차합니다. 첫 매듭을 풀면 계속 도전할 수 있습니다."
+Capital_Scale,Town.Encounter.Kind.Fixed,Town.Theme.Capital,,,,왕실 감정관의 저울,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,금관 1·2와 3·4를 달았습니다. 왼쪽이 무겁습니다.
+Capital_Guild,Town.Encounter.Kind.Fixed,Town.Theme.Capital,,,,두 길드의 탄원서,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,"두 상점 모두 리롤 전이어야 합니다. 한 곳은 이번 방문 첫 리롤 무료, 반대쪽은 리롤 금지입니다."
+Capital_Crown,Town.Encounter.Kind.Fixed,Town.Theme.Capital,,,,대관식의 빈자리,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 퀘스트에서 투구를 벗고 왕관을 씁니다.
+PopupBook_Proof,Town.Encounter.Kind.Fixed,Town.Theme.PopupBook,,,,오탈자 수집가,장터,2,0,본인,,,,,,선택,선택을 확정할까요?,"원고의 창은 관통, 검은 참격입니다. 인쇄본의 창은 참격, 검은 참격입니다."
+PopupBook_Paper,Town.Encounter.Kind.Fixed,Town.Theme.PopupBook,,,,이야기꾼의 종이 용,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 퀘스트에서 종이 용의 첫 행동을 정합니다.
+TreasureChest_Key,Town.Encounter.Kind.Fixed,Town.Theme.TreasureChest,,,,열쇠 한 자루,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,한 번만 돌릴 수 있는 열쇠입니다.
+TreasureChest_Steps,Town.Encounter.Kind.Fixed,Town.Theme.TreasureChest,,,,금화로 만든 계단,장터,4,0,본인,,,,,,선택,선택을 확정할까요?,한 층 올라갈 때마다 2G가 들고 이전 보물은 사라집니다.
+Colosseum_Crowd,Town.Encounter.Kind.Fixed,Town.Theme.Colosseum,,,,관중의 주문,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 경기의 결과에 1G를 겁니다.
+Colosseum_Sand,Town.Encounter.Kind.Fixed,Town.Theme.Colosseum,,,,모래판 정비,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 경기의 양쪽 접근 속도를 고릅니다.
+Circus_Trapeze,Town.Encounter.Kind.Fixed,Town.Theme.Circus,,,,안전망 없는 공중그네,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,"곡예사가 왼손, 오른손, 왼손을 들었습니다."
+Circus_Hat,Town.Encounter.Kind.Fixed,Town.Theme.Circus,,,,마술사의 두 모자,장터,2,0,본인,,,,,,선택,선택을 확정할까요?,가방 장비를 맡겨 모자 하나를 열어 보세요. 확인 후 결정합니다.
+Sanctuary_Bell,Town.Encounter.Kind.Fixed,Town.Theme.Sanctuary,,,,대성당의 종,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 퀘스트에서 양쪽에 울릴 종소리입니다.
+Sanctuary_Glass,Town.Encounter.Kind.Fixed,Town.Theme.Sanctuary,,,,빛이 새는 장미창,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 퀘스트에서 보호막을 받습니다.
+MageTower_Books,Town.Encounter.Kind.Fixed,Town.Theme.MageTower,,,,거꾸로 읽는 서가,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,양쪽의 첫 투사체에 작용합니다.
+MageTower_Orb,Town.Encounter.Kind.Fixed,Town.Theme.MageTower,,,,천구에 갇힌 번개,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 퀘스트에서 천구가 방전됩니다.
+Cyberpunk_Train,Town.Encounter.Kind.Fixed,Town.Theme.Cyberpunk,,,,무정차 화물열차,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,정비 시장에서 화차의 짐 한 점만 살 수 있습니다.
+Cyberpunk_Ad,Town.Encounter.Kind.Fixed,Town.Theme.Cyberpunk,,,,가짜 영웅 광고,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,광고 장비를 사용하면 기존 투구를 벗고 다음 퀘스트에서 생존 시 출연료를 더 받습니다.
+WhiteOrbit_Rescue,Town.Encounter.Kind.Fixed,Town.Theme.WhiteOrbit,,,,궤도 이탈 구조선,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,어느 쪽이든 승무원을 구합니다.
+WhiteOrbit_Eclipse,Town.Encounter.Kind.Fixed,Town.Theme.WhiteOrbit,,,,예정된 일식,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 퀘스트의 일식 중 양쪽 원거리 사거리 -30%입니다.
+Atlantis_Current,Town.Encounter.Kind.Fixed,Town.Theme.Atlantis,,,,삼지창의 물살,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 퀘스트에서 양쪽에 4초마다 물살이 밀려옵니다.
+Atlantis_Coral,Town.Encounter.Kind.Fixed,Town.Theme.Atlantis,,,,산호 묘목장,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,산호를 키우려면 다음 퀘스트에서 맞지 않고 승리해야 합니다.
+Outlaw_Cart,Town.Encounter.Kind.Fixed,Town.Theme.Outlaw,,,,밧줄 다리의 짐마차,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,가벼운 짐만 건지거나 마차를 한 대 더 부릅니다.
+Outlaw_Fuse,Town.Encounter.Kind.Fixed,Town.Theme.Outlaw,,,,협곡의 도화선,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 퀘스트에서 양쪽 모두 낙석 피해 20을 받습니다.
+Steam_Fuel,Town.Encounter.Kind.Fixed,Town.Theme.Steam,,,,정유탑의 마지막 한 통,장터,1,0,본인,,,,,,선택,선택을 확정할까요?,다음 퀘스트에 쓸 연료를 정제합니다.
+Steam_Press,Town.Encounter.Kind.Fixed,Town.Theme.Steam,,,,폐차 압축기,장터,4,0,본인,,,,,,선택,선택을 확정할까요?,가방에서 장비를 한 점씩 넣어 부품을 모읍니다. 압축하면 돌려받을 수 없습니다.
+Middle_Credit,Town.Encounter.Kind.Fixed,Town.Theme.SaltLake,,Town.Encounter.Timing.BeforeQuest,,소금으로 쓴 장부,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,가방 장비 한 점을 담보로 장비 상점 리롤 1회를 받습니다. 퀘스트에서 이기면 돌려받고 패배하거나 건너뛰면 잃습니다.
+Middle_Circle,Town.Encounter.Kind.Fixed,Town.Theme.SaltLake,,Town.Encounter.Timing.BeforeQuest,,흰 경계선,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,첫 소금 원의 반경은 3m입니다.
+Middle_Spring,Town.Encounter.Kind.Fixed,Town.Theme.GoblinJunk,,Town.Encounter.Timing.BeforeQuest,,부품이 하나 남는데요,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,고블린이 태엽 하나를 끼워 줍니다.
+Middle_Swap,Town.Encounter.Kind.Fixed,Town.Theme.GoblinJunk,,Town.Encounter.Timing.BeforeQuest,,가격표를 거꾸로 붙인 날,선택,2,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,먼저 장비 상점에 들르세요. 비싼 미판매품을 최저가에 사거나 다음 진열을 보고 무료로 교체할 수 있습니다.
+Middle_Drum,Town.Encounter.Kind.Fixed,Town.Theme.OrcTribe,,Town.Encounter.Timing.BeforeQuest,,전쟁 북의 첫 박자,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,용병 없이도 북을 칠 수 있습니다. 양쪽 모두에게 적용합니다.
+Middle_Scar,Town.Encounter.Kind.Fixed,Town.Theme.OrcTribe,,Town.Encounter.Timing.BeforeQuest,,흉터에 새기는 이름,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,게시판에서 종을 고릅니다. 지목한 종에게 받는 피해 +20% · 승리 시 처치한 마리당 2G
+Middle_Band,Town.Encounter.Kind.Fixed,Town.Theme.Skeleton,,Town.Encounter.Timing.BeforeQuest,,뼈 악단의 빈 의자,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,세 번에 한 번씩 박자가 돌아옵니다.
+Middle_Pawn,Town.Encounter.Kind.Fixed,Town.Theme.Skeleton,,Town.Encounter.Timing.BeforeQuest,,주인보다 잘 어울리죠,선택,2,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,가방의 방어구를 맡겨 골드를 빌립니다. 출발 전까지 빌린 돈에 1G를 더해 찾지 않으면 넘깁니다.
+Middle_Stone,Town.Encounter.Kind.Fixed,Town.Theme.Giant,,Town.Encounter.Timing.BeforeQuest,,거인의 징검다리,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,전장 한가운데의 돌은 양쪽 모두에게 영향을 줍니다.
+Middle_Reach,Town.Encounter.Kind.Fixed,Town.Theme.Giant,,Town.Encounter.Timing.BeforeQuest,,손톱만 한 대장간,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,현재 전투의 무기만 다시 잽니다. 장비 원본은 그대로 남습니다.
+Middle_Exam,Town.Encounter.Kind.Fixed,Town.Theme.MagicSchool,,Town.Encounter.Timing.BeforeQuest,,답을 고치는 시험지,선택,5,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,시범 기술과 답안의 속성을 비교합니다. 정답 시 장학금 1·2·4·8G · 오답 시 미수령액 전부 상실
+Middle_Scroll,Town.Encounter.Kind.Fixed,Town.Theme.MagicSchool,,Town.Encounter.Timing.BeforeQuest,,도망친 주문서,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,처음으로 실제 MP를 지불한 주문에만 반응합니다.
+Middle_Case,Town.Encounter.Kind.Fixed,Town.Theme.Clockwork,,Town.Encounter.Timing.BeforeQuest,,어제의 진열장,선택,2,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,장비 상점에 들른 뒤 직전 진열의 미판매품 한 점을 1G 더 내고 사거나 다음 진열을 미리 확인합니다.
+Middle_Wind,Town.Encounter.Kind.Fixed,Town.Theme.Clockwork,,Town.Encounter.Timing.BeforeQuest,,태엽을 감는 아이,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,연속된 두 번의 충전 순서를 바꿉니다.
+Middle_Moon,Town.Encounter.Kind.Fixed,Town.Theme.Moonlight,,Town.Encounter.Timing.BeforeQuest,,달을 돌리는 석상,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,달빛이 적과 아군을 모두 비춥니다.
+Middle_Stars,Town.Encounter.Kind.Fixed,Town.Theme.Moonlight,,Town.Encounter.Timing.BeforeQuest,,연못 속의 별자리,선택,5,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,별을 한붓그리기로 잇습니다. 같은 길을 다시 지나면 실패합니다. 가까운 섬에서 2G를 받거나 모든 별을 이으면 장신구 하나를 받습니다.
+Middle_Day,Town.Encounter.Kind.Fixed,Town.Theme.Vampire,,Town.Encounter.Timing.BeforeQuest,,커튼을 걷는 하인,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,창가에서는 양쪽 모두 흡혈 불가 · 그늘에서는 흡혈량 +50%
+Middle_Portrait,Town.Encounter.Kind.Fixed,Town.Theme.Vampire,,Town.Encounter.Timing.BeforeQuest,,살아 있는 초상화,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,HP를 지불합니다. 남은 HP가 1 이상이어야 합니다.
+Middle_Thread,Town.Encounter.Kind.Fixed,Town.Theme.Spider,,Town.Encounter.Timing.BeforeQuest,,첨탑의 마지막 실,선택,3,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,중앙의 큰 짐 또는 가장자리 꾸러미 두 개를 내립니다. 맞물린 다른 짐은 떨어집니다.
+Middle_Bell,Town.Encounter.Kind.Fixed,Town.Theme.Spider,,Town.Encounter.Timing.BeforeQuest,,진동을 읽는 방울,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,처음 공격을 준비하는 적 한 명에게만 반응합니다.
+Middle_Well,Town.Encounter.Kind.Fixed,Town.Theme.Abyss,,Town.Encounter.Timing.BeforeQuest,,바닥 없는 우물,선택,3,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,장비를 내려 맞은편 장비의 부위를 듣습니다. 한 번 더 내리면 등급을 알지만 20%로 장비를 잃습니다.
+Middle_Chain,Town.Encounter.Kind.Fixed,Town.Theme.Abyss,,Town.Encounter.Timing.BeforeQuest,,광장을 매단 사슬,선택,1,0,본인,,,,,,선택한다,선택을 확정하시겠습니까?,사슬을 붙든 동안 움직일 수 없습니다. 아군 전원에게 보호막을 줍니다.

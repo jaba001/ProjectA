@@ -14,8 +14,18 @@
 #include "Game/Run/RunMirageShop.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownEncounters.h"
+#include "Game/Run/RunRobots.h"
+#include "Game/Run/RunTownMiddleEvents.h"
+#include "Game/Run/RunTownRituals.h"
+#include "Game/Run/RunFixedEvents.h"
+#include "Game/Run/RunTownEarlyEvents.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "UI/Theme/ProjectUIAudio.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunWorkshop.h"
+#include "Game/Run/RunInscription.h"
+#include "Game/Run/RunTownContracts.h"
 #include "ProjectA.h"
 #include "UI/Gameplay/GoldInterestTooltipWidget.h"
 #include "UI/Gameplay/RunItemPresentation.h"
@@ -82,7 +92,8 @@ namespace
 
     bool IsWorkshop(EMode Mode)
     {
-        return Mode == EMode::Exchange || Mode == EMode::Forge;
+        return Mode == EMode::Exchange || Mode == EMode::Forge
+            || Mode == EMode::Inscribe;
     }
 
     const TCHAR* WorkshopGrade(int32 Rank)
@@ -207,7 +218,9 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     const bool bUsesLeft = State->Remaining > 0;
     const bool bCanUse = Controller->CanChangeEquipment(View, Id) && bUsesLeft && !State->bClosedByTiming;
     const int32 Uses = Pair ? Pair->Uses : State->Uses;
+    if (!State->VisibleOptions.IsEmpty() && !State->VisibleOptions.Contains(SelectedOption)) SelectedOption = NAME_None;
     if (DisplayedUses != Uses) bConfirming = false;
+    if (DisplayedUses != Uses && Encounter->Mode == EMode::GiantFeast) SelectedOption = NAME_None;
     DisplayedUses = Uses;
     Balanced = Guest->Gold;
     Wager = FMath::Clamp(Wager, 1, FMath::Max(1, Balanced));
@@ -217,10 +230,73 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     ShowSpeech(GetDialogue(View.EncounterProgress.TownTag, EDialogueScene::EncounterDetail, !bUsesLeft && State->Uses > 0, Encounter->Id));
     Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest->Gold)));
     UGoldInterestTooltipWidget::Refresh(Balance, View, Guest);
-    if (Encounter->Mode == EMode::Forge) UsesText->SetText(FText::FromString(TEXT("이용 횟수  제한 없음")));
+    if (State->BellTone > 0)
+    {
+        UsesText->SetText(FText::FromString(bUsesLeft ? TEXT("원석 선택 1회") : TEXT("선택 완료")));
+        const TPair<int32, int32> Signature(RunTownServices::VisitNumber(View.EncounterProgress.AfterCompletedNodeCount), Uses);
+        const auto* Heard = HeardBells.Find(Id);
+        if (bCanUse && (!Heard || *Heard != Signature))
+        {
+            HeardBells.Add(Id, Signature);
+            const auto* Set = LoadObject<UProjectUISoundSet>(nullptr, TEXT("/Game/User_JeHoon/UI/Shared/DA_UISounds.DA_UISounds"));
+            if (Set)
+            {
+                USoundBase* Sound = Set->Sounds.FindRef(EProjectUISound::Notice);
+                if (Sound) UGameplayStatics::PlaySound2D(this, Sound, Set->Volume, 0.55f + State->BellTone * 0.25f);
+            }
+            SelectedOption = NAME_None;
+        }
+    }
+    else if (Encounter->Uses == 0) UsesText->SetText(FText::FromString(TEXT("이용 횟수  제한 없음")));
     else UsesText->SetText(FText::Format(FText::FromString(TEXT("남은 횟수  {0} / {1}")), State->Remaining, Encounter->Uses));
 
     if (!Encounter->bPartyTarget || bShared || (Encounter->bPairTarget && !Encounter->StoryId.IsNone())) SelectedTarget = Id;
+    if (RunTownRituals::IsRitual(Encounter->Mode) || RunTownMiddleEvents::Handles(*Encounter))
+    {
+        WagerPanel->SetVisibility(ESlateVisibility::Collapsed);
+        DicePanel->SetVisibility(ESlateVisibility::Collapsed);
+        GuestName->SetText(Guest->CharacterName);
+        StatMana->SetText(FText::GetEmpty());
+        StatStrength->SetText(FText::GetEmpty());
+        StatAgility->SetText(FText::GetEmpty());
+        StatIntelligence->SetText(FText::GetEmpty());
+        StatEffects->SetText(FText::GetEmpty());
+        EncounterResult->SetText(State->Last.Item);
+        int32 Rows = 0;
+        bool bPicked = false;
+        for (const FRunRitualOption& Choice : State->Rituals)
+        {
+            auto* Row = GetRow(Rows++);
+            if (!Row) continue;
+            const bool bChosen = Choice.Id == SelectedOption;
+            Row->Show(Choice.Name, Choice.Detail, Choice.Result, bChosen, bCanUse && !bWaiting);
+            Row->SetToolTipText(FText::Join(FText::FromString(TEXT("\n")), Choice.Detail, Choice.Result));
+            Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickOption, Choice.Id);
+            if (bChosen)
+            {
+                StatEffects->SetText(Choice.Result);
+                bPicked = true;
+            }
+        }
+        for (int32 Index = Rows; Index < OptionList->GetChildrenCount(); ++Index) OptionList->GetChildAt(Index)->SetVisibility(ESlateVisibility::Collapsed);
+        if (!bPicked) bConfirming = false;
+        FText Notice = FText::FromString(TEXT("원하는 항목을 고르세요."));
+        if (!bUsesLeft) Notice = FText::FromString(TEXT("이번 방문에는 더 이용할 수 없습니다."));
+        else if (!State->MiddleNotice.IsEmpty() && !bPicked) Notice = State->MiddleNotice;
+        else if (!Rows) Notice = FText::FromString(TEXT("조건에 맞는 캐릭터가 없습니다."));
+        else if (bConfirming) Notice = Encounter->ConfirmLabel;
+        else if (bPicked) Notice = FText::GetEmpty();
+        EncounterStatus->SetText(Notice);
+        UseLabel->SetText(bConfirming ? FText::FromString(TEXT("확정")) : Encounter->ActionLabel);
+        if (bConfirming && LeaveLabel) LeaveLabel->SetText(FText::FromString(TEXT("취소")));
+        Button_Use->SetIsEnabled(bCanUse && !bWaiting && bPicked);
+        return;
+    }
+    if (RunTownContracts::IsContract(Encounter->Mode))
+    {
+        ShowContract(View, *Guest, *State, *Encounter, bCanUse && !bWaiting);
+        return;
+    }
     if (IsWorkshop(Encounter->Mode))
     {
         ShowWorkshop(View, *Guest, *State, *Encounter, bCanUse && !State->bClosedByGroup, bWaiting);
@@ -233,6 +309,14 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     }
     const FRunPartyMember* Target = View.FindCreatedMember(SelectedTarget);
     const FOption* Option = Encounter->FindOption(SelectedOption);
+    if (Option && !RunTownEarlyEvents::Visible(*Option, State->Uses))
+    {
+        SelectedOption = NAME_None;
+        Option = nullptr;
+        bConfirming = false;
+    }
+    const int32 RobotChoice = Encounter->Options.IndexOfByPredicate([&](const FOption& Entry) { return Entry.Id == SelectedOption; });
+    const int32 RobotPrice = State->RobotCosts.IsValidIndex(RobotChoice) ? State->RobotCosts[RobotChoice] : INDEX_NONE;
     const auto Owns = [](const FRunPartyMember& Member, const FOption& Entry) { return Entry.Effect.IsValid() && Member.TownGrowth.Effects.HasTagExact(Entry.Effect); };
     static const FGameplayTag LessonTag = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Lesson"));
     const bool bLessons = Encounter->Options.ContainsByPredicate([](const FOption& Entry) { return Entry.Effect.MatchesTag(LessonTag); });
@@ -262,6 +346,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
         const FOption* Visible = State->VisibleOptions.IsEmpty() ? &Encounter->Options[Choice] : Encounter->FindOption(State->VisibleOptions[Choice]);
         if (!Visible) continue;
         const FOption& Entry = *Visible;
+        if (!RunTownEarlyEvents::Visible(Entry, State->Uses)) continue;
         UTownEncounterOption* Row = GetRow(Rows++);
         if (!Row) return;
         const bool bDraw = Encounter->Mode == EMode::Draw;
@@ -274,8 +359,49 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
         // A single choice shows its long text wrapped beside the stats instead of shrinking into the row.
         // 선택지가 하나면 긴 설명을 줄에 욱여넣지 않고 능력치 옆에 여러 줄로 보여 줍니다.
         FText Description = bSingle ? FText::GetEmpty() : Entry.Description;
+        if (const auto* Hire = RunCompanions::Find(Entry.Companion))
+        {
+            float Total = 0.f;
+            int32 Alive = 0;
+            for (const auto& Person : View.PartyMembers)
+            {
+                if (!Person.bCreated || Person.CurrentHP <= 0.f) continue;
+                const auto* Health = FindResources(View, Person.CharacterId);
+                if (!Health) continue;
+                Total += Health->MaxHP;
+                ++Alive;
+            }
+            const int32 HP = FMath::RoundToInt(Total * Hire->HealthScale / FMath::Max(Alive, 1));
+            Note = FText::FromString(FString::Printf(TEXT("%dG · HP %d"), -Entry.Gold, HP));
+        }
         bool bSelectable = !bDraw && !bOwned
             && bCanUse;
+        if (Entry.Early.IsValid())
+        {
+            if (State->EarlyOffers.IsValidIndex(Choice) && !State->EarlyOffers[Choice].IsEmpty())
+            {
+                Description = FText::Format(FText::FromString(TEXT("{0} · {1}")), State->EarlyOffers[Choice], Entry.Description);
+            }
+            if (Entry.Early == FGameplayTag::RequestGameplayTag(TEXT("Town.Early.Cart.Lift")) && Guest->CurrentHP < 11.f)
+            {
+                bSelectable = false;
+                Note = FText::FromString(TEXT("HP 부족"));
+            }
+        }
+        if ((Entry.Fixed.IsValid() || Entry.Early.IsValid()) && Entry.Gold < 0)
+        {
+            bSelectable &= Guest->Gold >= -Entry.Gold;
+            Note = FText::FromString(Guest->Gold < -Entry.Gold ? TEXT("골드 부족") : FString::Printf(TEXT("%dG"), -Entry.Gold));
+        }
+        if (Entry.Robot.IsValid() && State->RobotCosts.IsValidIndex(Choice))
+        {
+            const int32 Price = State->RobotCosts[Choice];
+            const auto* Model = RunRobots::Find(Entry.Robot);
+            if (Price < 0) Note = FText::FromString(TEXT("이용 불가"));
+            else if (Model) Note = FText::FromString(FString::Printf(TEXT("%dG · HP %d"), Price, Model->MaxHP));
+            else Note = FText::FromString(Price > 0 ? FString::Printf(TEXT("%dG"), Price) : FString(TEXT("동력핵 1개")));
+            bSelectable &= Price >= 0;
+        }
         if (Entry.Effect.MatchesTag(LessonTag))
         {
             FLessonPreview Preview;
@@ -297,6 +423,29 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
         }
         Row->Show(Entry.Name, Description, Note, bSelected, bSelectable);
         Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickOption, Entry.Id);
+    }
+    const bool bMaterial = RunTownEarlyEvents::NeedsItem(Option);
+    if (bMaterial)
+    {
+        if (WorkshopOwner != Guest->CharacterId || WorkshopRevision != Guest->Equipment.Revision)
+        {
+            bConfirming = false;
+            SelectedMaterials.Reset();
+        }
+        WorkshopOwner = Guest->CharacterId;
+        WorkshopRevision = Guest->Equipment.Revision;
+        for (int32 Index = 0; Index < Guest->Items.Num(); ++Index)
+        {
+            if (!RunTownEarlyEvents::Eligible(*Guest, Index)) continue;
+            const auto& Item = Guest->Items[Index];
+            auto* Row = GetRow(Rows++);
+            if (!Row) return;
+            const bool bPicked = SelectedMaterials.Contains(Item.ItemInstanceId);
+            const FText Note = FText::FromString(bPicked ? TEXT("소실 예정") : TEXT("바친다"));
+            Row->Show(WorkshopName(Item), RunItemPresentation::EquipmentSlotDescription(Item), Note, bPicked, bCanUse && !bWaiting);
+            Row->SetToolTipText(RunItemPresentation::Tooltip(Item, View.ItemRarities));
+            Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickMaterial, Item.ItemInstanceId, false);
+        }
     }
     if (Encounter->bPartyTarget)
     {
@@ -324,6 +473,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
 
     RefreshStats(View, Target ? *Target : *Guest, bUsesLeft && Target ? Option : nullptr, bSingle ? Encounter->Options[0].Description : FText::GetEmpty());
     if (!LessonDetail.IsEmpty()) StatEffects->SetText(LessonDetail);
+    if (!State->FixedPreview.IsEmpty()) StatEffects->SetText(State->FixedPreview);
     if (Encounter->Mode == EMode::Spring)
     {
         StatHealth->SetText(FText::Format(FText::FromString(TEXT("HP {0} / {1}")), Guest->CurrentHP, Resources->MaxHP));
@@ -338,6 +488,11 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     Button_WagerHalf->SetIsEnabled(bCanWager);
 
     const FRunTownEncounterRecord& Last = State->Last;
+    if (AwaitedResult.IsValid() && AwaitedResult == Last.Request.RequestId)
+    {
+        AwaitedResult.Invalidate();
+        StartReveal(Last);
+    }
     DicePanel->SetVisibility(bWager && Last.Roll > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     DiceFace->SetText(FText::AsNumber(Last.Roll));
     EncounterResult->SetText(!Last.OptionId.IsNone() ? DescribeResult(*Encounter, Last) : FText::GetEmpty());
@@ -349,6 +504,9 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     else if (State->bClosedByTiming) Status = FText::FromString(OpensAfterQuest(*State, *Encounter) ? TEXT("퀘스트를 마치고 돌아오면 열립니다.") : TEXT("퀘스트를 떠나기 전에만 이용할 수 있습니다."));
     else if (!bCanUse) Status = FText::FromString(TEXT("지금은 이용할 수 없습니다."));
     else if (!LessonStatus.IsEmpty()) Status = LessonStatus;
+    else if (bMaterial && SelectedMaterials.Num() != 1) Status = FText::FromString(TEXT("사라질 가방 장비 한 개를 고르세요."));
+    else if (Option && Option->Fixed.IsValid()
+        && Guest->Gold < -Option->Gold) Status = FText::FromString(TEXT("골드가 부족합니다."));
     else if (bWager && Balanced < 1) Status = FText::FromString(TEXT("걸 골드가 없습니다."));
     else if (Encounter->Mode != EMode::Draw && !Option) Status = FText::FromString(bWager ? TEXT("홀이나 짝을 고르세요.") : TEXT("하나를 고르세요."));
     else if (bShared && (!Pair || Pair->Remaining <= 0)) Status = FText::FromString(TEXT("본인과 함께할 상대를 고르세요."));
@@ -356,7 +514,8 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     else if (Offer.IsValid() && Pair->OfferedOption != SelectedOption) Status = FText::FromString(TEXT("상대와 같은 선택을 골라야 합니다."));
     else if (Encounter->bPairTarget && !SelectedPartner.IsValid()) Status = FText::FromString(TEXT("이을 두 명을 고르세요."));
     else if (!Target) Status = FText::FromString(TEXT("효과를 받을 캐릭터를 고르세요."));
-    else if (Option && Option->Gold < -Balanced) Status = FText::FromString(TEXT("골드가 부족합니다."));
+    else if (Option && Option->Robot.IsValid() && RobotPrice < 0) Status = FText::FromString(TEXT("본인의 로봇이나 동력핵이 필요합니다."));
+    else if (Option && (Option->Gold < -Balanced || RobotPrice > Balanced)) Status = FText::FromString(TEXT("골드가 부족합니다."));
     else if (Encounter->Mode == EMode::Spring)
     {
         if (!Resources || !CanUseSpring(*Target, Resources->MaxHP, Resources->MaxMP)) Status = FText::FromString(TEXT("회복할 수 있는 HP나 MP가 없습니다."));
@@ -365,9 +524,13 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
         && RunTownEffects::Find(Option->Effect)->bOnePerParty
         && View.PartyMembers.ContainsByPredicate([&](const FRunPartyMember& Member) { return Owns(Member, *Option); })) Status = FText::FromString(TEXT("파티에 이미 이 효과를 가진 캐릭터가 있습니다."));
     else if (Option && Owns(*Target, *Option)) Status = FText::FromString(TEXT("이미 가진 효과입니다."));
+    else if (Option && Option->Effect.IsValid()
+        && !RunTownEffects::CanReceive(Target->TownGrowth.Effects, Option->Effect)) Status = FText::FromString(TEXT("현재 전직이나 계약과 함께 가질 수 없습니다."));
     const bool bReady = Status.IsEmpty();
     bConfirming &= bReady;
     if (bConfirming) Status = Encounter->ConfirmLabel;
+    if (bConfirming && State->bReplacingRobot && Option
+        && (RunRobots::Find(Option->Robot) || RunRobots::Rebuild(Option->Robot))) Status = FText::FromString(TEXT("기존 로봇은 사라집니다. 새 기체로 교체할까요?"));
     if (bShared && Pair && bReady)
     {
         const auto* Other = View.FindCreatedMember(Pair->PartnerId);
@@ -385,6 +548,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
 void UTownEncounterWidget::PickMaterial(FGuid ItemId, bool bForge)
 {
     if (!ItemId.IsValid() || PendingWorkshop.IsValid()) return;
+    if (const auto* Event = Find(SelectedEncounter); Event && Event->Mode == EMode::LakeWeapon) SelectedOption = NAME_None;
     if (!SelectedMaterials.RemoveSingle(ItemId))
     {
         if (!bForge) SelectedMaterials.Reset();
@@ -401,6 +565,7 @@ void UTownEncounterWidget::ShowWorkshop(const FGameplayViewState& View, const FR
     GuestName->SetText(Guest.CharacterName);
     Button_Use->SetIsEnabled(false);
     const bool bForge = Encounter.Mode == EMode::Forge;
+    const bool bInscribe = Encounter.Mode == EMode::Inscribe;
     const bool bReward = bForge && RunWorkshop::IsPending(State.Last);
     const FGuid Order = bReward ? State.Last.Request.RequestId : FGuid();
     const int32 Visit = RunTownServices::VisitNumber(View.CompletedNodes.Num());
@@ -423,7 +588,39 @@ void UTownEncounterWidget::ShowWorkshop(const FGameplayViewState& View, const FR
     bool bReady = false;
     bool bRare = false;
     FText Status;
-    if (bReward)
+    if (bInscribe)
+    {
+        const FGameplayTag Mark = RunInscription::ForTown(View.EncounterProgress.TownTag);
+        const FRunItemDefinition* Picked = nullptr;
+        SelectedOption = NAME_None;
+        for (int32 Index = 0; Index < Guest.Items.Num(); ++Index)
+        {
+            const auto& Weapon = Guest.Items[Index];
+            if (!RunInscription::Eligible(Weapon)) continue;
+            auto* Row = GetRow(Rows++);
+            if (!Row) return;
+            const bool bSame = Weapon.Inscription == Mark;
+            const bool bSelected = !bSame && SelectedMaterials.Contains(Weapon.ItemInstanceId);
+            const bool bWorn = RunEquipmentRules::IsItemEquipped(Guest, Index);
+            const FText Detail = FText::Format(FText::FromString(bWorn ? TEXT("착용 중 · {0}") : TEXT("가방 · {0}")), RunInscription::Effect(Weapon, Mark));
+            const FText Note = FText::FromString(bSame ? TEXT("새겨짐") : bSelected ? TEXT("선택됨") : TEXT("선택"));
+            Row->Show(WorkshopName(Weapon), Detail, Note, bSelected, bEnabled && !bSame && State.Remaining > 0);
+            Row->SetToolTipText(RunItemPresentation::Tooltip(Weapon, View.ItemRarities));
+            Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickMaterial, Weapon.ItemInstanceId, false);
+            if (bSelected) Picked = &Weapon;
+        }
+        bReady = Picked && State.Remaining > 0;
+        if (Picked) SelectedOption = Picked->Inscription.GetTagName();
+        StatHealth->SetText(FText::FromString(TEXT("무기 한 점 · 무료")));
+        StatMana->SetText(Picked ? WorkshopName(*Picked) : FText::FromString(TEXT("무기를 고르세요.")));
+        StatStrength->SetText(Picked && Picked->Inscription.IsValid() ? FText::Format(FText::FromString(TEXT("교체 전 · {0}")), RunInscription::Label(Picked->Inscription)) : FText::GetEmpty());
+        StatAgility->SetText(FText::Format(FText::FromString(TEXT("새 각인 · {0}")), RunInscription::Label(Mark)));
+        StatIntelligence->SetText(FText::FromString(TEXT("전달해도 유지")));
+        StatEffects->SetText(Picked ? RunInscription::Effect(*Picked, Mark) : FText::GetEmpty());
+        EncounterResult->SetText(State.Last.Item.IsEmpty() ? FText::GetEmpty() : FText::Format(FText::FromString(TEXT("{0} · {1} 완료")), State.Last.Item, Encounter.Name));
+        Status = FText::FromString(Rows == 0 ? TEXT("새길 수 있는 검·단검·활·스태프가 없습니다.") : TEXT("장착 중인 무기와 가방의 무기 중 하나를 선택하세요."));
+    }
+    else if (bReward)
     {
         const auto Items = RunItemCatalog::GetPresentationItems();
         const FRunItemDefinition* Selected = nullptr;
@@ -534,7 +731,7 @@ void UTownEncounterWidget::ShowWorkshop(const FGameplayViewState& View, const FR
     bReady &= bEnabled;
     bConfirming &= bReady;
     if (bWaiting) Status = FText::FromString(TEXT("진행 중입니다."));
-    else if (State.Remaining < 1) Status = FText::FromString(TEXT("이번 방문의 맞교환 횟수를 모두 사용했습니다."));
+    else if (State.Remaining < 1) Status = FText::FromString(bInscribe ? TEXT("이번 방문의 각인을 마쳤습니다.") : TEXT("이번 방문의 맞교환 횟수를 모두 사용했습니다."));
     else if (!bEnabled) Status = FText::FromString(TEXT("지금은 이용할 수 없습니다."));
     else if (bConfirming)
     {
@@ -726,6 +923,8 @@ FText UTownEncounterWidget::DescribeResult(const FEncounter& Encounter, const FR
 {
     const FOption* Option = Encounter.FindOption(Record.OptionId);
     if (!Option) return FText::GetEmpty();
+    if (Option->Fixed.IsValid() && Record.bFailedChoice) return FText::FromString(TEXT("아쉽게도 맞히지 못했습니다. 받을 장비가 없습니다."));
+    if (RunFixedEvents::IsReplay(Encounter, Record.OptionId)) return FText::FromString(TEXT("다시 들었습니다. 감정료 1G를 냈습니다."));
     if (Encounter.Mode == EMode::Spring)
     {
         const FText Result = Record.RecoveryPercent ? FText::Format(FText::FromString(TEXT("최대치의 {0}% 회복")), Record.RecoveryPercent) : FText::FromString(TEXT("물이 말랐습니다. 회복량 0"));
@@ -743,6 +942,9 @@ FText UTownEncounterWidget::DescribeResult(const FEncounter& Encounter, const FR
 
 void UTownEncounterWidget::SelectEncounter(FName Id)
 {
+    AwaitedResult.Invalidate();
+    StopReveal();
+    SelectedPoster = NAME_None;
     const FEncounter* Encounter = Find(Id);
     SelectedEncounter = Id;
     SelectedOption = Encounter && Encounter->Mode == EMode::Choose && Encounter->Options.Num() == 1 ? Encounter->Options[0].Id : NAME_None;
@@ -821,6 +1023,7 @@ void UTownEncounterWidget::WagerAll()
 
 void UTownEncounterWidget::Use()
 {
+    if (bRevealing) return;
     auto* Controller = GetOwningPlayer<AGameplayPlayerController>();
     if (Controller && Controller->IsVisitingVillageChief())
     {
@@ -831,7 +1034,7 @@ void UTownEncounterWidget::Use()
     if (!Controller || !Encounter
         || !Button_Use->GetIsEnabled()) return;
     const bool bWorkshop = IsWorkshop(Encounter->Mode);
-    if (bWorkshop)
+    if (bWorkshop || RunTownContracts::IsContract(Encounter->Mode) || RunTownEarlyEvents::Handles(*Encounter))
     {
         Button_Use->SetIsEnabled(false);
         Refresh();
@@ -859,23 +1062,42 @@ void UTownEncounterWidget::Use()
     Command.OptionId = Encounter->Mode == EMode::Draw ? NAME_None : SelectedOption;
     Command.Wager = bWager ? Wager : 0;
     Command.ExpectedUses = DisplayedUses;
+    if (Encounter->Mode == EMode::Repay || Encounter->Mode == EMode::LakeWeapon
+        || Encounter->Mode == EMode::Weave || RunTownEarlyEvents::NeedsItem(Encounter->FindOption(SelectedOption)))
+    {
+        Command.Materials = SelectedMaterials;
+        Command.EquipmentRevision = WorkshopRevision;
+    }
     if (bWorkshop)
     {
         Command.TargetId = WorkshopOwner;
         if (PendingWorkshop.IsValid()) Command.WorkshopId = PendingWorkshop;
         else
         {
-            Command.OptionId = NAME_None;
+            if (Encounter->Mode != EMode::Inscribe) Command.OptionId = NAME_None;
             Command.Materials = SelectedMaterials;
             Command.EquipmentRevision = WorkshopRevision;
         }
+    }
+    if (Encounter->Id == TEXT("Circus_Dice") || Encounter->Id == TEXT("Lagoon_Fishing"))
+    {
+        AwaitedResult = FGuid::NewGuid();
+        Command.RequestId = AwaitedResult;
     }
     Controller->RequestTownEncounter(Command);
 }
 
 void UTownEncounterWidget::Leave()
 {
-    if (bConfirming && WorkshopOwner.IsValid())
+    if (bRevealing)
+    {
+        StopReveal();
+        return;
+    }
+    const FEncounter* Encounter = Find(SelectedEncounter);
+    if (bConfirming && (WorkshopOwner.IsValid()
+        || (Encounter && (RunTownContracts::IsContract(Encounter->Mode) || RunTownRituals::IsRitual(Encounter->Mode)
+            || RunTownMiddleEvents::Handles(*Encounter)))))
     {
         bConfirming = false;
         Refresh();

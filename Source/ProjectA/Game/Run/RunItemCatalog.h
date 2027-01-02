@@ -8,6 +8,7 @@
 struct PROJECTA_API FRunItemDesignEntry
 {
     FName ItemId;
+    FName IconSource;
     FSoftObjectPath VisualAsset;
     FText DisplayName;
     FString Category;
@@ -42,6 +43,8 @@ namespace RunItemCatalog
     PROJECTA_API FGameplayTag GetDrawSuspendedTag();
     PROJECTA_API FGameplayTag GetTownSpecialtyTag();
     PROJECTA_API FGameplayTag GetMonsterUniqueTag();
+    PROJECTA_API FGameplayTag GetTrophyTag();
+    PROJECTA_API FGameplayTag GetCoreTag();
 
     // Reads DataCatalogs/ITEM_DESIGN_DRAFT.csv; every row becomes an equippable game item.
     // DataCatalogs/ITEM_DESIGN_DRAFT.csv를 읽어 모든 행을 장착 가능한 게임 아이템으로 만듭니다.

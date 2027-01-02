@@ -23,5 +23,5 @@ public:
     static FName ResolveSavedSkillId(FName SkillId);
     static bool IsLegacyMonsterSpell(const FCombatCheckpointData& Checkpoint, const FCombatCheckpointUnit& Unit, const FCombatCheckpointRoundPlan& Plan, int32 MPCost);
     static bool Validate(const FCombatCheckpointData& Checkpoint, const TArray<FRunPartyMember>& Party, FText& OutError,
-        const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, TMap<int32, TArray<FRunEquipmentVisual>>* OutOpponentEquipment = nullptr);
+        const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, TMap<int32, TArray<FRunEquipmentVisual>>* OutOpponentEquipment = nullptr, FGuid Duelist = FGuid());
 };

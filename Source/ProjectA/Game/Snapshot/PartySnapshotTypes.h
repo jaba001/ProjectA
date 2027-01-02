@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Game/Run/RunSkillPriority.h"
+#include "Game/Run/RunRobotTypes.h"
 #include "GameplayTagContainer.h"
 #include "Serialization/Archive.h"
 #include "Unit/CharacterAppearanceTypes.h"
@@ -110,6 +111,9 @@ struct PROJECTA_API FPartySnapshotMember
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot", meta = (ClampMin = "0"))
     int32 OpeningGold = 0;
 
+    UPROPERTY(SaveGame)
+    FGameplayTag RobotHeart;
+
     // Number of the last town reached, for town effects that grow with the zone.
     // 구간에 따라 강해지는 마을 효과가 쓰는 마지막 도착 마을의 번호입니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot", meta = (ClampMin = 0))
@@ -171,6 +175,9 @@ struct PROJECTA_API FPartySnapshot
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     TArray<FPartySnapshotMember> Members;
+
+    UPROPERTY(SaveGame)
+    FRunRobotLoadout Robot;
 };
 
 // Local candidate metadata is value data and does not establish remote publication authority.

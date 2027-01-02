@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Game/Run/RunItemPassives.h"
+#include "Game/Run/RunFirearms.h"
 #include "Combat/Round/CombatRoundTypes.h"
 
 struct FRunEquipmentVisual;
@@ -9,6 +10,7 @@ struct FCombatProjectileCast;
 
 namespace RunItemHitRules
 {
+    enum class EEvent : uint8;
     struct FRule;
 }
 
@@ -137,6 +139,57 @@ namespace CombatItemPassives
         int32 HitTarget = INDEX_NONE;
         int32 HitStreak = 0;
         double StillUsedAt = -1.0;
+        // Battle triggers persist across casts, separately for each worn item.
+        // 전투 중 한 번만 발동하는 조건은 시전이 끝나도 장착물마다 따로 보관합니다.
+        TSet<const RunItemHitRules::FRule*> Spent;
+        int32 HitCount = 0;
+        int32 IncomingCount = 0;
+        int32 PriorAttacker = INDEX_NONE;
+        int32 PriorEnemy = INDEX_NONE;
+        bool bPrimed = false;
+        float Travel = 0.f;
+        double StationaryStart = -1.0;
+        int32 StationaryHits = 0;
+        TMap<const RunItemHitRules::FRule*, int32> TriggerCounts;
+        double ReadyTime = 0.0;
+        double NextHeal = 0.0;
+        int32 Heals = 0;
+        float HealAmount = 0.f;
+        float WalkThreshold = 0.f;
+        float ApproachBonus = 0.f;
+        int32 MarkedId = INDEX_NONE;
+        bool bPrimeNext = false;
+        bool bApproaching = false;
+        bool bInRange = false;
+        TSet<int32> Tracked;
+        float StoredPower = 0.f;
+        bool bInCast = false;
+        int32 GuardHits = 0;
+        float SpeedUntilWalk = 0.f;
+        float ActiveSpeed = 0.f;
+        int32 ApproachedTarget = INDEX_NONE;
+        int32 Approaches = 0;
+        int32 LastMarkedCast = INDEX_NONE;
+        float GuardWalkEnd = 0.f;
+    };
+
+    // Deferred applications carry compact combat data, never a pointer to a transient skill or a unit.
+    // 지연 효과에는 임시 기술이나 유닛 포인터를 보관하지 않고 판정에 필요한 값만 담습니다.
+    struct FEquipPulse
+    {
+        FVector Start = FVector::ZeroVector;
+        FVector Center = FVector::ZeroVector;
+        int32 Target = INDEX_NONE;
+        double Next = 0.0;
+        double End = 0.0;
+        float Power = 0.f;
+        float Radius = 0.f;
+        FGameplayTag Status;
+        int32 Value = 0;
+        int32 Heals = 0;
+        bool bPhysical = false;
+        bool bTrail = false;
+        TSet<int32> Affected;
     };
 
     // A single GAS shield value may contain grants from several different allies, interleaved with self shields.
@@ -170,11 +223,87 @@ namespace CombatItemPassives
     struct FState
     {
         FGameplayTagContainer Tags;
+        int32 Souls = 0;
+        RunFirearms::FMagazine Magazine;
         FAdditionalState Extra;
         FShieldLinks ShieldLinks;
         TMap<FGameplayTag, FActivation> Cooldowns;
         TMap<int32, int32> Contacts;
         TArray<FHitRuleState> HitRules;
+        bool bTimedRules = false;
+        bool bRuleStunned = false;
+        double LastDamageAt = 0.0;
+        float MeleeCharge = 0.f;
+        float MeleePower = 0.f;
+        float SpeedBonus = 0.f;
+        int32 PendingChill = 0;
+        int32 UnhurtCasts = 0;
+        bool bPartyHurt = false;
+        bool bCastGround = false;
+        bool bReceivesTeamHurt = false;
+        bool bReceivesTeamHeal = false;
+        bool bTracksWalk = false;
+        bool bTracksEnemyCast = false;
+        bool bTracksParty = false;
+        bool bTracksAngles = false;
+        bool bTracksEscape = false;
+        bool bTracksSide = false;
+        bool bFirstMelee = true;
+        bool bFarthestInArea = false;
+        bool bClosestOnAxis = false;
+        bool bOtherWalking = false;
+        bool bOtherPulled = false;
+        bool bMyPull = false;
+        bool bDoubleContact = false;
+        bool bAllyBeside = false;
+        float MeleeSpeed = 0.f;
+        float BasicCharge = 0.f;
+        float FacingAngle = 0.f;
+        float SideTravel = 0.f;
+        float OtherTravel = 0.f;
+        int32 LastPuller = INDEX_NONE;
+        int32 Partner = INDEX_NONE;
+        int32 GroundCasts = 0;
+        int32 DiscountTarget = INDEX_NONE;
+        int32 TargetDiscount = 0;
+        double PartnerTime = -1.0;
+        double WardPenaltyUntil = 0.0;
+        TMap<int32, double> AttackTimes;
+        TMap<int32, float> EscapeTravel;
+        TArray<FEquipPulse> Pulses;
+        TSet<int32> HiddenEnemies;
+        bool bTrackHidden = false;
+        bool bCastKilled = false;
+        bool bDeathByBurn = false;
+        bool bAlertArrived = false;
+        bool bAllyJoined = false;
+        int32 LastDirectTarget = INDEX_NONE;
+        int32 LastStrike = 0;
+        float LastWalk = 0.f;
+        float LastStraight = 0.f;
+        float DashTravel = 0.f;
+        float PendingPushDamage = 0.f;
+        float CastPower = 0.f;
+        FVector CastOrigin = FVector::ZeroVector;
+        double StatusGuardUntil = 0.0;
+        float CapturedShield = -1.f;
+        float BranchDistance = 0.f;
+        float SplitPower = 0.f;
+        float FireBranchPower = 0.f;
+        float SupportShot = 0.f;
+        bool bKillPierce = false;
+        float ReplayPower = 0.f;
+        bool bRear = false;
+        float RearScale = 0.f;
+        bool bReactedToDeath = false;
+        int32 CastAmmo = 0;
+        float HeavyCharge = 0.f;
+        float HealScale = 1.f;
+        float NextPenalty = 0.f;
+        float GroundCharge = 0.f;
+        float FirstTravel = 0.f;
+        float AimDistance = 0.f;
+        TMap<int32, FCombatStatusApplication> CounterEffects;
         TSet<int32> Poisoned;
         TSet<int32> Guarded;
         TSet<int32> Staggered;
@@ -185,6 +314,15 @@ namespace CombatItemPassives
         int32 LivingFoes = 0;
         int32 CastReach = 0;
         bool bCountsReach = false;
+        bool bCountsNearby = false;
+        int32 NearbyFoes = 0;
+        bool bIsolatedTarget = false;
+        bool bHighestHealthTarget = false;
+        bool bAllyTarget = false;
+        int32 DirectHitsTaken = 0;
+        float GuardBeforeAttack = 0.f;
+        float PendingReflect = 0.f;
+        int32 PendingBurn = 0;
         bool bBurnFloor = false;
         bool bBoltBurst = false;
         // Weapon effects: which hands hold each passive, what already triggered this cast, and stored one-time bonuses.
@@ -194,6 +332,7 @@ namespace CombatItemPassives
         TSet<const RunItemHitRules::FRule*> CastRules;
         float ArmorIgnore = 0.f;
         float CastLeech = 0.f;
+        float SunlightLeech = 1.f;
         float InterruptBonus = 0.f;
         float ThrowBonus = 0.f;
         float BoltBonus = 0.f;
@@ -313,9 +452,12 @@ namespace CombatItemPassives
     };
 
     bool IsAttack(const FCombatRoundSkill& Skill);
+    bool IsBasicAttack(const FCombatRoundSkill& Skill);
     bool IsShot(const FCombatRoundSkill& Skill);
     float Life(const FCombatRoundUnitView& Entry);
     float Fraction(const FCombatRoundUnitView& Entry);
+    void TrialKill(TArray<FState>& States, FCombatRoundView& View, int32 Attacker, int32 Defender);
+    void LimitTrialDamage(const FState& Defense, float& Damage);
     void Grant(FCombatRoundUnitView& Target, float Value, bool bHeal = false, AUnitBase* Source = nullptr, bool bLeech = false);
     // Heal the unit from damage it dealt. Equipment can turn part of that healing into a short shield.
     // 준 피해로 유닛을 회복시킵니다. 장비가 그 회복의 일부를 짧은 보호막으로 바꿀 수 있습니다.
@@ -337,8 +479,12 @@ namespace CombatItemPassives
     void LimitStatuses(FState& Owner, FState& Target, FCombatRoundUnitView& Defender, TArray<FCombatStatusApplication>& Statuses, double Now);
     // Collect the statuses and damage that the attacker's data-defined item effects add to this hit.
     // 공격자의 데이터 정의 장비 효과가 이번 적중에 더하는 상태와 피해를 모읍니다.
-    void ApplyHitRules(FState& Owner, const FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, const FCombatRoundSkill& Hit, TArray<FCombatStatusApplication>& Riders, float& Damage, double Now);
-    void AdjustHit(FState& Offense, FState& Defense, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, bool bPhysical);
+    void ApplyBonus(const RunItemHitRules::FRule& Rule, FState& Owner, FHitRuleState& State, FCombatRoundUnitView& Wearer, FCombatRoundUnitView& Enemy);
+    void ApplyHitRules(FState& Owner, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, TArray<FCombatStatusApplication>& Riders, float& Damage, double Now);
+    void GuardHitRules(FState& Owner, FCombatRoundUnitView& Wearer, FCombatRoundUnitView& Enemy, const FCombatRoundSkill& Hit, float& Damage, double Now);
+    void ResolveHitRules(FState& Owner, FCombatRoundUnitView& Wearer, FCombatRoundUnitView& Enemy, const FCombatRoundSkill& Hit, bool bIncoming, float Health, float Shield,
+        double Now, TFunctionRef<void(const RunItemHitRules::FRule&)> Apply);
+    void AdjustHit(FState& Offense, FState& Defense, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, bool bPhysical, bool bInscribedCold = false);
     // Charge one bolt when a meteor reaches its second enemy, and spend the charge on the next bolt's first hit. Returns the damage that hit also deals around its target.
     // 운석이 두 번째 적을 맞히면 마력탄 한 번분을 충전하고 다음 마력탄의 첫 적중에 씁니다. 그 적중이 대상 주변에도 줄 피해를 돌려줍니다.
     float ResolveBoltBurst(FState& Owner, const FCombatRoundSkill& Hit);

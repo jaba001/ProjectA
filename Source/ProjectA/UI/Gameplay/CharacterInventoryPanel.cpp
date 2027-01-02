@@ -90,6 +90,13 @@ void UCharacterInventoryPanel::InitializeCategories()
     };
 }
 
+int32 UCharacterInventoryPanel::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Clip, FSlateWindowElementList& Elements,
+    int32 Layer, const FWidgetStyle& Style, bool bEnabled) const
+{
+    const int32 Base = Super::NativePaint(Args, Geometry, Clip, Elements, Layer, Style, bEnabled);
+    return RunItemPresentation::PaintInscription(DetailsIcon, InscriptionBrush, Elements, Base);
+}
+
 void UCharacterInventoryPanel::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
@@ -188,6 +195,7 @@ void UCharacterInventoryPanel::NativeOnInitialized()
     UVerticalBox* Description = WidgetTree->ConstructWidget<UVerticalBox>();
     DetailRow->AddChildToHorizontalBox(Description)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     DetailsName = AddText(Description, FText::GetEmpty(), 20, 6.0f);
+    CastChecked<UProjectATextBlock>(DetailsName)->EnableItemLabel();
     DetailsSummary = AddText(Description, FText::GetEmpty(), 14, 6.0f);
     DetailsHint = AddText(DetailsContent, FText::GetEmpty(), 14, 0.0f);
     CastChecked<UProjectATextBlock>(DetailsHint)->EnableStatusIcons();
@@ -259,6 +267,7 @@ void UCharacterInventoryPanel::RefreshInventory(const FGameplayViewState& View, 
     }
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     DisplayedMember = Member ? *Member : FRunPartyMember();
+    DisplayedCargo = RunItemPresentation::Cargo(View, DisplayedMember);
     DisplayedRarities = View.ItemRarities;
     DisplayedEncounterId = View.EncounterProgress.SelectedEncounterId;
     DisplayedShopRevision = View.ItemShopState.Revision;
@@ -365,9 +374,19 @@ void UCharacterInventoryPanel::RebuildList()
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     for (int32 Index = 0; Index < Categories.Num(); ++Index) Theme.StyleButton(CategoryButtons[Index], Index == SelectedCategoryIndex);
     StatusText->SetText(GetInventoryStatus());
-    const int32 BagCount = Categories[0].ItemIndices.Num();
+    for (const FText& Cargo : DisplayedCargo)
+    {
+        if (SelectedCategoryIndex != 0) break;
+        UEquipmentItemSlotWidget* Row = CreateWidget<UEquipmentItemSlotWidget>(GetOwningPlayer());
+        Row->UseListPresentation();
+        Row->RefreshSlot(DisplayedMember.CharacterId, DisplayedMember.Equipment.Revision, INDEX_NONE, nullptr, {}, NAME_None, Cargo, false);
+        ItemList->AddChildToVerticalBox(Row);
+    }
+    const int32 BagCount = Categories[0].ItemIndices.Num() + DisplayedCargo.Num();
+    CategoryCounts[0]->SetText(FText::AsNumber(BagCount));
     ItemCountText->SetText(FText::Format(FText::FromString(TEXT("가방에 보관 중인 장비 {0}개")), FText::AsNumber(BagCount)));
-    const bool bEmptyItems = Selected.ItemIndices.IsEmpty() && DisplayedMember.bCreated;
+    const bool bEmptyItems = Selected.ItemIndices.IsEmpty() && DisplayedMember.bCreated
+        && (DisplayedCargo.IsEmpty() || SelectedCategoryIndex != 0);
     const FText EmptyBag = FText::FromString(bCanChangeEquipment ? TEXT("가방이 비어 있습니다.\n장착 아이템을 이곳으로 끌어 해제할 수 있습니다.") : TEXT("가방이 비어 있습니다."));
     EmptyItemsText->SetText(BagCount == 0 ? EmptyBag : FText::Format(NSLOCTEXT("Inventory", "EmptyCategory", "{0} 분류에 보관된 아이템이 없습니다.\n전체 탭에서 다른 아이템을 확인하세요."), Categories[SelectedCategoryIndex].Label));
     EmptyItemsText->SetVisibility(bEmptyItems ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -487,13 +506,14 @@ void UCharacterInventoryPanel::RefreshSelectedItem()
     const bool bHasItem = DisplayedMember.Items.IsValidIndex(SelectedItemIndex) && GetVisibleItemIndices().Contains(SelectedItemIndex);
     DetailsPanel->SetVisibility(bHasItem ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     SelectedItem = bHasItem ? DisplayedMember.Items[SelectedItemIndex] : FRunItemDefinition();
+    RunItemPresentation::SetInscriptionBrush(InscriptionBrush, SelectedItem);
     DetailsSkills->ClearChildren();
     RefreshSaleControls();
     if (!bHasItem) return;
     RunItemPresentation::SetItemIcon(DetailsIcon, SelectedItem, RunItemPresentation::FindRarity(SelectedItem, DisplayedRarities));
-    DetailsName->SetText(RunItemPresentation::Name(SelectedItem, DisplayedRarities));
     UDemonicUITheme::Get().StyleText(DetailsName, false, 20);
     if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(SelectedItem, DisplayedRarities)) DetailsName->SetColorAndOpacity(Rarity->Color);
+    DetailsName->SetText(RunItemPresentation::Name(SelectedItem, DisplayedRarities));
     FText CategoryLabel = Categories[0].Label;
     for (const FInventoryDisplayCategory& Category : Categories)
     {

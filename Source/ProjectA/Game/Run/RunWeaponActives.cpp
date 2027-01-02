@@ -1,4 +1,5 @@
 #include "Game/Run/RunWeaponActives.h"
+#include "Game/Run/RunFirearms.h"
 
 #include "Algo/Count.h"
 #include "Combat/Round/CombatSkillVariants.h"
@@ -448,6 +449,11 @@ namespace RunWeaponActivesInternal
             Skill.MeleeStrikes = Art.MeleeStrikes;
             Skill.RequiredEquipment = Art.RequiredEquipment;
         }
+        if (RunFirearms::IsFirearm(Skill.EffectTags) && !RunFirearms::Configure(Skill))
+        {
+            Error = FText::FromString(TEXT("총기의 탄창과 발사 수가 일치하지 않습니다."));
+            return false;
+        }
         CombatSkillVariants::ApplyModifiers(Skill, Equipment, UnitId);
         if (CombatRoundRules::IsValidSkill(Skill)) return true;
         Error = FText::Format(FText::FromString(TEXT("{0} 액티브 판정 수치가 올바르지 않습니다.")), Action.Name);
@@ -615,6 +621,17 @@ bool RunWeaponActives::Append(const TArray<FRunEquipmentVisual>& Equipment, FCom
     {
         FCombatRoundSkill Skill;
         if (!Build(*Learned, FRunEquipmentVisual(), Equipment, Entry.UnitId, false, Skill, Error, true)) return false;
+        Entry.SkillIds.Add(Skill.SkillId);
+        Skills.Add(MoveTemp(Skill));
+    }
+    const FGameplayTag Soul = RunTownEffects::Soul(TownEffects);
+    if (Soul.IsValid() && !Entry.SkillIds.Contains(Soul.GetTagName()))
+    {
+        const FAction* Action = Catalog.Actions.Find(Soul);
+        if (!Action || !Action->Tags.HasTag(ProjectACombatTags::Skill_Effect_Damage)) return false;
+        FCombatRoundSkill Skill;
+        if (!Build(*Action, FRunEquipmentVisual(), Equipment, Entry.UnitId, false, Skill, Error, false)) return false;
+        Skill.AmmoCost = 0;
         Entry.SkillIds.Add(Skill.SkillId);
         Skills.Add(MoveTemp(Skill));
     }
