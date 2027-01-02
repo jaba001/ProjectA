@@ -15,7 +15,9 @@
 #include "Controller/MainMenuPlayerController.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
+#include "FXSystemComponent.h"
 #include "Game/Rating/PlayerRatingProfile.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunLevelDesign.h"
@@ -25,6 +27,7 @@
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
 #include "InputCoreTypes.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
@@ -63,8 +66,8 @@ namespace MainMenuPIE
         EquipmentDescription,
         Staff,
         Fireball,
-        Preview,
         Impact,
+        Repeat,
         ReturnToItem,
         MonsterSkills,
         SkillFilter,
@@ -335,7 +338,7 @@ namespace MainMenuPIE
                 List->SetSelectedItem(Object);
                 List->RequestScrollItemIntoView(Object);
                 EffectStart = -1.0;
-                return Advance(EStep::SampleEffect, Click(Screen, TEXT("Play")));
+                return Advance(EStep::SampleEffect);
             }
             Test->AddError(TEXT("이펙트 샘플 누락 · ") + Names[SampleIndex]);
             return End();
@@ -410,7 +413,7 @@ namespace MainMenuPIE
                 if (!Test->TestTrue(TEXT("아이템 검색과 복귀"), Title == TEXT("불씨 지팡이") && Query == Title)) return End();
                 if (Step == EStep::ReturnToItem)
                 {
-                    if (!Test->TestFalse(TEXT("아이템 복귀 시 이펙트 정리"), Screen->GetWidgetFromName(TEXT("PreviewBox"))->IsVisible())) return End();
+                    if (!Test->TestFalse(TEXT("아이템 복귀 시 이펙트 정리"), Screen->GetWidgetFromName(TEXT("PreviewBox"))->IsVisible() || FireballAnchor.IsValid())) return End();
                     if (!Click(Screen, TEXT("ClearQuery"))) return End();
                     UListView* List = CastChecked<UListView>(Screen->GetWidgetFromName(TEXT("List")));
                     if (!Test->TestTrue(TEXT("지우기 후 전체 목록 복원"), List->GetNumItems() > 1)) return End();
@@ -418,6 +421,14 @@ namespace MainMenuPIE
                 }
                 if (!Capture(World, TEXT("04c_Staff"))) return End();
                 return Advance(EStep::Fireball, ClickChoice(Screen, TEXT("SkillLinks"), TEXT("불덩이")));
+            }
+            if (Step == EStep::Fireball || Step == EStep::SampleEffect)
+            {
+                if (!Test->TestFalse(TEXT("이펙트 선택 시 재생 버튼 없이 자동 시작"), GetButton(Screen, TEXT("Play"))->IsVisible())) return End();
+                if (!Screen->GetWidgetFromName(TEXT("PreviewBox"))->IsVisible()) return false;
+                UViewport* View = CastChecked<UViewport>(Screen->GetWidgetFromName(TEXT("Preview")));
+                if (!Test->TestTrue(TEXT("격리된 스킬 이펙트 월드"), View->GetViewportWorld() && View->GetViewportWorld() != World)) return End();
+                if (!EffectVisible(View)) return false;
             }
             if (Step == EStep::Fireball)
             {
@@ -428,24 +439,37 @@ namespace MainMenuPIE
                 const FSkillIconTile* Fire = Icons ? Icons->ActiveIcons.Find(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Fire"))) : nullptr;
                 if (!Test->TestTrue(TEXT("불덩이 전용 아이콘"), Fire && Brush.GetResourceObject() == Fire->Texture.Get()
                     && static_cast<FBox2f>(Brush.GetUVRegion()) == FBox2f(FVector2f(Fire->UVMin), FVector2f(Fire->UVMax)))) return End();
-                return Advance(EStep::Preview, Click(Screen, TEXT("Play")));
-            }
-            if (Step == EStep::Preview)
-            {
-                if (!GetButton(Screen, TEXT("Play"))->GetIsEnabled()) return false;
                 UViewport* View = CastChecked<UViewport>(Screen->GetWidgetFromName(TEXT("Preview")));
-                if (!Test->TestTrue(TEXT("격리된 스킬 이펙트 월드"), View->GetViewportWorld() && View->GetViewportWorld() != World
-                    && Screen->GetWidgetFromName(TEXT("PreviewBox"))->IsVisible())) return End();
-                if (!EffectVisible(View)) return false;
+                FireballAnchor = UGameplayStatics::GetActorOfClass(View->GetViewportWorld(), AStaticMeshActor::StaticClass());
+                if (!Test->TestTrue(TEXT("불덩이 이펙트 생성"), FireballAnchor.IsValid() && FireballAnchor->FindComponentByClass<UFXSystemComponent>())) return End();
                 if (!Capture(World, TEXT("04d_Fireball"))) return End();
                 return Advance(EStep::Impact);
             }
-            if (Step == EStep::Impact)
+            if (Step == EStep::Impact || Step == EStep::Repeat)
             {
                 UViewport* View = CastChecked<UViewport>(Screen->GetWidgetFromName(TEXT("Preview")));
-                if (View->GetViewportWorld()->GetTimeSeconds() < 1.18) return false;
-                if (!Capture(World, TEXT("04d_Hit"))) return End();
-                if (!Click(Screen, TEXT("Play"))) return End();
+                if (!Test->TestTrue(TEXT("재생 중 미리보기 유지"), FireballAnchor.IsValid() && Screen->GetWidgetFromName(TEXT("PreviewBox"))->IsVisible())) return End();
+                const double X = FireballAnchor->GetActorLocation().X;
+                if (Step == EStep::Impact)
+                {
+                    if (View->GetViewportWorld()->GetTimeSeconds() - EffectStart < 1.3) return false;
+                    if (!Capture(World, TEXT("04d_Hit"))) return End();
+                    ProjectileX = X;
+                    EffectStart = -1.0;
+                    return Advance(EStep::Repeat);
+                }
+                // A second launch moves the same projectile back from the impact point without any input.
+                // 별도 입력 없이 같은 투사체가 피격 지점에서 출발 쪽으로 돌아와 다시 날아갑니다.
+                if (EffectStart < 0.0)
+                {
+                    if (X >= ProjectileX) return false;
+                    ProjectileX = X;
+                }
+                if (!EffectVisible(View)) return false;
+                const UFXSystemComponent* Effect = FireballAnchor->FindComponentByClass<UFXSystemComponent>();
+                if (!Test->TestTrue(TEXT("불덩이 자동 재발사와 전진"), X > ProjectileX && Effect
+                    && Effect->IsActive())) return End();
+                if (!Capture(World, TEXT("04d_Repeat"))) return End();
                 return Advance(EStep::ReturnToItem, Click(Screen, TEXT("Previous")));
             }
             if (Step == EStep::MonsterSkills) return Advance(EStep::SkillFilter, ClickChoice(Screen, TEXT("SubcategoryBar"), TEXT("몬스터 스킬")));
@@ -468,10 +492,6 @@ namespace MainMenuPIE
             }
             if (Step == EStep::SampleEffect)
             {
-                if (!GetButton(Screen, TEXT("Play"))->GetIsEnabled()) return false;
-                if (!Test->TestTrue(TEXT("샘플 재생"), Screen->GetWidgetFromName(TEXT("PreviewBox"))->IsVisible())) return End();
-                UViewport* View = CastChecked<UViewport>(Screen->GetWidgetFromName(TEXT("Preview")));
-                if (!EffectVisible(View)) return false;
                 if (!Capture(World, FString::Printf(TEXT("04e_Effect%d"), SampleIndex))) return End();
                 ++SampleIndex;
                 return StartEffectSample(Screen);
@@ -614,6 +634,7 @@ namespace MainMenuPIE
 
         bool Warm()
         {
+            if (Step == EStep::Fireball || Step == EStep::SampleEffect) return true;
             if (FirstFrame == 0)
             {
                 FirstFrame = GFrameCounter;
@@ -668,6 +689,8 @@ namespace MainMenuPIE
         EStep Step = EStep::Start;
         int32 SampleIndex = 0;
         double EffectStart = -1.0;
+        TWeakObjectPtr<AActor> FireballAnchor;
+        double ProjectileX = 0.0;
         double PartyCreated = 0.0;
         double LastPartyFrame = 0.0;
         double LongestPartyFrame = 0.0;

@@ -114,9 +114,10 @@ private:
     void FollowLink(int32 Index);
     void ShowPage(int32 Index, int32 Filter, const FText& Query);
     void StartPreview();
+    void StartPreviewCycle();
     void UpdatePreview();
     void StopPreview();
-    void FinishPreview(bool bFailed);
+    void FailPreview();
 
     UFUNCTION()
     void HandleSearchChanged(const FText& Text);
@@ -127,7 +128,7 @@ private:
     UFUNCTION()
     void GoPrevious();
     UFUNCTION()
-    void PlayPreview();
+    void RefreshPreview();
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UImage> Backdrop;

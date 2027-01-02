@@ -180,7 +180,7 @@ void UEncyclopediaWidget::NativeOnInitialized()
     }
     Search->OnTextChanged.AddUniqueDynamic(this, &UEncyclopediaWidget::HandleSearchChanged);
     ClearQuery->OnClicked.AddUniqueDynamic(this, &UEncyclopediaWidget::ClearSearch);
-    Play->OnClicked.AddUniqueDynamic(this, &UEncyclopediaWidget::PlayPreview);
+    Play->OnClicked.AddUniqueDynamic(this, &UEncyclopediaWidget::RefreshPreview);
     Previous->OnClicked.AddUniqueDynamic(this, &UEncyclopediaWidget::GoPrevious);
     List->OnItemSelectionChanged().AddUObject(this, &UEncyclopediaWidget::SelectEntry);
     for (int32 Index = 0; Index < static_cast<int32>(EEncyclopediaCategory::Count); ++Index)
@@ -377,7 +377,6 @@ void UEncyclopediaWidget::RefreshEntries()
     SkillLinks->ClearChildren();
     SkillBar->SetVisibility(ESlateVisibility::Collapsed);
     LinkTitle->SetVisibility(ESlateVisibility::Collapsed);
-    Play->SetVisibility(ESlateVisibility::Collapsed);
     ShowIcon(DetailIconBox, DetailIcon, nullptr);
     DetailSummary->SetVisibility(ESlateVisibility::Collapsed);
     DetailTitle->SetText(FText::FromString(bLoading ? TEXT("잠시 기다려 주세요") : TEXT("검색 결과가 없습니다")));
@@ -389,7 +388,6 @@ void UEncyclopediaWidget::SelectEntry(UObject* Object)
 {
     const UEncyclopediaListItem* Item = Cast<UEncyclopediaListItem>(Object);
     if (!Item || !Entries.IsValidIndex(Item->Index)) return;
-    StopPreview();
     if (SelectedIndex != INDEX_NONE && SelectedIndex != Item->Index) UProjectUIAudio::Play(this, EProjectUISound::Select);
     SelectedIndex = Item->Index;
     const FEncyclopediaEntry& Entry = Entries[SelectedIndex];
@@ -398,7 +396,7 @@ void UEncyclopediaWidget::SelectEntry(UObject* Object)
     DetailSummary->SetText(Entry.Summary);
     DetailSummary->SetVisibility(Entry.Summary.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     DetailBody->SetText(Entry.Body);
-    Play->SetVisibility(Entry.bHasVisual ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    RefreshPreview();
     Links->ClearChildren();
     SkillLinks->ClearChildren();
     const bool bToSkills = Entry.Category != EEncyclopediaCategory::Skills;

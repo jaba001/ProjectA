@@ -3,7 +3,6 @@
 
 #include "Combat/Round/CombatSkillPresentation.h"
 #include "Components/Button.h"
-#include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
@@ -32,18 +31,18 @@ struct FEncyclopediaPlayback
     bool bImpacted = false;
 };
 
-void UEncyclopediaWidget::PlayPreview()
+void UEncyclopediaWidget::RefreshPreview()
 {
+    StopPreview();
     if (!IsActivated() || !Entries.IsValidIndex(SelectedIndex)
         || !Entries[SelectedIndex].bHasVisual) return;
-    StopPreview();
     const USkillDefinitionDataAsset* Definition = Cast<USkillDefinitionDataAsset>(Entries[SelectedIndex].SkillAsset.ResolveObject());
     Playback = MakeShared<FEncyclopediaPlayback>();
     FCombatRoundSkill& Skill = Playback->Skill;
     FText Error;
     if (!Definition || !Definition->ResolveRoundSkill(Skill, Error))
     {
-        FinishPreview(true);
+        FailPreview();
         return;
     }
     // Stream only the selected art. The viewport never activates abilities or applies gameplay effects.
@@ -52,10 +51,8 @@ void UEncyclopediaWidget::PlayPreview()
     CombatAudio::MuteOriginal(Skill);
     TArray<FSoftObjectPath> Paths;
     CombatSkillPresentation::CollectAssetPaths(Skill, Paths);
-    Play->SetIsEnabled(false);
-    PlayLabel->SetText(FText::FromString(TEXT("준비 중…")));
     Playback->Load = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths, FStreamableDelegate::CreateUObject(this, &UEncyclopediaWidget::StartPreview));
-    if (!Playback->Load) FinishPreview(true);
+    if (!Playback->Load) FailPreview();
 }
 
 void UEncyclopediaWidget::StartPreview()
@@ -68,13 +65,13 @@ void UEncyclopediaWidget::StartPreview()
     if (!World || World == GetWorld()
         || !CombatSkillPresentation::Prepare(World, {Skill}, Prepared, Error))
     {
-        FinishPreview(true);
+        FailPreview();
         return;
     }
     AStaticMeshActor* Anchor = Cast<AStaticMeshActor>(Preview->Spawn(AStaticMeshActor::StaticClass()));
     if (!Anchor)
     {
-        FinishPreview(true);
+        FailPreview();
         return;
     }
     Playback->Anchor = Anchor;
@@ -90,8 +87,6 @@ void UEncyclopediaWidget::StartPreview()
     Playback->Start = Skill.bUseEffectCollision ? Origin + Skill.EffectOffset : Origin;
     Playback->Travel = bProjectile ? Span : Skill.bUseEffectCollision ? Skill.EffectTravel : FVector::ZeroVector;
     Playback->Duration = bProjectile ? FMath::Clamp(PreviewDistance / FMath::Max(1.f, Skill.ProjectileSpeed), 0.9f, 1.25f) : FMath::Max(0.1f, Skill.EffectDuration);
-    Playback->StartedAt = World->GetTimeSeconds();
-    Anchor->SetActorLocation(Playback->Start);
     Preview->SetShowFlag(TEXT("Lighting"), Skill.ProjectileMesh.IsNull());
     if (UStaticMesh* Mesh = Skill.ProjectileMesh.Get())
     {
@@ -108,26 +103,38 @@ void UEncyclopediaWidget::StartPreview()
         Arrow->RegisterComponent();
         Playback->Projectile = Arrow;
     }
-    CombatSkillPresentation::FAudioState Silent;
-    const CombatSkillPresentation::FProjectileParameters Flight{Span / Playback->Duration, Playback->Duration};
-    CombatSkillPresentation::Attach(Anchor, Skill.Vfx, ReleaseEffects, Silent, Ends, false, bProjectile ? &Flight : nullptr);
     const double DistanceScale = bProjectile || bLink ? 1.0 : FMath::Clamp(Skill.EffectHalfExtent.GetMax() / 135.0, 1.25, 2.8);
     Preview->SetViewLocation(PreviewAim + (PreviewCamera - PreviewAim) * DistanceScale);
     Preview->SetViewRotation((PreviewAim - PreviewCamera).Rotation());
     Preview->SetShowFlag(TEXT("Bloom"), true);
     Preview->SetShowFlag(TEXT("PostProcessing"), true);
     PreviewBox->SetVisibility(ESlateVisibility::HitTestInvisible);
-    Play->SetIsEnabled(true);
-    PlayLabel->SetText(FText::FromString(TEXT("다시 재생")));
-    Details->ScrollToStart();
+    StartPreviewCycle();
     GetWorld()->GetTimerManager().SetTimer(PreviewTimer, this, &UEncyclopediaWidget::UpdatePreview, 1.f / 60.f, true);
+}
+
+void UEncyclopediaWidget::StartPreviewCycle()
+{
+    // Reuse the loaded assets and projectile while replacing the previous cast and impact.
+    // 불러온 에셋과 투사체는 유지하고 이전 발동·피격 이펙트만 교체합니다.
+    AStaticMeshActor* Anchor = Playback->Anchor.Get();
+    const FCombatRoundSkill& Skill = Playback->Skill;
+    CombatSkillPresentation::Destroy(ImpactEffects);
+    Playback->StartedAt = Anchor->GetWorld()->GetTimeSeconds();
+    Playback->bImpacted = false;
+    Anchor->SetActorLocation(Playback->Start);
+    if (UStaticMeshComponent* Arrow = Playback->Projectile.Get()) Arrow->SetVisibility(true);
+    CombatSkillPresentation::FAudioState Silent;
+    const CombatSkillPresentation::FProjectileParameters Flight{Playback->Travel / Playback->Duration, Playback->Duration};
+    const bool bProjectile = Skill.Kind == ECombatRoundSkillKind::Projectile;
+    CombatSkillPresentation::Attach(Anchor, Skill.Vfx, ReleaseEffects, Silent, Playback->Endpoints, false, bProjectile ? &Flight : nullptr);
 }
 
 void UEncyclopediaWidget::UpdatePreview()
 {
     if (!Playback || !Playback->Anchor.IsValid())
     {
-        FinishPreview(true);
+        FailPreview();
         return;
     }
     AStaticMeshActor* Anchor = Playback->Anchor.Get();
@@ -150,14 +157,15 @@ void UEncyclopediaWidget::UpdatePreview()
         CombatSkillPresentation::FAudioState Silent;
         CombatSkillPresentation::Attach(Anchor, Hit, ImpactEffects, Silent, {Target, Target});
     }
-    if (Time >= FMath::Max(3.2f, Skill.EffectHitDelaySeconds + 2.f)) FinishPreview(false);
+    if (Time >= FMath::Max(3.2f, Skill.EffectHitDelaySeconds + 2.f)) StartPreviewCycle();
 }
 
-void UEncyclopediaWidget::FinishPreview(bool bFailed)
+void UEncyclopediaWidget::FailPreview()
 {
     StopPreview();
-    if (bFailed) UE_LOG(LogProjectA, Warning, TEXT("스킬 이펙트 미리보기를 준비할 수 없습니다."));
-    PlayLabel->SetText(FText::FromString(bFailed ? TEXT("재생 실패 · 재시도") : TEXT("다시 재생")));
+    UE_LOG(LogProjectA, Warning, TEXT("스킬 이펙트 미리보기를 준비할 수 없습니다."));
+    PlayLabel->SetText(FText::FromString(TEXT("재생 실패 · 재시도")));
+    Play->SetVisibility(ESlateVisibility::Visible);
 }
 
 void UEncyclopediaWidget::StopPreview()
@@ -172,6 +180,5 @@ void UEncyclopediaWidget::StopPreview()
         Playback.Reset();
     }
     PreviewBox->SetVisibility(ESlateVisibility::Collapsed);
-    Play->SetIsEnabled(true);
-    PlayLabel->SetText(FText::FromString(TEXT("이펙트 재생")));
+    Play->SetVisibility(ESlateVisibility::Collapsed);
 }
