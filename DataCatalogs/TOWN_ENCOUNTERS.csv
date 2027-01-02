@@ -27,3 +27,5 @@ School_Alms,Town.Encounter.Kind.Linked,Town.Theme.MagicSchool,,,,낡은 모자�
 Orc_Escape,Town.Encounter.Kind.Linked,Town.Theme.OrcTribe,,,,족장의 아이,선택,1,1,본인,,,,,,동료를 배웅한다,선택을 확정할까요?,수레에 숨겨 준 사람이 족장에게 달려간다. 부족의 환대가 기다린다.
 Capital_Escape,Town.Encounter.Kind.Linked,Town.Theme.Capital,,,,사라진 왕족,선택,1,1,본인,,,,,,동료를 배웅한다,선택을 확정할까요?,동행하던 사람이 성문 앞에서 왕실의 인장을 꺼냈다.
 Snow_Spring,Town.Encounter.Kind.General,Town.Theme.Snow,,,,회복의 샘물,샘물,1,0,본인,,,,,,물을 마신다,,HP와 MP를 같은 비율로 회복합니다. 1G마다 완전 회복 확률이 10%p 오릅니다. 방문당 한 번입니다.
+Goblin_Exchange,Town.Encounter.Kind.Fixed,Town.Theme.GoblinJunk,,,,잡동사니 맞교환,맞교환,3,0,본인,,,,,,맞교환,선택한 장비는 사라집니다. 맞교환할까요?,같은 등급의 다른 장비로 바꿉니다. 가방의 흰색부터 보라색까지 맡길 수 있습니다.
+Dwarf_Forge,Town.Encounter.Kind.Fixed,Town.Theme.DwarfMine,,,,장비 합성,합성,0,0,본인,,,,,,합성,선택한 세 장비는 사라집니다. 합성할까요?,같은 등급의 장비 세 개를 녹여 등급을 높입니다. 대성공하면 세 후보 중 하나를 고릅니다.

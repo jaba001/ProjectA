@@ -7,10 +7,12 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Game/GameState/GameplayViewTypes.h"
+#include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunMirageShop.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownEncounters.h"
+#include "Game/Run/RunWorkshop.h"
 #include "ProjectA.h"
 #include "UI/Gameplay/GoldInterestTooltipWidget.h"
 #include "UI/Gameplay/RunItemPresentation.h"
@@ -40,6 +42,52 @@ namespace
     const FRunShopBuyerView* FindResources(const FGameplayViewState& View, FGuid Id)
     {
         return View.ResourceViews.FindByPredicate([Id](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Id; });
+    }
+
+    bool IsWorkshop(EMode Mode)
+    {
+        return Mode == EMode::Exchange || Mode == EMode::Forge;
+    }
+
+    const TCHAR* WorkshopGrade(int32 Rank)
+    {
+        static const TCHAR* const Grades[] = {TEXT("흰색"), TEXT("초록색"), TEXT("파란색"), TEXT("보라색"), TEXT("주황색")};
+        return Rank >= 0 && Rank < static_cast<int32>(UE_ARRAY_COUNT(Grades)) ? Grades[Rank] : TEXT("등급 없음");
+    }
+
+    FText WorkshopName(const FRunItemDefinition& Item)
+    {
+        return FText::FromString(FString::Printf(TEXT("[%s] %s"), WorkshopGrade(RunWorkshop::Rank(Item)), *RunItemPresentation::BaseName(Item).ToString()));
+    }
+
+    const TCHAR* MaterialSource(const FRunItemDefinition& Item)
+    {
+        if (Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag())) return TEXT("몬스터 유니크");
+        if (Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag())) return TEXT("특산품");
+        return nullptr;
+    }
+
+    const TCHAR* MaterialExclusion(const FRunPartyMember& Guest, int32 Index, bool bForge)
+    {
+        if (RunEquipmentRules::IsItemEquipped(Guest, Index)) return TEXT("착용 중 · 장착을 해제하세요.");
+        const FRunItemDefinition& Item = Guest.Items[Index];
+        if (RunEquipmentRules::IsStartingOutfit(Item)) return TEXT("시작 복장은 맡길 수 없습니다.");
+        if (!Item.Tags.HasTag(RunItemCatalog::GetEquipmentTag())) return TEXT("장비만 맡길 수 있습니다.");
+        const int32 Rank = RunWorkshop::Rank(Item);
+        if (Rank == INDEX_NONE) return TEXT("등급을 확인할 수 없는 장비입니다.");
+        if (Rank == 4) return TEXT("주황색 장비는 맡길 수 없습니다.");
+        if (bForge && Rank == 3) return TEXT("보라색 장비는 합성할 수 없습니다.");
+        if (!Item.ItemInstanceId.IsValid() || Item.ItemId.IsNone()) return TEXT("개별 장비를 구분할 수 없습니다.");
+        return TEXT("재료로 사용할 수 없는 장비입니다.");
+    }
+
+    FText WorkshopChances(bool bForge, int32 Rank)
+    {
+        if (!bForge) return FText::FromString(TEXT("같은 등급의 다른 장비 100%\n무기·보조, 투구, 갑옷, 장갑,\n신발, 액세서리 각 1/6"));
+        if (Rank == INDEX_NONE) return FText::FromString(TEXT("성공 75% · 한 등급 상승\n대성공 20% · 셋 중 하나\n걸작 5% · 두 등급 상승\n파란색은 75% / 25% / 0%"));
+        const TCHAR* Next = WorkshopGrade(Rank + 1);
+        if (Rank == 2) return FText::FromString(TEXT("성공 75% · 보라색 1개\n대성공 25% · 보라색 3개 중 1개\n걸작 없음"));
+        return FText::FromString(FString::Printf(TEXT("성공 75%% · %s 1개\n대성공 20%% · %s 3개 중 1개\n걸작 5%% · %s 1개"), Next, Next, WorkshopGrade(Rank + 2)));
     }
 }
 
@@ -125,9 +173,15 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     ShowSpeech(GetDialogue(View.EncounterProgress.TownTag, EDialogueScene::EncounterDetail, !bUsesLeft && State->Uses > 0, Encounter->Id));
     Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest->Gold)));
     UGoldInterestTooltipWidget::Refresh(Balance, View, Guest);
-    UsesText->SetText(FText::Format(FText::FromString(TEXT("남은 횟수  {0} / {1}")), State->Remaining, Encounter->Uses));
+    if (Encounter->Mode == EMode::Forge) UsesText->SetText(FText::FromString(TEXT("이용 횟수  제한 없음")));
+    else UsesText->SetText(FText::Format(FText::FromString(TEXT("남은 횟수  {0} / {1}")), State->Remaining, Encounter->Uses));
 
     if (!Encounter->bPartyTarget) SelectedTarget = Id;
+    if (IsWorkshop(Encounter->Mode))
+    {
+        ShowWorkshop(View, *Guest, *State, *Encounter, bCanUse && !State->bClosedByGroup, bWaiting);
+        return;
+    }
     if (Encounter->Mode == EMode::Mirage)
     {
         ShowMirage(View, *Guest, *State, bCanUse, bWaiting);
@@ -219,6 +273,173 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     Button_Use->SetIsEnabled(bReady);
 }
 
+void UTownEncounterWidget::PickMaterial(FGuid ItemId, bool bForge)
+{
+    if (!ItemId.IsValid() || PendingWorkshop.IsValid()) return;
+    if (!SelectedMaterials.RemoveSingle(ItemId))
+    {
+        if (!bForge) SelectedMaterials.Reset();
+        if (SelectedMaterials.Num() < (bForge ? 3 : 1)) SelectedMaterials.Add(ItemId);
+    }
+    bConfirming = false;
+    Refresh();
+}
+
+void UTownEncounterWidget::ShowWorkshop(const FGameplayViewState& View, const FRunPartyMember& Guest, const FRunTownEncounterView& State, const FEncounter& Encounter, bool bCanUse, bool bWaiting)
+{
+    WagerPanel->SetVisibility(ESlateVisibility::Collapsed);
+    DicePanel->SetVisibility(ESlateVisibility::Collapsed);
+    GuestName->SetText(Guest.CharacterName);
+    Button_Use->SetIsEnabled(false);
+    const bool bForge = Encounter.Mode == EMode::Forge;
+    const bool bReward = bForge && RunWorkshop::IsPending(State.Last);
+    const FGuid Order = bReward ? State.Last.Request.RequestId : FGuid();
+    const int32 Visit = RunTownServices::VisitNumber(View.CompletedNodes.Num());
+    // A confirmation belongs to one inventory revision or one saved set of choices.
+    // 확인은 당시의 가방 상태나 저장된 대성공 후보 한 묶음에만 유효합니다.
+    if (WorkshopOwner != Guest.CharacterId || WorkshopRevision != Guest.Equipment.Revision
+        || WorkshopVisit != Visit || PendingWorkshop != Order)
+    {
+        SelectedMaterials.Reset();
+        SelectedOption = NAME_None;
+        bConfirming = false;
+    }
+    WorkshopOwner = Guest.CharacterId;
+    WorkshopRevision = Guest.Equipment.Revision;
+    WorkshopVisit = Visit;
+    PendingWorkshop = Order;
+    const bool bEnabled = bCanUse && !bWaiting
+        && Guest.CurrentHP > 0.f && CanTarget(Encounter, Guest);
+    int32 Rows = 0;
+    bool bReady = false;
+    bool bRare = false;
+    FText Status;
+    if (bReward)
+    {
+        const auto Items = RunItemCatalog::GetPresentationItems();
+        const FRunItemDefinition* Selected = nullptr;
+        for (FName Id : State.Last.WorkshopChoices)
+        {
+            UTownEncounterOption* Row = GetRow(Rows++);
+            if (!Row) return;
+            const FRunItemDefinition* Item = Items.FindByPredicate([Id](const FRunItemDefinition& Candidate) { return Candidate.ItemId == Id; });
+            if (!Item)
+            {
+                Row->Show(FText::FromString(TEXT("장비 정보를 읽을 수 없습니다.")), FText::GetEmpty(), FText::GetEmpty(), false, false);
+                Row->OnPicked.Unbind();
+                continue;
+            }
+            const bool bSelected = Id == SelectedOption;
+            if (bSelected) Selected = Item;
+            const FText Note = FText::FromString(bSelected ? TEXT("선택됨") : TEXT("선택"));
+            Row->Show(WorkshopName(*Item), RunItemPresentation::EquipmentSlotDescription(*Item), Note, bSelected, bEnabled);
+            Row->SetToolTipText(RunItemPresentation::Tooltip(*Item, View.ItemRarities));
+            Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickOption, Id);
+        }
+        if (!Selected) SelectedOption = NAME_None;
+        bReady = Selected && Order.IsValid();
+        StatHealth->SetText(FText::FromString(TEXT("대성공 · 1개 선택")));
+        StatMana->SetText(Selected ? WorkshopName(*Selected) : FText::FromString(TEXT("받을 장비를 고르세요.")));
+        StatStrength->SetText(FText::GetEmpty());
+        StatAgility->SetText(FText::GetEmpty());
+        StatIntelligence->SetText(State.Last.bWorkshopSaleLocked ? FText::FromString(TEXT("판매 불가")) : FText::GetEmpty());
+        StatEffects->SetText(FText::FromString(TEXT("장비에 마우스를 올리면 효과를 볼 수 있습니다.")));
+        EncounterResult->SetText(FText::FromString(TEXT("대성공! 후보가 저장되었습니다. 이대로 마을을 떠나면 첫 번째 장비를 받습니다.")));
+        Status = FText::FromString(bReady ? TEXT("받을 장비를 확인하세요.") : TEXT("후보 세 개 중 하나를 고르세요."));
+    }
+    else
+    {
+        const int32 Required = bForge ? 3 : 1;
+        TArray<int32, TInlineAllocator<3>> Chosen;
+        int32 Rank = INDEX_NONE;
+        bool bSaleLocked = false;
+        for (const FGuid& Id : SelectedMaterials)
+        {
+            const int32 Index = Guest.Items.IndexOfByPredicate([Id](const FRunItemDefinition& Item) { return Item.ItemInstanceId == Id; });
+            if (!RunWorkshop::CanOffer(Guest, Index, bForge)) break;
+            const int32 Grade = RunWorkshop::Rank(Guest.Items[Index]);
+            if (Rank != INDEX_NONE && Rank != Grade) break;
+            Rank = Grade;
+            Chosen.Add(Index);
+        }
+        if (Chosen.Num() != SelectedMaterials.Num())
+        {
+            SelectedMaterials.Reset();
+            Chosen.Reset();
+            Rank = INDEX_NONE;
+            bConfirming = false;
+        }
+        UTextBlock* Names[] = {StatMana.Get(), StatStrength.Get(), StatAgility.Get()};
+        for (int32 Line = 0; Line < static_cast<int32>(UE_ARRAY_COUNT(Names)); ++Line)
+        {
+            if (!Chosen.IsValidIndex(Line))
+            {
+                Names[Line]->SetText(FText::GetEmpty());
+                continue;
+            }
+            const FRunItemDefinition& Item = Guest.Items[Chosen[Line]];
+            Names[Line]->SetText(WorkshopName(Item));
+            bRare |= MaterialSource(Item) != nullptr;
+            bSaleLocked |= Item.bSaleLocked;
+        }
+        bReady = Chosen.Num() == Required;
+        TArray<int32> Available;
+        TArray<int32> Excluded;
+        for (int32 Index = 0; Index < Guest.Items.Num(); ++Index) (RunWorkshop::CanOffer(Guest, Index, bForge) ? Available : Excluded).Add(Index);
+        const int32 Eligible = Available.Num();
+        Available.Append(Excluded);
+        for (int32 Index : Available)
+        {
+            const bool bAllowed = Rows < Eligible;
+            UTownEncounterOption* Row = GetRow(Rows++);
+            if (!Row) return;
+            const FRunItemDefinition& Item = Guest.Items[Index];
+            const bool bSelected = Chosen.Contains(Index);
+            const TCHAR* Reason = nullptr;
+            if (!bAllowed) Reason = MaterialExclusion(Guest, Index, bForge);
+            else if (bForge && Rank != INDEX_NONE
+                && Rank != RunWorkshop::Rank(Item)) Reason = TEXT("먼저 고른 장비와 등급이 다릅니다.");
+            else if (bForge && bReady
+                && !bSelected) Reason = TEXT("선택한 장비를 하나 해제하면 바꿀 수 있습니다.");
+            const TCHAR* Source = MaterialSource(Item);
+            FString Detail = FString::Printf(TEXT("가방 %d"), Index + 1);
+            if (Source) Detail += FString(TEXT(" · ")) + Source;
+            if (Item.bSaleLocked) Detail += TEXT(" · 판매 불가");
+            if (Reason) Detail += FString(TEXT(" · ")) + Reason;
+            const FText Note = FText::FromString(bSelected ? TEXT("선택됨") : Reason ? TEXT("제외") : TEXT("선택"));
+            Row->Show(WorkshopName(Item), FText::FromString(Detail), Note, bSelected, bEnabled && !Reason);
+            Row->SetToolTipText(RunItemPresentation::Tooltip(Item, View.ItemRarities));
+            if (Reason) Row->OnPicked.Unbind();
+            else Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickMaterial, Item.ItemInstanceId, bForge);
+        }
+        StatHealth->SetText(FText::Format(FText::FromString(TEXT("사라질 장비  {0} / {1}")), Chosen.Num(), Required));
+        if (!bForge && Rank != INDEX_NONE) StatStrength->SetText(FText::FromString(FString::Printf(TEXT("받을 등급  %s"), WorkshopGrade(Rank))));
+        StatIntelligence->SetText(FText::FromString(bSaleLocked ? TEXT("받을 장비도 판매 불가") : bForge ? TEXT("부위별 확률  1/6") : TEXT("")));
+        StatEffects->SetText(WorkshopChances(bForge, Rank));
+        EncounterResult->SetText(State.Last.Item.IsEmpty() ? FText::GetEmpty() : FText::Format(FText::FromString(TEXT("획득 · {0}")), State.Last.Item));
+        if (!Eligible) Status = FText::FromString(TEXT("가방에 맡길 수 있는 장비가 없습니다."));
+        else if (!bReady) Status = FText::FromString(bForge ? TEXT("같은 등급의 장비 세 개를 고르세요.") : TEXT("맞교환할 장비 한 개를 고르세요."));
+        else Status = FText::FromString(TEXT("사라질 장비를 확인하세요."));
+    }
+    for (int32 Index = Rows; Index < OptionList->GetChildrenCount(); ++Index) OptionList->GetChildAt(Index)->SetVisibility(ESlateVisibility::Collapsed);
+    bReady &= bEnabled;
+    bConfirming &= bReady;
+    if (bWaiting) Status = FText::FromString(TEXT("진행 중입니다."));
+    else if (State.Remaining < 1) Status = FText::FromString(TEXT("이번 방문의 맞교환 횟수를 모두 사용했습니다."));
+    else if (!bEnabled) Status = FText::FromString(TEXT("지금은 이용할 수 없습니다."));
+    else if (bConfirming)
+    {
+        if (LeaveLabel) LeaveLabel->SetText(FText::FromString(TEXT("취소")));
+        if (bReward) Status = FText::FromString(TEXT("나머지 두 개는 사라집니다. 받을까요?"));
+        else if (bRare) Status = FText::FromString(TEXT("주의! 특산품·몬스터 유니크도 사라집니다. 계속할까요?"));
+        else Status = Encounter.ConfirmLabel;
+    }
+    EncounterStatus->SetText(Status);
+    const FText Action = bReward ? FText::FromString(TEXT("수령")) : Encounter.ActionLabel;
+    UseLabel->SetText(FText::Format(FText::FromString(bConfirming ? TEXT("{0} 확정") : TEXT("{0} 확인")), Action));
+    Button_Use->SetIsEnabled(bReady);
+}
+
 void UTownEncounterWidget::ShowMirage(const FGameplayViewState& View, const FRunPartyMember& Guest, const FRunTownEncounterView& State, bool bCanUse, bool bWaiting)
 {
     WagerPanel->SetVisibility(ESlateVisibility::Collapsed);
@@ -300,9 +521,11 @@ void UTownEncounterWidget::ShowEncounterList(const FGameplayViewState& View, con
         UTownEncounterOption* Row = Encounter ? GetRow(Rows++) : nullptr;
         if (!Row) return;
         FText Note;
-        if (Entry.bClosedByGroup) Note = FText::FromString(TEXT("선택 불가"));
+        if (Encounter->Mode == EMode::Forge && RunWorkshop::IsPending(Entry.Last)) Note = FText::FromString(TEXT("수령 대기"));
+        else if (Entry.bClosedByGroup) Note = FText::FromString(TEXT("선택 불가"));
         else if (Entry.Remaining < 1) Note = FText::FromString(TEXT("이용 완료"));
         else if (Entry.bClosedByTiming) Note = FText::FromString(OpensAfterQuest(Entry, *Encounter) ? TEXT("퀘스트 후") : TEXT("퀘스트 전만"));
+        else if (Encounter->Mode == EMode::Forge) Note = FText::FromString(TEXT("무제한"));
         Row->Show(Encounter->Name, Encounter->Guide, Note, false, true);
         Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickEncounter, Entry.EncounterId);
     }
@@ -416,6 +639,11 @@ void UTownEncounterWidget::SelectEncounter(FName Id)
     SelectedOption = Encounter && Encounter->Mode == EMode::Choose && Encounter->Options.Num() == 1 ? Encounter->Options[0].Id : NAME_None;
     SelectedTarget.Invalidate();
     SelectedPartner.Invalidate();
+    SelectedMaterials.Reset();
+    WorkshopOwner.Invalidate();
+    PendingWorkshop.Invalidate();
+    WorkshopRevision = INDEX_NONE;
+    WorkshopVisit = INDEX_NONE;
     Wager = 1;
     bConfirming = false;
 }
@@ -491,10 +719,19 @@ void UTownEncounterWidget::Use()
     const FEncounter* Encounter = Find(SelectedEncounter);
     if (!Controller || !Encounter
         || !Button_Use->GetIsEnabled()) return;
+    const bool bWorkshop = IsWorkshop(Encounter->Mode);
+    if (bWorkshop)
+    {
+        Button_Use->SetIsEnabled(false);
+        Refresh();
+        if (SelectedEncounter != Encounter->Id || !Button_Use->GetIsEnabled()) return;
+    }
     // A wager asks again only when it risks every coin.
     // 내기는 가진 골드를 전부 걸 때만 다시 확인합니다.
     const bool bWager = Encounter->Mode == EMode::Wager;
-    const bool bNeedsConfirm = !Encounter->ConfirmLabel.IsEmpty() && (!bWager || Wager == Balanced);
+    const bool bNeedsConfirm = bWorkshop
+        || (!Encounter->ConfirmLabel.IsEmpty()
+            && (!bWager || Wager == Balanced));
     if (bNeedsConfirm && !bConfirming)
     {
         bConfirming = true;
@@ -509,11 +746,28 @@ void UTownEncounterWidget::Use()
     Command.OptionId = Encounter->Mode == EMode::Draw ? NAME_None : SelectedOption;
     Command.Wager = bWager ? Wager : 0;
     Command.ExpectedUses = DisplayedUses;
+    if (bWorkshop)
+    {
+        Command.TargetId = WorkshopOwner;
+        if (PendingWorkshop.IsValid()) Command.WorkshopId = PendingWorkshop;
+        else
+        {
+            Command.OptionId = NAME_None;
+            Command.Materials = SelectedMaterials;
+            Command.EquipmentRevision = WorkshopRevision;
+        }
+    }
     Controller->RequestTownEncounter(Command);
 }
 
 void UTownEncounterWidget::Leave()
 {
+    if (bConfirming && WorkshopOwner.IsValid())
+    {
+        bConfirming = false;
+        Refresh();
+        return;
+    }
     if (bHasList && !SelectedEncounter.IsNone())
     {
         PickEncounter(NAME_None);

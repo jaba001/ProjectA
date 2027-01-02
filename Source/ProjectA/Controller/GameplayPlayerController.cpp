@@ -1102,6 +1102,8 @@ bool AGameplayPlayerController::UsesTownEventMenu(FGameplayTag TownTag) const
     {
         FGameplayTagContainer Tags;
         Tags.AddTag(RunTownLayout::GetHotSpringTownTag());
+        Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.DwarfMine")));
+        Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.GoblinJunk")));
         for (const TCHAR* Name : {TEXT("Town.Theme.Basic"), TEXT("Town.Theme.DesertOasis"), TEXT("Town.Theme.MagicSchool"), TEXT("Town.Theme.OrcTribe"), TEXT("Town.Theme.Capital")})
         {
             Tags.AddTag(FGameplayTag::RequestGameplayTag(FName(Name)));

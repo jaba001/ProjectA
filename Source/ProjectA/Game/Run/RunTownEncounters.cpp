@@ -8,6 +8,7 @@
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunMirageShop.h"
+#include "Game/Run/RunWorkshop.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
@@ -73,7 +74,8 @@ namespace
             LoadOptions(MoveTemp(OptionText));
             Encounters.RemoveAll([](const FEncounter& Entry)
             {
-                if (!Entry.Options.IsEmpty() || Entry.Mode == EMode::Mirage) return false;
+                if (!Entry.Options.IsEmpty() || Entry.Mode == EMode::Mirage
+                    || Entry.Mode == EMode::Exchange || Entry.Mode == EMode::Forge) return false;
                 UE_LOG(LogProjectA, Error, TEXT("마을 인카운터의 선택지가 없습니다. %s"), *Entry.Id.ToString());
                 return true;
             });
@@ -216,7 +218,8 @@ namespace
             }
             const TMap<FString, EMode> Modes =
             {
-                {TEXT("선택"), EMode::Choose}, {TEXT("뽑기"), EMode::Draw}, {TEXT("내기"), EMode::Wager}, {TEXT("신기루 상점"), EMode::Mirage}, {TEXT("샘물"), EMode::Spring}
+                {TEXT("선택"), EMode::Choose}, {TEXT("뽑기"), EMode::Draw}, {TEXT("내기"), EMode::Wager}, {TEXT("신기루 상점"), EMode::Mirage},
+                {TEXT("샘물"), EMode::Spring}, {TEXT("맞교환"), EMode::Exchange}, {TEXT("합성"), EMode::Forge}
             };
             const FGameplayTag Theme = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme"));
             const FGameplayTag Zone = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit"));
@@ -238,7 +241,7 @@ namespace
                     || !ParseChildren(Row[3], Zone, Zones)
                     || !ParseChildren(Row[4], TAG_TownEncounterTiming, Encounter.Timings)
                     || !ParseChildren(Row[5], Difficulty, Difficulties)
-                    || !ProjectACsv::ParseUnsignedInt(Row[8], Encounter.Uses) || Encounter.Uses < 1
+                    || !ProjectACsv::ParseUnsignedInt(Row[8], Encounter.Uses) || (Encounter.Uses < 1 && *Mode != EMode::Forge)
                     || !ProjectACsv::ParseUnsignedInt(Row[9], Encounter.RunUses)
                     || (FCString::Strcmp(Row[10], TEXT("본인")) != 0 && FCString::Strcmp(Row[10], TEXT("파티")) != 0 && FCString::Strcmp(Row[10], TEXT("두 명")) != 0)
                     || !ParseCondition(Row[12], Encounter.TargetQuery)
@@ -448,7 +451,8 @@ bool FRunTownEncounterCommand::operator==(const FRunTownEncounterCommand& Other)
 {
     return RequestId == Other.RequestId && EncounterId == Other.EncounterId && CharacterId == Other.CharacterId
         && TargetId == Other.TargetId && PartnerId == Other.PartnerId && Visit == Other.Visit
-        && OptionId == Other.OptionId && Wager == Other.Wager && ExpectedUses == Other.ExpectedUses;
+        && OptionId == Other.OptionId && Wager == Other.Wager && ExpectedUses == Other.ExpectedUses
+        && EquipmentRevision == Other.EquipmentRevision && WorkshopId == Other.WorkshopId && Materials == Other.Materials;
 }
 
 float RunTownEncounters::FEncounter::GetChance(const FOption& Option) const
@@ -671,7 +675,7 @@ bool RunTownEncounters::IsClosedByGroup(const FRunTownEncounterState& State, con
 int32 RunTownEncounters::GetRemaining(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit)
 {
     if (!CanAdvance(State, Encounter, CharacterId, Visit) || IsClosedByGroup(State, Encounter, CharacterId, Visit)) return 0;
-    int32 Remaining = Encounter.Uses - GetUses(State, Encounter, CharacterId, Visit);
+    int32 Remaining = (Encounter.Uses == 0 ? MAX_int32 : Encounter.Uses) - GetUses(State, Encounter, CharacterId, Visit);
     if (Encounter.RunUses > 0) Remaining = FMath::Min(Remaining, Encounter.RunUses - GetUses(State, Encounter, CharacterId, 0));
     return FMath::Max(0, Remaining);
 }
@@ -799,11 +803,35 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
         if (Story.Stage != Replayed.Stage || Story.Visit != Replayed.Visit
             || Story.LastChoice != Replayed.LastChoice || Story.Companion != Replayed.Companion) return false;
     }
+    TSet<FGuid> Consumed;
+    TSet<FGuid> Pending;
+    TMap<TTuple<FGuid, FName, int32>, int32> Orders;
     for (const FRunTownEncounterRecord& Record : State.Records)
     {
-        if (const FEncounter* Event = Find(Record.Request.EncounterId))
+        const auto& Order = Record.Request;
+        const FEncounter* Event = Find(Order.EncounterId);
+        if (Event)
         {
             if (!Event->StoryId.IsNone() && !StoryFor(State, Event->StoryId, Record.Request.CharacterId)) return false;
+            if (Event->Mode == EMode::Forge || Event->Mode == EMode::Exchange)
+            {
+                int32& Count = Orders.FindOrAdd(MakeTuple(Order.CharacterId, Order.EncounterId, Order.Visit));
+                if (Order.ExpectedUses != Count || (Event->Uses > 0 && Count >= Event->Uses)
+                    || Pending.Contains(Order.CharacterId)
+                    || !RunWorkshop::Validate(Save, Record, *Event, MakeUseStream(Save, Order))) return false;
+                ++Count;
+                if (RunWorkshop::IsPending(Record)) Pending.Add(Order.CharacterId);
+                for (const FGuid& Material : Order.Materials)
+                {
+                    if (!Material.IsValid() || Consumed.Contains(Material)) return false;
+                    Consumed.Add(Material);
+                }
+                if (Record.WorkshopClaim.RequestId.IsValid())
+                {
+                    if (Requests.Contains(Record.WorkshopClaim.RequestId)) return false;
+                    Requests.Add(Record.WorkshopClaim.RequestId);
+                }
+            }
             if (Event->Mode == EMode::Spring)
             {
                 const FOption* Choice = Event->FindOption(Record.OptionId);
@@ -814,6 +842,9 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
                 if (Record.RecoveryPercent != SpringRecoveryPercent(-Choice->Gold, Interval)) return false;
             }
         }
+        const bool bWorkshop = Event && (Event->Mode == EMode::Forge || Event->Mode == EMode::Exchange);
+        if (!bWorkshop && (!Order.Materials.IsEmpty() || !Record.WorkshopChoices.IsEmpty()
+            || Record.WorkshopClaim.RequestId.IsValid())) return false;
         bool bRepeated = false;
         Requests.Add(Record.Request.RequestId, &bRepeated);
         if (bRepeated || !Record.Request.RequestId.IsValid()
@@ -821,6 +852,13 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
             || !FMath::IsWithinInclusive(Record.Request.Visit, 1, CurrentVisit)
             || !FMath::IsWithinInclusive(Record.Roll, 0, DiceFaces)
             || !Exists(Record.Request.CharacterId)) return false;
+    }
+    if (!Consumed.IsEmpty())
+    {
+        for (const FRunPartyMember& Member : Save.Party)
+        {
+            for (const FRunItemDefinition& Item : Member.Items) if (Consumed.Contains(Item.ItemInstanceId)) return false;
+        }
     }
     OutError = FText::GetEmpty();
     return true;
@@ -863,12 +901,15 @@ bool URunStateSubsystem::UseTownEncounter(const FRunAccountId& AccountId, const 
     const FPersonalScope Personal(*this, Command.CharacterId);
     OutError = FText::FromString(TEXT("요청 정보를 확인할 수 없습니다."));
     if (!Command.RequestId.IsValid()) return false;
-    if (const FRunTownEncounterRecord* Done = TargetRun.TownEncounter.Records.FindByPredicate([&Command](const FRunTownEncounterRecord& Record) { return Record.Request.RequestId == Command.RequestId; }))
+    if (const FRunTownEncounterRecord* Done = TargetRun.TownEncounter.Records.FindByPredicate([&Command](const FRunTownEncounterRecord& Record)
+    {
+        return Record.Request.RequestId == Command.RequestId || Record.WorkshopClaim.RequestId == Command.RequestId;
+    }))
     {
         // The result is already saved, so the same request succeeds again without changing anything.
         // 결과를 이미 저장했으므로 같은 요청은 아무것도 바꾸지 않고 다시 성공합니다.
         const bool bOwned = PartyMembers.ContainsByPredicate([&](const FRunPartyMember& Member) { return Member.CharacterId == Command.CharacterId && Member.OwnerAccountId == AccountId; });
-        if (!bOwned || !(Done->Request == Command)) return false;
+        if (!bOwned || (!(Done->Request == Command) && !(Done->WorkshopClaim == Command))) return false;
         OutError = FText::GetEmpty();
         return true;
     }
@@ -908,6 +949,12 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
     if (Index == INDEX_NONE || Party[Index].OwnerAccountId != AccountId || Party[Index].CurrentHP == 0.f) return false;
     OutError = FText::FromString(TEXT("이 캐릭터는 필요한 조건을 갖추지 못했습니다."));
     if (!CanTarget(*Encounter, Party[Index])) return false;
+    if (Encounter->Mode == EMode::Forge || Encounter->Mode == EMode::Exchange)
+    {
+        return RunWorkshop::Apply(Save, Save.Party[Index], Command, Encounter->Mode == EMode::Forge, MakeUseStream(Save, Command), OutError);
+    }
+    if (!Command.Materials.IsEmpty() || Command.WorkshopId.IsValid()
+        || Command.EquipmentRevision != INDEX_NONE) return false;
     if (Encounter->Mode == EMode::Mirage) return RunMirageShop::Apply(Save, Save.Party[Index], Command, OutError);
 
     int32 PartnerIndex = INDEX_NONE;

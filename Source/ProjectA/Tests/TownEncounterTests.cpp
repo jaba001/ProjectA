@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Misc/Crc.h"
 #include "Combat/Round/CombatRoundTypes.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
@@ -27,6 +28,8 @@
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownShops.h"
 #include "Game/Run/RunWeaponOrders.h"
+#include "Game/Run/RunWeaponSkillRules.h"
+#include "Game/Run/RunWorkshop.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
 #include "Kismet/GameplayStatics.h"
 #include "Tests/RunRewardTestHelpers.h"
@@ -64,7 +67,7 @@ namespace
 
         // Play a real Run up to the visit whose seed leads to the requested town.
         // 요청한 마을로 이어지는 시드를 찾아 그 방문까지 실제 Run을 진행합니다.
-        bool Visit(const TCHAR* Theme, int32 VisitNumber)
+        bool Visit(const TCHAR* Theme, int32 VisitNumber, TFunction<bool(const URunSaveGame&)> AcceptSeed = {})
         {
             Run->PartyDefinition = LoadObject<UPartyDefinitionDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Parties/DA_VerticalSliceParty.DA_VerticalSliceParty"));
             if (!Run->PartyDefinition) return false;
@@ -85,9 +88,11 @@ namespace
             if (!Run->InitializeTargetRun(Party, Error)) return false;
             const bool bSeeded = Edit([&](URunSaveGame& Save)
             {
-                for (int32 Seed = 1; Seed <= 20000; ++Seed)
+                const int32 Attempts = AcceptSeed ? 5000000 : 20000;
+                for (int32 Seed = 1; Seed <= Attempts; ++Seed)
                 {
                     Save.TargetRun.EncounterSeed = Seed;
+                    if (AcceptSeed && !AcceptSeed(Save)) continue;
                     const FRunTownDefinition* Selected = RunTownLayout::SelectTown(Save.TargetRun, Combats);
                     if (!Selected || Selected->TownTag != Town) continue;
                     return UTargetRunDefinitionDataAsset::BuildOffers(Save.TargetRun, 0, 0, Save.EncounterProgress.Offers) && RunTownLayout::ApplyVisit(Save.TargetRun, 0, Save.EncounterProgress);
@@ -262,13 +267,15 @@ bool FTownEffectRulesTest::RunTest(const FString& Parameters)
         for (const RunTownEncounters::FEncounter* Encounter : RunTownEncounters::FindInTown(Town.TownTag))
         {
             ++Count;
-            if (Encounter->Mode == RunTownEncounters::EMode::Mirage) continue;
+            if (Encounter->Mode == RunTownEncounters::EMode::Mirage
+                || Encounter->Mode == RunTownEncounters::EMode::Exchange
+                || Encounter->Mode == RunTownEncounters::EMode::Forge) continue;
             float Chance = 0.f;
             for (const RunTownEncounters::FOption& Option : Encounter->Options) Chance += Encounter->GetChance(Option);
             TestEqual(Encounter->Name.ToString() + TEXT(" 확률 합계"), Chance, 1.f, 0.0001f);
         }
     }
-    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 28);
+    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 30);
     const RunTownEncounters::FEncounter* Mushroom = RunTownEncounters::Find(TEXT("Mushroom_Tasting"));
     const RunTownEncounters::FOption* Extreme = Mushroom ? Mushroom->FindOption(TEXT("Mushroom_Extreme")) : nullptr;
     TestTrue(TEXT("극한 5%와 중독 10"), Extreme && FMath::IsNearlyEqual(Mushroom->GetChance(*Extreme), 0.05f) && Extreme->Poison == 10);
@@ -885,6 +892,285 @@ bool FTownMirageShopTest::RunTest(const FString& Parameters)
     Corrupt->ItemShopState.MirageStocks.Reset();
     if (!FRunCheckpointStorage::Save(Corrupt.Get(), Town.Slot, Town.Error)) return false;
     TestFalse(TEXT("진열이 누락된 구매 기록 거부"), Town.Run->LoadStandaloneCheckpoint(Town.Error));
+    return true;
+}
+
+namespace
+{
+    // Pick a real visit that draws a choice, a masterpiece, a normal result and a second choice in order.
+    // 대성공, 걸작, 일반 성공, 대성공 순서로 추첨되는 실제 방문을 고릅니다.
+    bool MatchesForgeDraws(const URunSaveGame& Save)
+    {
+        const uint32 Owner = HashCombine(GetTypeHash(Save.Identity.RunId), GetTypeHash(Save.Party[0].CharacterId));
+        const auto Roll = [&](int32 Uses)
+        {
+            uint32 Seed = HashCombine(Owner, HashCombine(GetTypeHash(2), GetTypeHash(Uses)));
+            Seed = HashCombine(Seed, FCrc::StrCrc32(TEXT("dwarf_forge")));
+            FRandomStream Random(static_cast<int32>(HashCombine(Seed, GetTypeHash(Save.TargetRun.EncounterSeed))));
+            return Random.RandRange(0, 99);
+        };
+        return Roll(1) >= 95
+            && Roll(0) >= 95
+            && Roll(2) < 75
+            && FMath::IsWithinInclusive(Roll(3), 75, 94);
+    }
+
+    struct FWorkshopFixture : FTownEncounterFixture
+    {
+        TArray<FGuid> Copies[5];
+        FGuid OtherCopy;
+
+        // Use the frozen catalog and issue distinct copies of the same design, including a companion's copy.
+        // 고정 카탈로그에서 같은 기획의 서로 다른 사본을 만들고 동료에게도 한 개를 줍니다.
+        bool StockBag(bool bForge)
+        {
+            return Edit([&](URunSaveGame& Save)
+            {
+                FRandomStream Random(27);
+                const TCHAR* Grades[] = {TEXT("흰색"), TEXT("초록색"), TEXT("파란색"), TEXT("보라색"), TEXT("주황색")};
+                for (int32 Grade = 0; Grade < UE_ARRAY_COUNT(Grades); ++Grade)
+                {
+                    const FGameplayTag Rarity = RunItemShopCatalog::ResolveRarityTag(Grades[Grade]);
+                    const auto* Base = Save.ItemShopState.Catalog.FindByPredicate([Rarity](const FRunItemDefinition& Item)
+                    {
+                        return Item.CatalogRarityTag == Rarity && Item.Tags.HasTag(RunItemCatalog::GetCommonTag());
+                    });
+                    if (!Base) return false;
+                    const int32 Count = bForge ? (Grade == 1 ? 5 : 3) : 1;
+                    for (int32 Index = 0; Index < Count; ++Index)
+                    {
+                        FRunItemDefinition Copy;
+                        if (!RunWeaponSkillRules::Generate(*Base, Save.WeaponSkillRules, Random, Copy, Error)) return false;
+                        const bool bPaidWithHP = (Grade == 2 && Index == (bForge ? 1 : 0))
+                            || (Grade == 1 && Index == 4);
+                        if (bPaidWithHP) Copy = RunTownShops::MakePurchase(Copy, {0, 1});
+                        Copies[Grade].Add(Copy.ItemInstanceId);
+                        Save.Party[0].Items.Add(MoveTemp(Copy));
+                    }
+                    if (Grade == 2)
+                    {
+                        FRunItemDefinition& Other = Save.Party[1].Items.AddDefaulted_GetRef();
+                        if (!RunWeaponSkillRules::Generate(*Base, Save.WeaponSkillRules, Random, Other, Error)) return false;
+                        OtherCopy = Other.ItemInstanceId;
+                    }
+                }
+                return true;
+            });
+        }
+
+        int32 IndexOf(const FGuid& Id) const
+        {
+            return Member().Items.IndexOfByPredicate([Id](const FRunItemDefinition& Item) { return Item.ItemInstanceId == Id; });
+        }
+
+        FRunTownEncounterCommand Offer(const TArray<FGuid>& Ids) const
+        {
+            FRunTownEncounterCommand Request = Command();
+            Request.Materials = Ids;
+            Request.EquipmentRevision = Member().Equipment.Revision;
+            return Request;
+        }
+
+        bool Submit(const FRunTownEncounterCommand& Request)
+        {
+            return Run->UseTownEncounter(Member().OwnerAccountId, Request, Error);
+        }
+    };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownExchangeTest, "ProjectA.Run.TownEncounters.Workshop.Exchange", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownExchangeTest::RunTest(const FString& Parameters)
+{
+    FWorkshopFixture Town;
+    if (!TestTrue(TEXT("2구간 고블린 고물상 도착"), Town.Visit(TEXT("GoblinJunk"), 2) && Town.StockBag(false))) return false;
+    if (!TestTrue(TEXT("맞교환 사건이 열렸다"), Town.Encounter() && Town.Encounter()->Id == TEXT("Goblin_Exchange")
+        && Town.Encounter()->Mode == RunTownEncounters::EMode::Exchange)) return false;
+    const FRunPartyMember Before = Town.Member();
+    TestEqual(TEXT("등급 없는 장비"), RunWorkshop::Rank(FRunItemDefinition()), INDEX_NONE);
+    for (int32 Rank = 0; Rank < UE_ARRAY_COUNT(Town.Copies); ++Rank)
+    {
+        const int32 Index = Town.IndexOf(Town.Copies[Rank][0]);
+        if (!TestTrue(TEXT("생성한 장비를 가방에서 찾는다"), Before.Items.IsValidIndex(Index))) return false;
+        TestEqual(TEXT("흰색부터 주황색까지 등급 순서"), RunWorkshop::Rank(Before.Items[Index]), Rank);
+        TestEqual(TEXT("맞교환은 보라색까지"), RunWorkshop::CanOffer(Before, Index, false), Rank <= 3);
+        TestEqual(TEXT("합성은 파란색까지"), RunWorkshop::CanOffer(Before, Index, true), Rank <= 2);
+    }
+    const auto* Worn = Before.Items.FindByPredicate([&](const FRunItemDefinition& Item)
+    {
+        return !RunEquipmentRules::IsStartingOutfit(Item) && RunEquipmentRules::IsItemEquipped(Before, Town.IndexOf(Item.ItemInstanceId));
+    });
+    if (!TestNotNull(TEXT("착용 중인 시작 무기"), Worn)) return false;
+    TestFalse(TEXT("장착한 장비는 맞교환 목록에서 제외"), RunWorkshop::CanOffer(Before, Town.IndexOf(Worn->ItemInstanceId), false));
+    TestFalse(TEXT("착용 장비 거절"), Town.Submit(Town.Offer({Worn->ItemInstanceId})));
+    TestFalse(TEXT("동료 가방의 장비 거절"), Town.Submit(Town.Offer({Town.OtherCopy})));
+    TestFalse(TEXT("없는 장비 거절"), Town.Submit(Town.Offer({FGuid::NewGuid()})));
+    TestFalse(TEXT("주황색 장비 거절"), Town.Submit(Town.Offer(Town.Copies[4])));
+    TestFalse(TEXT("두 개를 동시에 맡길 수 없다"), Town.Submit(Town.Offer({Town.Copies[2][0], Town.Copies[1][0]})));
+    const FRunTownEncounterCommand First = Town.Offer(Town.Copies[2]);
+    FRunTownEncounterCommand Invalid = First;
+    ++Invalid.EquipmentRevision;
+    TestFalse(TEXT("다른 가방 버전 거절"), Town.Submit(Invalid));
+    FRunAccountId Stranger = Before.OwnerAccountId;
+    Stranger.Subject += TEXT("-other");
+    TestFalse(TEXT("본인만 맞교환할 수 있다"), Town.Run->UseTownEncounter(Stranger, First, Town.Error));
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장 실패 시 맞교환 취소"), Town.Submit(First));
+    FRunCheckpointStorage::ClearFailuresForTesting();
+    if (!TestTrue(TEXT("원본과 교환 기회 유지"), Town.Uses() == 0 && Town.Member().Equipment.Revision == Before.Equipment.Revision
+        && Town.IndexOf(First.Materials[0]) != INDEX_NONE)) return false;
+    FRunItemDefinition Material = Before.Items[Town.IndexOf(First.Materials[0])];
+    for (int32 Use = 1; Use <= 3; ++Use)
+    {
+        const auto Request = Use == 1 ? First : Town.Offer({Material.ItemInstanceId});
+        if (!TestTrue(TEXT("받은 장비를 다시 맡길 수 있다"), Town.Submit(Request))) return false;
+        const FRunItemDefinition Product = Town.Member().Items.Last();
+        TestTrue(TEXT("같은 등급의 다른 장비로 바꾸고 판매 제한 유지"), !RunItemShopCatalog::IsSameCatalogItem(Material, Product)
+            && RunWorkshop::Rank(Product) == 2 && Product.bSaleLocked
+            && Product.ItemInstanceId.IsValid() && Town.IndexOf(Material.ItemInstanceId) == INDEX_NONE);
+        TestTrue(TEXT("공통 또는 고물상 특산품"), RunItemShopCatalog::MatchesStockSource(Product, Town.Run->GetEncounterProgress().TownTag));
+        TestTrue(TEXT("가방 수량과 골드 유지"), Town.Member().Items.Num() == Before.Items.Num() && Town.Member().Gold == Before.Gold);
+        if (!TestTrue(TEXT("이어하기 후 같은 요청 재전송"), Town.Run->LoadStandaloneCheckpoint(Town.Error) && Town.Submit(Request))) return false;
+        TestTrue(TEXT("저장한 사본 한 개만 지급"), Town.Member().Items.Last().ItemInstanceId == Product.ItemInstanceId
+            && Town.Uses() == Use && Town.Guest().Item.ToString() == Product.DisplayName.ToString());
+        Invalid = Request;
+        Invalid.Materials = Town.Copies[1];
+        TestFalse(TEXT("같은 요청 ID로 재료 변경 거절"), Town.Submit(Invalid));
+        Material = Product;
+    }
+    TestFalse(TEXT("한 방문 네 번째 교환 거절"), Town.Submit(Town.Offer({Material.ItemInstanceId})));
+    TestEqual(TEXT("세 번으로 소진"), Town.View().Remaining, 0);
+    TStrongObjectPtr<URunSaveGame> Corrupt(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Town.Slot, Town.Error)));
+    if (!TestTrue(TEXT("정상 교환 기록 검증"), Corrupt && RunTownEncounters::Validate(*Corrupt, Town.Error))) return false;
+    auto& Records = Corrupt->TargetRun.TownEncounter.Records;
+    const int32 Initial = Records.IndexOfByPredicate([&](const FRunTownEncounterRecord& Record) { return Record.Request.RequestId == First.RequestId; });
+    const FGuid FinalId = Town.Guest().Request.RequestId;
+    const int32 Final = Records.IndexOfByPredicate([&](const FRunTownEncounterRecord& Record) { return Record.Request.RequestId == FinalId; });
+    if (Initial == INDEX_NONE || Final == INDEX_NONE) return false;
+    Records.Swap(Initial, Final);
+    TestFalse(TEXT("교환 회차 순서가 뒤집힌 저장 거절"), RunTownEncounters::Validate(*Corrupt, Town.Error));
+    Records.Swap(Initial, Final);
+    Records[Final].Request.Materials = First.Materials;
+    TestFalse(TEXT("서로 다른 교환에 같은 사본을 쓴 저장 거절"), RunTownEncounters::Validate(*Corrupt, Town.Error));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownForgeTest, "ProjectA.Run.TownEncounters.Workshop.Forge", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownForgeTest::RunTest(const FString& Parameters)
+{
+    FWorkshopFixture Town;
+    if (!TestTrue(TEXT("2구간 드워프 광산 도착"), Town.Visit(TEXT("DwarfMine"), 2, MatchesForgeDraws) && Town.StockBag(true))) return false;
+    if (!TestTrue(TEXT("장비 합성 사건이 열렸다"), Town.Encounter() && Town.Encounter()->Id == TEXT("Dwarf_Forge")
+        && Town.Encounter()->Mode == RunTownEncounters::EMode::Forge)) return false;
+    const int32 BagSize = Town.Member().Items.Num();
+    const int32 Gold = Town.Member().Gold;
+    const TArray<FGuid>& Blue = Town.Copies[2];
+    const TArray<FGuid>& Green = Town.Copies[1];
+    TestFalse(TEXT("합성 재료 두 개 거절"), Town.Submit(Town.Offer({Blue[0], Blue[1]})));
+    TestFalse(TEXT("같은 사본 중복 투입 거절"), Town.Submit(Town.Offer({Blue[0], Blue[1], Blue[0]})));
+    TestFalse(TEXT("다른 등급을 섞으면 거절"), Town.Submit(Town.Offer({Blue[0], Blue[1], Town.Copies[1][0]})));
+    TestFalse(TEXT("동료의 같은 장비를 넣으면 거절"), Town.Submit(Town.Offer({Blue[0], Blue[1], Town.OtherCopy})));
+    TestFalse(TEXT("보라색 합성 거절"), Town.Submit(Town.Offer(Town.Copies[3])));
+    TestFalse(TEXT("주황색 합성 거절"), Town.Submit(Town.Offer(Town.Copies[4])));
+    const auto First = Town.Offer({Blue[2], Blue[0], Blue[1]});
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장 실패 시 합성 취소"), Town.Submit(First));
+    FRunCheckpointStorage::ClearFailuresForTesting();
+    TestTrue(TEXT("재료 세 개와 합성 횟수 복원"), Town.Member().Items.Num() == BagSize && Town.Uses() == 0
+        && Town.Member().Equipment.Revision == First.EquipmentRevision);
+    if (!TestTrue(TEXT("같은 기획의 개별 사본 세 개로 대성공"), Town.Submit(First))) return false;
+    const FRunTownEncounterRecord Pending = Town.Guest();
+    if (!TestTrue(TEXT("대성공 후보 세 개를 저장하고 지급은 보류"), RunWorkshop::IsPending(Pending)
+        && Pending.WorkshopChoices.Num() == 3 && Town.Member().Items.Num() == BagSize - 3)) return false;
+    for (const FGuid& Id : First.Materials) TestEqual(TEXT("재료 사본 단위로 소모"), Town.IndexOf(Id), INDEX_NONE);
+    for (FName Id : Pending.WorkshopChoices)
+    {
+        const auto* Base = Town.Run->GetItemShopState().Catalog.FindByPredicate([Id](const FRunItemDefinition& Item) { return Item.ItemId == Id; });
+        TestTrue(TEXT("세 후보 모두 보라색의 공통 장비 또는 광산 특산품"), Base
+            && Base->CatalogRarityTag == RunItemShopCatalog::ResolveRarityTag(TEXT("보라색"))
+            && RunItemShopCatalog::MatchesStockSource(*Base, Town.Run->GetEncounterProgress().TownTag));
+    }
+    if (!TestTrue(TEXT("이어하기와 재전송 후에도 뽑은 순서 보존"), Town.Run->LoadStandaloneCheckpoint(Town.Error)
+        && Town.Submit(First) && Town.Guest().WorkshopChoices == Pending.WorkshopChoices
+        && Town.Uses() == 1 && RunWorkshop::IsPending(Town.Guest()))) return false;
+    TStrongObjectPtr<URunSaveGame> Corrupt(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Town.Slot, Town.Error)));
+    if (!TestTrue(TEXT("정상 대성공 기록 검증"), Corrupt && RunTownEncounters::Validate(*Corrupt, Town.Error))) return false;
+    auto* Receipt = Corrupt->TargetRun.TownEncounter.Records.FindByPredicate([&](const FRunTownEncounterRecord& Record) { return Record.Request.RequestId == First.RequestId; });
+    if (!Receipt || Receipt->WorkshopChoices.Num() != 3
+        || Receipt->Request.Materials.Num() != 3) return false;
+    Receipt->Request.Materials[1].Invalidate();
+    TestFalse(TEXT("재료 사본 ID가 비어 있는 저장 거절"), RunTownEncounters::Validate(*Corrupt, Town.Error));
+    Receipt->Request.Materials[1] = Receipt->Request.Materials[0];
+    TestFalse(TEXT("한 사본을 두 번 소모한 저장 거절"), RunTownEncounters::Validate(*Corrupt, Town.Error));
+    Receipt->Request.Materials[1] = Town.OtherCopy;
+    TestFalse(TEXT("소모 처리한 재료가 동료에게 남아 있는 저장 거절"), RunTownEncounters::Validate(*Corrupt, Town.Error));
+    Receipt->Request.Materials = First.Materials;
+    Receipt->WorkshopChoices.Pop();
+    TestFalse(TEXT("후보가 누락된 저장 거절"), RunTownEncounters::Validate(*Corrupt, Town.Error));
+    const auto Masterpiece = Town.Offer({Green[0], Green[1], Green[2]});
+    TestFalse(TEXT("미수령 결과를 새 합성으로 덮어쓸 수 없다"), Town.Submit(Masterpiece));
+    FRunTownEncounterCommand Claim = Town.Command();
+    Claim.WorkshopId = Pending.Request.RequestId;
+    Claim.OptionId = Pending.WorkshopChoices[2];
+    FRunTownEncounterCommand Invalid = Claim;
+    Invalid.WorkshopId = FGuid::NewGuid();
+    TestFalse(TEXT("다른 합성의 지급 요청 거절"), Town.Submit(Invalid));
+    Invalid = Claim;
+    Invalid.OptionId = TEXT("InvalidChoice");
+    TestFalse(TEXT("세 후보 밖의 장비 거절"), Town.Submit(Invalid));
+    Invalid = Claim;
+    Invalid.TargetId = Town.Member(1).CharacterId;
+    TestFalse(TEXT("수령인 바꿔치기 거절"), Town.Submit(Invalid));
+    FRunAccountId Stranger = Town.Member().OwnerAccountId;
+    Stranger.Subject += TEXT("-other");
+    TestFalse(TEXT("다른 사용자 수령 거절"), Town.Run->UseTownEncounter(Stranger, Claim, Town.Error));
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("선택 결과 저장 실패 시 지급 취소"), Town.Submit(Claim));
+    FRunCheckpointStorage::ClearFailuresForTesting();
+    TestTrue(TEXT("후보와 가방 상태 유지"), RunWorkshop::IsPending(Town.Guest()) && Town.Guest().WorkshopChoices == Pending.WorkshopChoices
+        && Town.Member().Items.Num() == BagSize - 3);
+    if (!TestTrue(TEXT("세 번째 후보 수령 후 재시작·재전송"), Town.Submit(Claim) && Town.Run->LoadStandaloneCheckpoint(Town.Error)
+        && Town.Submit(Claim))) return false;
+    const FRunItemDefinition Result = Town.Member().Items.Last();
+    TestTrue(TEXT("판매 제한 재료가 하나라도 있으면 선택한 결과에 승계"), Result.ItemId == Claim.OptionId
+        && Result.bSaleLocked && RunWorkshop::Rank(Result) == 3 && Town.Guest().Item.ToString() == Result.DisplayName.ToString());
+    TestTrue(TEXT("합성 한 번에 보상 한 번"), Town.Member().Items.Num() == BagSize - 2
+        && Town.Uses() == 1 && !RunWorkshop::IsPending(Town.Guest()));
+    TStrongObjectPtr<URunSaveGame> Claimed(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Town.Slot, Town.Error)));
+    if (!Claimed || Claimed->TargetRun.TownEncounter.Records.IsEmpty()) return false;
+    auto& Granted = Claimed->TargetRun.TownEncounter.Records.Last();
+    Granted.bWorkshopSaleLocked = false;
+    TestFalse(TEXT("재료와 다른 판매 제한 거절"), RunTownEncounters::Validate(*Claimed, Town.Error));
+    Granted = Pending;
+    TestFalse(TEXT("이미 지급한 후보를 미수령으로 바꾼 저장 거절"), RunTownEncounters::Validate(*Claimed, Town.Error));
+    Invalid = Claim;
+    Invalid.RequestId = FGuid::NewGuid();
+    TestFalse(TEXT("이미 받은 결과를 다른 요청으로 다시 받을 수 없다"), Town.Submit(Invalid));
+    TestFalse(TEXT("선택 전에 준비한 합성 요청은 가방이 달라져 거절"), Town.Submit(Masterpiece));
+    if (!TestTrue(TEXT("초록색 세 개로 걸작 합성"), Town.Submit(Town.Offer(Masterpiece.Materials)))) return false;
+    TestTrue(TEXT("걸작은 두 등급 높은 한 개를 바로 받고 판매 가능"), RunWorkshop::Rank(Town.Member().Items.Last()) == 3
+        && !Town.Member().Items.Last().bSaleLocked && !RunWorkshop::IsPending(Town.Guest()));
+    if (!TestTrue(TEXT("흰색 세 개로 일반 성공"), Town.Submit(Town.Offer(Town.Copies[0])))) return false;
+    TestTrue(TEXT("일반 성공은 한 등급 높은 한 개를 바로 받는다"), RunWorkshop::Rank(Town.Member().Items.Last()) == 1
+        && Town.Member().Items.Num() == BagSize - 6 && Town.Member().Gold == Gold);
+    const FGuid Crafted = Town.Member().Items.Last().ItemInstanceId;
+    if (!TestTrue(TEXT("합성 결과를 재료로 네 번째 무료 합성"), Town.Submit(Town.Offer({Green[3], Crafted, Green[4]}))
+        && Town.Uses() == 4 && Town.Member().Gold == Gold && Town.IndexOf(Crafted) == INDEX_NONE)) return false;
+    if (!TestTrue(TEXT("합성 결과를 재사용한 뒤 이어하기"), Town.Run->LoadStandaloneCheckpoint(Town.Error))) return false;
+    const FRunTownEncounterRecord Last = Town.Guest();
+    if (!TestTrue(TEXT("두 번째 대성공 선택 대기"), RunWorkshop::IsPending(Last) && Last.WorkshopChoices.Num() == 3)) return false;
+    TStrongObjectPtr<URunSaveGame> Duplicate(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Town.Slot, Town.Error)));
+    if (!TestTrue(TEXT("제작한 장비를 재료로 쓴 기록 검증"), Duplicate && RunTownEncounters::Validate(*Duplicate, Town.Error))) return false;
+    auto* Paid = Duplicate->TargetRun.TownEncounter.Records.FindByPredicate([&](const FRunTownEncounterRecord& Record) { return Record.Request.RequestId == First.RequestId; });
+    if (!Paid) return false;
+    Paid->WorkshopClaim = FRunTownEncounterCommand();
+    Paid->OptionId = Last.OptionId;
+    Paid->Item = FText::GetEmpty();
+    TestFalse(TEXT("한 사람이 두 대성공을 동시에 미수령한 저장 거절"), RunTownEncounters::Validate(*Duplicate, Town.Error));
+    if (!TestTrue(TEXT("선택 없이 출발한 뒤 이어하기"), Town.Run->LeaveRunEncounter() && Town.Run->LoadStandaloneCheckpoint(Town.Error))) return false;
+    TestTrue(TEXT("출발할 때 판매 제한이 있는 첫 후보를 한 번만 받는다"), Town.Member().Items.Last().ItemId == Last.WorkshopChoices[0]
+        && Town.Member().Items.Last().bSaleLocked && Town.Member().Items.Num() == BagSize - 8 && !RunWorkshop::IsPending(Town.Guest()));
     return true;
 }
 

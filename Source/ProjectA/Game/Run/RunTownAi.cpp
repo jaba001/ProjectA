@@ -303,6 +303,7 @@ private:
                 if (Encounter->bPartyTarget || Encounter->bPairTarget
                     || Encounter->Mode == EMode::Wager || Encounter->Mode == EMode::Mirage
                     || Encounter->Mode == EMode::Spring
+                    || Encounter->Mode == EMode::Exchange || Encounter->Mode == EMode::Forge
                     || Failed.Contains(Encounter->Id)
                     || GetRemaining(Save.TargetRun.TownEncounter, *Encounter, Member().CharacterId, Visit) < 1
                     || !MeetsTiming(*Encounter, Situation)

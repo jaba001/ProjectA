@@ -25,12 +25,14 @@
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunWeaponSkillRules.h"
+#include "Game/Run/RunWorkshop.h"
 #include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownBuilding.h"
 #include "GAS/CombatGameplayTags.h"
@@ -1021,8 +1023,41 @@ namespace WheatShopPIE
             return false;
         }
 
+        bool PrepareWorkshop(URunStateSubsystem* Run)
+        {
+            // Claim real white equipment in the isolated first town before travelling to the workshop.
+            // 격리한 첫 마을에서 실제 흰색 장비를 수령하고 공방으로 출발합니다.
+            const auto* Member = Run->GetPartyMembers().FindByPredicate([](const FRunPartyMember& Entry) { return Entry.bPlayerControlled; });
+            if (!Test->TestNotNull(TEXT("공방 재료를 받을 본인"), Member)) return false;
+            const int32 Before = Member->Items.Num();
+            const FRunAccountId Owner = Member->OwnerAccountId;
+            FRunTownServiceCommand Kit;
+            Kit.CharacterId = Member->CharacterId;
+            Kit.TownTag = RunTownLayout::GetBasicTownTag();
+            Kit.Visit = 1;
+            Kit.Service = ETownService::StarterKit;
+            FText Error;
+            if (!Test->TestTrue(TEXT("첫 마을 촌장의 지원 세트를 수령한다"), Run->UseTownService(Owner, Kit, Error))) return false;
+            Member = Run->GetPartyMembers().FindByPredicate([&Kit](const FRunPartyMember& Entry) { return Entry.CharacterId == Kit.CharacterId; });
+            if (!Test->TestTrue(TEXT("공방에 가져갈 여분 세 개를 받는다"), Member && Member->Items.Num() == Before + 3)) return false;
+            for (int32 Index = Before; Index < Member->Items.Num(); ++Index)
+            {
+                const FRunItemDefinition& Item = Member->Items[Index];
+                if (!Test->TestTrue(TEXT("공통 흰색 장비 세 개는 서로 다른 사본이다"), RunWorkshop::Rank(Item) == 0 && Item.Tags.HasTag(RunItemCatalog::GetCommonTag())
+                    && Item.ItemInstanceId.IsValid() && !WorkshopMaterials.Contains(Item.ItemInstanceId))) return false;
+                WorkshopMaterials.Add(Item.ItemInstanceId);
+            }
+            return true;
+        }
+
         bool ChooseEncounterTown(URunStateSubsystem* Run)
         {
+            if (!FParse::Param(FCommandLine::Get(), TEXT("ProjectATownShopReview")))
+            {
+                if (EncounterTown == FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.GoblinJunk"))) WorkshopEvent = TEXT("Goblin_Exchange");
+                if (EncounterTown == FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.DwarfMine"))) WorkshopEvent = TEXT("Dwarf_Forge");
+                if (!WorkshopEvent.IsNone() && !PrepareWorkshop(Run)) return false;
+            }
             // Only change the encounter seed in this test's new checkpoint, then travel through the normal town order.
             // 이번 테스트에서 생성한 저장의 인카운터 시드만 변경하고 일반 마을 순서대로 이동합니다.
             FText Error;
@@ -1049,6 +1084,80 @@ namespace WheatShopPIE
             const UVerticalBox* List = Cast<UVerticalBox>(Screen->GetWidgetFromName(TEXT("OptionList")));
             UTownEncounterOption* Row = List ? Cast<UTownEncounterOption>(List->GetChildAt(Index)) : nullptr;
             return Click(Row, TEXT("Button_Option"));
+        }
+
+        bool PickWorkshopMaterials(UTownEncounterWidget* Screen, const FGameplayViewState& View, bool bForge)
+        {
+            const FRunPartyMember* Guest = View.FindCreatedMember(BathGuest);
+            if (!Test->TestNotNull(TEXT("광장 공방 이용자"), Guest)) return false;
+            WorkshopMaterials.SetNum(bForge ? 3 : 1);
+            int32 Row = 0;
+            int32 Picked = 0;
+            for (int32 Index = 0; Index < Guest->Items.Num(); ++Index)
+            {
+                const FGuid Id = Guest->Items[Index].ItemInstanceId;
+                WorkshopInventory.Add(Id);
+                if (!RunWorkshop::CanOffer(*Guest, Index, bForge)) continue;
+                if (WorkshopMaterials.Contains(Id))
+                {
+                    if (!PickEncounterRow(Screen, Row)) return false;
+                    ++Picked;
+                }
+                ++Row;
+            }
+            if (!Test->TestEqual(TEXT("지원 장비를 재료 행에서 직접 고른다"), Picked, WorkshopMaterials.Num())) return false;
+            const auto* Summary = Cast<UTextBlock>(Screen->GetWidgetFromName(TEXT("StatHealth")));
+            return Test->TestTrue(TEXT("사라질 장비 개수가 표시된다"), RunEncounterPIE::IsWidgetVisible(Summary) && Summary->GetText().ToString().Contains(bForge ? TEXT("3 / 3") : TEXT("1 / 1")));
+        }
+
+        bool CheckWorkshopResult(UTownEncounterWidget* Screen, const FGameplayViewState& View, bool bForge, bool& bPending)
+        {
+            FText Error;
+            TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
+            if (!Test->TestTrue(TEXT("공방 이용 직후 검증 전용 저장 확인"), Saved.IsValid() && Saved->Identity.RunId == RunId)) return false;
+            const auto Match = [this](const auto& Entry) { return Entry.CharacterId == BathGuest; };
+            const auto* Buyer = View.ResourceViews.FindByPredicate(Match);
+            const auto* State = Buyer ? Buyer->Encounters.FindByPredicate([this](const FRunTownEncounterView& Entry) { return Entry.EncounterId == WorkshopEvent; }) : nullptr;
+            const FRunPartyMember* Stored = Saved->Party.FindByPredicate(Match);
+            const auto* Receipt = Saved->TargetRun.TownEncounter.Records.FindByPredicate([this](const FRunTownEncounterRecord& Record)
+            {
+                return Record.Request.CharacterId == BathGuest && Record.Request.EncounterId == WorkshopEvent;
+            });
+            if (!Test->TestTrue(TEXT("고른 장비만 한 번 맡겼다"), State && Stored && Receipt
+                && State->Uses == 1 && State->Last.Request.RequestId == Receipt->Request.RequestId
+                && Receipt->Request.Materials == WorkshopMaterials)) return false;
+            if (!Test->TestTrue(TEXT("교환은 두 번 남고 합성은 계속 이용할 수 있다"), bForge ? State->Remaining > 0 : State->Remaining == 2)) return false;
+            bPending = RunWorkshop::IsPending(*Receipt);
+            if (!Test->TestEqual(TEXT("지급 대기 중에는 재료만 소모한다"), Stored->Items.Num(), WorkshopInventory.Num() - WorkshopMaterials.Num() + (bPending ? 0 : 1))) return false;
+            for (const FGuid& Id : WorkshopInventory)
+            {
+                const bool bKept = Stored->Items.ContainsByPredicate([Id](const FRunItemDefinition& Item) { return Item.ItemInstanceId == Id; });
+                if (!Test->TestEqual(TEXT("선택한 사본만 사라지고 다른 장비는 남는다"), bKept, !WorkshopMaterials.Contains(Id))) return false;
+            }
+            if (bPending)
+            {
+                const auto* List = Cast<UVerticalBox>(Screen->GetWidgetFromName(TEXT("OptionList")));
+                if (!Test->TestNotNull(TEXT("합성 결과 후보 목록"), List)) return false;
+                int32 VisibleRows = 0;
+                for (int32 Index = 0; Index < List->GetChildrenCount(); ++Index) if (RunEncounterPIE::IsWidgetVisible(List->GetChildAt(Index))) ++VisibleRows;
+                if (!Test->TestTrue(TEXT("합성 대성공이면 저장된 세 후보를 제시한다"), bForge && WorkshopChoices.IsEmpty()
+                    && VisibleRows == 3 && Receipt->Item.IsEmpty()
+                    && Receipt->WorkshopChoices == State->Last.WorkshopChoices)) return false;
+                WorkshopChoices = Receipt->WorkshopChoices;
+                return Capture(Screen->GetWorld(), TEXT("03_Choices")) && PickEncounterRow(Screen, 1)
+                    && Click(Screen, TEXT("Button_Use")) && Click(Screen, TEXT("Button_Use"));
+            }
+            if (WorkshopChoices.IsEmpty() && !Test->TestEqual(TEXT("즉시 지급은 후보 한 개"), Receipt->WorkshopChoices.Num(), 1)) return false;
+            if (!WorkshopChoices.IsEmpty()
+                && !Test->TestTrue(TEXT("고정 후보 중 두 번째 장비가 지급된다"), Receipt->WorkshopChoices == WorkshopChoices
+                    && Receipt->WorkshopClaim.OptionId == WorkshopChoices[1] && Receipt->OptionId == WorkshopChoices[1])) return false;
+            const auto* Reward = Stored->Items.FindByPredicate([this](const FRunItemDefinition& Item) { return !WorkshopInventory.Contains(Item.ItemInstanceId); });
+            const auto* Result = Cast<UTextBlock>(Screen->GetWidgetFromName(TEXT("EncounterResult")));
+            if (!Test->TestTrue(TEXT("저장된 보상과 화면의 지급 결과가 일치한다"), Reward && Reward->ItemInstanceId.IsValid()
+                && Reward->ItemId == Receipt->OptionId && Reward->DisplayName.EqualTo(Receipt->Item)
+                && RunEncounterPIE::IsWidgetVisible(Result) && Result->GetText().ToString().Contains(Receipt->Item.ToString()))) return false;
+            return Test->TestTrue(TEXT("합성은 등급 상승, 교환은 같은 등급의 다른 장비"), bForge ? RunWorkshop::Rank(*Reward) > 0
+                : RunWorkshop::Rank(*Reward) == 0 && !Receipt->WorkshopInputs.Contains(Reward->ItemId));
         }
 
         bool CheckSpringMenu(UTownEncounterWidget* Screen, const RunTownEncounters::FEncounter& Encounter)
@@ -1191,10 +1300,14 @@ namespace WheatShopPIE
             const FGameplayViewState View = Controller->GetCurrentViewState();
             const auto& Encounters = View.TownEncounters;
             const bool bSpring = RunTownServices::IsHotSpring(EncounterTown);
+            const bool bWorkshop = !WorkshopEvent.IsNone();
+            const bool bForge = WorkshopEvent == TEXT("Dwarf_Forge");
+            const int32 EventIndex = bWorkshop ? Encounters.IndexOfByKey(WorkshopEvent) : 0;
+            if (bWorkshop && !Test->TestTrue(TEXT("목표 마을에 공방 사건이 등장한다"), EventIndex != INDEX_NONE)) return End();
             if (bSpring
                 && !Test->TestTrue(TEXT("온천 마을 메뉴의 단독 사건은 회복의 샘물"), Encounters.Num() == 1 && Encounters[0] == TEXT("Snow_Spring"))) return End();
             if (Encounters.IsEmpty()) return VisitTownShop(Controller, Run);
-            const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::Find(Encounters[0]);
+            const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::Find(Encounters[EventIndex]);
             if (!Test->TestNotNull(TEXT("실제 방문에 등장한 사건의 정의"), Encounter)) return End();
             const bool bMenu = Controller->UsesTownEventMenu(EncounterTown);
             const FGuid Id = Controller->GetInventoryCharacterId(View);
@@ -1205,6 +1318,9 @@ namespace WheatShopPIE
             {
                 if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
                 if (bSpring && !Test->TestTrue(TEXT("온천은 광장 사건 메뉴로 진입한다"), bMenu)) return End();
+                if (bWorkshop && !Test->TestTrue(TEXT("광장 사건 메뉴에서 합성 또는 교환을 연다"), bMenu
+                    && Encounter->Mode == (bForge ? RunTownEncounters::EMode::Forge : RunTownEncounters::EMode::Exchange))) return End();
+                if (bWorkshop && !Test->TestTrue(TEXT("교환은 방문당 세 번, 합성은 횟수 제한 없음"), Encounter->Uses == (bForge ? 0 : 3) && Encounter->RunUses == 0)) return End();
                 if (!Capture(World, TEXT("01_Town"))) return End();
                 if (bMenu)
                 {
@@ -1228,9 +1344,14 @@ namespace WheatShopPIE
                 if (Encounters.Num() > 1)
                 {
                     if (!CheckSpeech(Screen, RunTownEncounters::GetDialogue(EncounterTown, RunTownEncounters::EDialogueScene::EncounterList, false))) return End();
-                    if (!PickEncounterRow(Screen, 0) || !Capture(World, TEXT("02_Picked"))) return End();
+                    if (!PickEncounterRow(Screen, EventIndex) || !Capture(World, TEXT("02_Picked"))) return End();
                 }
                 if (!CheckSpeech(Screen, RunTownEncounters::GetDialogue(EncounterTown, RunTownEncounters::EDialogueScene::EncounterDetail, false, Encounter->Id))) return End();
+                if (bWorkshop)
+                {
+                    if (!PickWorkshopMaterials(Screen, View, bForge)) return End();
+                    break;
+                }
                 if (bSpring)
                 {
                     if (!CheckSpringMenu(Screen, *Encounter) || !Capture(World, TEXT("02_SpringFull"))
@@ -1262,7 +1383,7 @@ namespace WheatShopPIE
                     if (!PickEncounterRow(Screen, 0)) return End();
                 }
                 if (!Capture(World, TEXT("03_Selected")) || !Click(Screen, TEXT("Button_Use"))) return End();
-                if (!Encounter->ConfirmLabel.IsEmpty())
+                if (bWorkshop || !Encounter->ConfirmLabel.IsEmpty())
                 {
                     if (!Test->TestEqual(TEXT("되돌릴 수 없는 선택은 한 번 더 확인"), RunTownEncounters::GetUses(Run->GetTargetRunState().TownEncounter, *Encounter, Id, 0), 0)) return End();
                     if (!Click(Screen, TEXT("Button_Use"))) return End();
@@ -1271,6 +1392,12 @@ namespace WheatShopPIE
             case 3:
                 if (Controller->IsTownServicePending() || !Ready(Controller, Screen)) return false;
                 if (bSpring && !CheckSpringResult(Screen, View)) return End();
+                if (bWorkshop)
+                {
+                    bool bPending = false;
+                    if (!CheckWorkshopResult(Screen, View, bForge, bPending)) return End();
+                    if (bPending) return Advance(EStep::Encounter);
+                }
                 if (!Test->TestEqual(TEXT("한 번 이용"), RunTownEncounters::GetUses(Run->GetTargetRunState().TownEncounter, *Encounter, Id, 0), 1) || !Capture(World, TEXT("04_Result")) || !Click(Screen, TEXT("Button_Leave"))) return End();
                 // The first press returns to the list when the place holds several encounters.
                 // 한 장소에 인카운터가 여럿이면 첫 번째 클릭은 목록으로 돌아갑니다.
@@ -1286,6 +1413,11 @@ namespace WheatShopPIE
             case 4:
                 if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
                 if (!Test->TestFalse(TEXT("전경으로 복귀"), Controller->IsVisitingTownInn())) return End();
+                if (bWorkshop)
+                {
+                    Test->TestFalse(TEXT("공방을 닫으면 광장으로 돌아간다"), Controller->IsVisitingTownEncounter());
+                    return End();
+                }
                 Controller->RequestToggleInventory();
                 break;
             case 5:
@@ -1763,6 +1895,10 @@ namespace WheatShopPIE
         FString Output;
         bool bHotSpring;
         FGameplayTag EncounterTown;
+        FName WorkshopEvent;
+        TArray<FGuid> WorkshopMaterials;
+        TArray<FGuid> WorkshopInventory;
+        TArray<FName> WorkshopChoices;
         int32 EncounterPhase = 0;
         bool bEncounterCombatCaptured = false;
         bool bEncounterBattleCaptured = false;

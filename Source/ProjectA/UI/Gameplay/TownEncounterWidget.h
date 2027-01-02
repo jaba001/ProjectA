@@ -50,6 +50,8 @@ private:
     // 한 장소에 있는 여러 인카운터 중 하나를 고르는 목록입니다.
     void ShowEncounterList(const FGameplayViewState& View, const FRunShopBuyerView& Resources, const FRunPartyMember& Guest);
     void ShowMirage(const FGameplayViewState& View, const FRunPartyMember& Guest, const FRunTownEncounterView& State, bool bCanUse, bool bWaiting);
+    void ShowWorkshop(const FGameplayViewState& View, const FRunPartyMember& Guest, const FRunTownEncounterView& State, const RunTownEncounters::FEncounter& Encounter, bool bCanUse, bool bWaiting);
+    void PickMaterial(FGuid ItemId, bool bForge);
     // The chief's one-time starter kit, talked about and received in the same screen.
     // 촌장과 대화하며 한 번만 받는 초보자 지원 세트를 같은 화면에 표시합니다.
     void ShowVillageChief(const FGameplayViewState& View, const FRunPartyMember& Guest, bool bCanUse);
@@ -73,6 +75,11 @@ private:
     int32 Balanced = 0;
     int32 DisplayedUses = 0;
     bool bConfirming = false;
+    TArray<FGuid> SelectedMaterials;
+    FGuid WorkshopOwner;
+    FGuid PendingWorkshop;
+    int32 WorkshopRevision = INDEX_NONE;
+    int32 WorkshopVisit = INDEX_NONE;
 
     UFUNCTION()
     void Use();

@@ -56,6 +56,15 @@ struct PROJECTA_API FRunTownEncounterCommand
     UPROPERTY(SaveGame)
     int32 ExpectedUses = 0;
 
+    UPROPERTY(SaveGame)
+    TArray<FGuid> Materials;
+
+    UPROPERTY(SaveGame)
+    int32 EquipmentRevision = INDEX_NONE;
+
+    UPROPERTY(SaveGame)
+    FGuid WorkshopId;
+
     bool operator==(const FRunTownEncounterCommand& Other) const;
 };
 
@@ -87,6 +96,21 @@ struct PROJECTA_API FRunTownEncounterRecord
 
     UPROPERTY(SaveGame)
     FText Item;
+
+    UPROPERTY(SaveGame)
+    TArray<FName> WorkshopInputs;
+
+    UPROPERTY(SaveGame)
+    TArray<FName> WorkshopChoices;
+
+    UPROPERTY(SaveGame)
+    uint8 WorkshopLockedInputs = 0;
+
+    UPROPERTY(SaveGame)
+    bool bWorkshopSaleLocked = false;
+
+    UPROPERTY(SaveGame)
+    FRunTownEncounterCommand WorkshopClaim;
 };
 
 USTRUCT()
@@ -197,7 +221,9 @@ namespace RunTownEncounters
         Draw,
         Wager,
         Mirage,
-        Spring
+        Spring,
+        Exchange,
+        Forge
     };
 
     struct FOption

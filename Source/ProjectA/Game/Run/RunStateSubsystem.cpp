@@ -23,6 +23,7 @@
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownEncounters.h"
+#include "Game/Run/RunWorkshop.h"
 #include "Game/Town/TownThemeDataAsset.h"
 #include "Combat/Checkpoint/CombatCheckpointLibrary.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
@@ -1898,6 +1899,7 @@ bool URunStateSubsystem::SkipQuest(bool bTimeUp)
     TArray<FRunCompanionReport> Reports;
     if (bInTown)
     {
+        if (!RunWorkshop::FinishOrders(*Save, SaveError)) return false;
         ActTownCompanions(*Save, Reports);
         Progress.bCompleted = true;
         Save->TargetRun.CompletedEncounterChoices.Add(Progress.TownId);
@@ -2027,6 +2029,7 @@ bool URunStateSubsystem::LeaveTownBuilding()
     // Companions finish their own business before the opponent is matched, so a mirrored party copies their final gear.
     // 동료가 볼일을 마친 뒤 상대를 배정하므로 복제 상대도 동료의 최종 장비를 갖춥니다.
     TArray<FRunCompanionReport> Reports;
+    if (!RunWorkshop::FinishOrders(*Save, SaveError)) return false;
     ActTownCompanions(*Save, Reports);
     // Departure completes the visit and keeps the stock, so coming back to this town cannot reroll its shops.
     // 출발하면 방문을 완료하고 진열은 보관해 이 마을로 돌아와도 상점을 다시 뽑지 못하게 합니다.
