@@ -37,6 +37,9 @@ struct FCombatReportCredit
     // Relative size of this part; the effect is divided in the ratio of the weights.
     // 이 몫의 상대 크기이며 효과를 가중치 비율로 나눕니다.
     float Weight = 0.f;
+
+    bool Counts() const { return FMath::IsFinite(Weight) && Weight > 0.f; }
+    static int32 LargestIndex(TConstArrayView<FCombatReportCredit> Credits);
 };
 
 // Report-only description of an effect; it never changes how the effect is applied.

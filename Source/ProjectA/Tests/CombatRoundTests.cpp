@@ -3659,14 +3659,37 @@ bool FCombatTownConstraintsTest::RunTest(const FString& Parameters)
     const FVector Center = Fixture.Enemies[0]->GetActorLocation();
     Fixture.Enemies[1]->SetActorLocation(Center + FVector(0.0, 290.0, 0.0));
     Fixture.Enemies[2]->SetActorLocation(Center + FVector(0.0, 630.0, 0.0));
-    Fall(Fixture.Enemies[0]);
-    Round->RecordTownKill(A, StarIndex);
+    // Let the second caster add the smaller stack last. The report and the firework must agree on the kill.
+    // 두 번째 시전자가 작은 몫을 마지막에 더합니다. 전투 기록과 폭죽이 같은 유닛의 처치로 판정해야 합니다.
+    const int32 Other = IndexOf(Fixture.Humans[1]);
+    const auto Stack = [&](int32 Target, int32 Caster, FGameplayTag Status, int32 Amount)
+    {
+        FCombatRoundSkill Hit;
+        FCombatStatusApplication& Application = Hit.StatusApplications.AddDefaulted_GetRef();
+        Application.Status = Status;
+        Application.Value = Amount;
+        Round->ApplyStatusesFromHit(Target, Hit, Caster);
+    };
+    const auto KillByStatus = [&](int32 Target, FGameplayTag Status, int32 Kills)
+    {
+        Round->View.Units[Target].Unit->GetAttributeSet()->SetHP(5.f);
+        Stack(Target, StarIndex, Status, 6);
+        Stack(Target, Other, Status, 4);
+        Round->ApplyRoundEndStatuses();
+        if (!TestFalse(TEXT("중첩 피해로 사망"), Round->View.Units[Target].Unit->IsUnitAlive())) return false;
+        if (!TestTrue(TEXT("처치 집계 확인"), Round->CombatReport.Totals().IsValidIndex(FMath::Max(StarIndex, Other)))) return false;
+        TestEqual(TEXT("가장 큰 몫의 주인공에게 처치 기록"), Round->CombatReport.Totals()[StarIndex].Kills, Kills);
+        TestEqual(TEXT("마지막 시전자는 처치 중복 없음"), Round->CombatReport.Totals()[Other].Kills, 0);
+        return TestEqual(TEXT("폭죽도 가장 큰 몫의 주인공이 발동"), Round->TownStates[Target].Killer, StarIndex);
+    };
+    Stack(A, Other, ProjectACombatTags::Status_Poisoned, 20);
+    if (!KillByStatus(A, ProjectACombatTags::Status_Burning, 1)) return false;
+    TestTrue(TEXT("먼저 처리된 화상으로 사망하면 남은 중독도 제거"), Round->View.Units[A].Statuses.IsEmpty());
     Round->ResolveTownDeaths();
     TestEqual(TEXT("폭죽은 3m 안에 50% 피해"), 10000.f - Fixture.Enemies[1]->GetAttributeSet()->GetHP(), Strongest * 0.5f, 0.05f);
     TestEqual(TEXT("3m 밖은 맞지 않는다"), Fixture.Enemies[2]->GetAttributeSet()->GetHP(), 10000.f);
-    Fall(Fixture.Enemies[1]);
-    Round->RecordTownKill(B, StarIndex);
     Round->SimulationTime += 5.0;
+    if (!KillByStatus(B, ProjectACombatTags::Status_Poisoned, 2)) return false;
     Round->ResolveTownDeaths();
     TestEqual(TEXT("5초 안의 연속 처치는 반경 3.5m와 75% 피해"), 10000.f - Fixture.Enemies[2]->GetAttributeSet()->GetHP(), Strongest * 0.75f, 0.05f);
     Fall(Star);

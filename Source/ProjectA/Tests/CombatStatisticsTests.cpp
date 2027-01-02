@@ -364,10 +364,10 @@ bool FCombatStatisticsAttributionTest::RunTest(const FString& Parameters)
     Coordinator->bAutoBattle = true;
     Coordinator->View.Phase = ECombatRoundPhase::Resolving;
     Coordinator->View.CombatId = FGuid::NewGuid();
-    // Units 1 and 2 are allies, 3 and 4 enemies; the report index is the unit id minus one.
-    // 유닛 1·2는 아군, 3·4는 적이며 기록 번호는 유닛 ID에서 1을 뺀 값입니다.
+    // Units 1 and 2 are allies, 3 through 8 are enemies. Each report index is the unit id minus one.
+    // 유닛 1·2는 아군, 3~8은 적이며 기록 번호는 유닛 ID에서 1을 뺀 값입니다.
     TArray<APlayerUnit*> Units;
-    for (int32 Index = 0; Index < 4; ++Index)
+    for (int32 Index = 0; Index < 8; ++Index)
     {
         FActorSpawnParameters Spawn;
         Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -458,11 +458,56 @@ bool FCombatStatisticsAttributionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("줄인 체력을 큰 몫에 나눈다"), Report.Totals()[1].Dealt, Larger.Dealt + 6.f);
     TestEqual(TEXT("줄인 체력을 작은 몫에 나눈다"), Report.Totals()[0].Dealt, Smaller.Dealt + 2.f);
     TestTrue(TEXT("처치는 큰 몫의 유닛이 가져간다"), Report.Totals()[1].Kills == Larger.Kills + 1 && Report.Totals()[0].Kills == Smaller.Kills);
+    TestEqual(TEXT("화상 처치 효과도 큰 몫을 가진 유닛의 인덱스 사용"), Coordinator->TownStates[3].Killer, 1);
+
+    // Exercise the bleed hit after its consumption and three simultaneous lethal ticks. Each target has only 5 HP left.
+    // 출혈 소모 후 타격과 같은 시점에 쓰러지는 세 대상의 지속 피해를 확인합니다. 남은 HP는 각각 5입니다.
+    const TArray<FCombatReportTotals> Before = Report.Totals();
+    for (int32 Index = 4; Index < Units.Num(); ++Index) Units[Index]->GetAttributeSet()->SetHP(5.f);
+    const auto Stack = [&](int32 Index, FGameplayTag Tag, int32 Amount, int32 CasterId)
+    {
+        CombatStatusRules::AddValueStatus(Coordinator->View.Units[Index].Statuses, Tag, Amount, Coordinator->StatusTuning, CasterId);
+    };
+    const FGameplayTag Bleed = ProjectACombatTags::Status_Bleeding;
+    Stack(4, Bleed, 6, 1);
+    Stack(4, Bleed, 4, 2);
+    auto& Bleeding = Coordinator->View.Units[4].Statuses;
+    const CombatStatusRules::FShares Credits = CombatStatusRules::GetShares(Bleeding, Bleed);
+    CombatStatusRules::Remove(Bleeding, Bleed);
+    CombatStatusRules::KeepValueStatus(Bleeding, Bleed, 9, Coordinator->StatusTuning, Credits);
+    Coordinator->ApplyStatusDamage(4, nullptr, Bleed, 10.f, nullptr, nullptr, ECombatReportOrigin::Status, Credits);
+    TestEqual(TEXT("출혈 처치자는 첫 번째 시전자"), Coordinator->TownStates[4].Killer, 0);
+
+    // A stale burn owner cannot take an unattributed kill. An unknown largest share cannot pass its kill to a smaller known one.
+    // 지난 화상 부여자가 무귀속 처치를 가져가거나 가장 큰 무귀속 몫의 처치가 작은 몫의 유닛에게 넘어가면 안 됩니다.
+    Coordinator->Passives[5].BurnSource = 2;
+    Stack(5, ProjectACombatTags::Status_Burning, 10, CombatStatusRules::KeepApplier);
+    Stack(6, ProjectACombatTags::Status_Poisoned, 6, CombatStatusRules::UnknownApplier);
+    Stack(6, ProjectACombatTags::Status_Poisoned, 4, 2);
+    Stack(7, ProjectACombatTags::Status_Burning, 5, 2);
+    Stack(7, ProjectACombatTags::Status_Burning, 5, 1);
+    Coordinator->ApplyRoundEndStatuses();
+    TestEqual(TEXT("화상 출처가 없으면 처치자 없음"), Coordinator->TownStates[5].Killer, static_cast<int32>(INDEX_NONE));
+    TestEqual(TEXT("무귀속 몫이 더 큰 중독은 처치자 없음"), Coordinator->TownStates[6].Killer, static_cast<int32>(INDEX_NONE));
+    TestEqual(TEXT("동률은 먼저 건 시전자가 처치"), Coordinator->TownStates[7].Killer, 1);
+    const TArray<FCombatReportTotals> After = Report.Totals();
+    for (int32 Index = 4; Index < Units.Num(); ++Index)
+    {
+        TestFalse(TEXT("남은 HP를 소진해 사망"), Units[Index]->IsUnitAlive());
+        TestEqual(TEXT("잔여 HP만큼 받은 피해"), After[Index].Taken, 5.f);
+    }
+    TestEqual(TEXT("출혈 3과 동률 화상 2.5"), After[0].Dealt - Before[0].Dealt, 5.5f);
+    TestEqual(TEXT("출혈 2와 중독 2와 동률 화상 2.5"), After[1].Dealt - Before[1].Dealt, 6.5f);
+    TestEqual(TEXT("첫 번째 시전자의 출혈 처치 한 번"), After[0].Kills - Before[0].Kills, 1);
+    TestEqual(TEXT("두 번째 시전자의 동률 처치 한 번"), After[1].Kills - Before[1].Kills, 1);
+    CombatStats::Unattributed(Report, Environment, Status);
+    TestEqual(TEXT("주인 없는 화상 5와 중독 3"), Status, 8.f);
+    TestEqual(TEXT("무귀속 상태와 탈진 분리"), Environment, 9.f);
 
     // The live meter reads the same totals the result will show.
     // 실시간 미터는 결과 화면이 보여 줄 합계와 같은 값을 읽습니다.
     Coordinator->PublishLiveReport();
-    TestEqual(TEXT("실시간 유닛 수"), Coordinator->GetLiveUnits().Num(), 4);
+    TestEqual(TEXT("실시간 유닛 수"), Coordinator->GetLiveUnits().Num(), Units.Num());
     TestTrue(TEXT("실시간 합계와 최종 합계 일치"), SameTotals(Coordinator->GetLiveTotals(), Report.Totals()));
     TestTrue(TEXT("누적 합계와 다시 더한 합계 일치"), SameTotals(Report.Totals(), Report.RebuildTotals()));
     const int32 Published = Coordinator->PublishedReportEvents;

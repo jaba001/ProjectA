@@ -58,20 +58,30 @@ void FCombatReport::Record(int32 Source, int32 Target, const FString& Action, EC
     Events.Add(Event);
 }
 
-void FCombatReport::RecordShared(TConstArrayView<FCombatReportCredit> Credits, int32 Target, const FString& Action, ECombatReportKind Kind, const FCombatReportEvent& Event, ECombatReportOrigin Origin, FName OriginId)
+int32 FCombatReportCredit::LargestIndex(TConstArrayView<FCombatReportCredit> Credits)
 {
-    const auto Counts = [](const FCombatReportCredit& Credit) { return FMath::IsFinite(Credit.Weight) && Credit.Weight > 0.f; };
-    float Total = 0.f;
-    int32 Last = INDEX_NONE;
     int32 Largest = INDEX_NONE;
     for (int32 Index = 0; Index < Credits.Num(); ++Index)
     {
-        if (!Counts(Credits[Index])) continue;
-        Total += Credits[Index].Weight;
-        Last = Index;
+        if (!Credits[Index].Counts()) continue;
         // The earliest of equal parts stays the largest.
         // 몫이 같으면 먼저 건 쪽을 가장 큰 몫으로 둡니다.
         if (Largest == INDEX_NONE || Credits[Index].Weight > Credits[Largest].Weight) Largest = Index;
+    }
+    return Largest;
+}
+
+void FCombatReport::RecordShared(TConstArrayView<FCombatReportCredit> Credits, int32 Target, const FString& Action, ECombatReportKind Kind,
+    const FCombatReportEvent& Event, ECombatReportOrigin Origin, FName OriginId)
+{
+    const int32 Largest = Event.bKill ? FCombatReportCredit::LargestIndex(Credits) : INDEX_NONE;
+    float Total = 0.f;
+    int32 Last = INDEX_NONE;
+    for (int32 Index = 0; Index < Credits.Num(); ++Index)
+    {
+        if (!Credits[Index].Counts()) continue;
+        Total += Credits[Index].Weight;
+        Last = Index;
     }
     if (Last == INDEX_NONE)
     {
@@ -82,7 +92,7 @@ void FCombatReport::RecordShared(TConstArrayView<FCombatReportCredit> Credits, i
     float Absorbed = Event.Absorbed;
     for (int32 Index = 0; Index <= Last; ++Index)
     {
-        if (!Counts(Credits[Index])) continue;
+        if (!Credits[Index].Counts()) continue;
         FCombatReportEvent Part = Event;
         // The last part takes what is left, so rounding never loses or adds damage.
         // 마지막 몫이 남은 양을 가져가므로 반올림으로 피해가 사라지거나 늘지 않습니다.

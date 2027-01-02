@@ -270,16 +270,61 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("같은 시전의 회복량을 합산하고 MP 2 할인"), State.SpellCost(Spell), 1);
     if (!TestTrue(TEXT("이탈 후 추가 피해 장비 로드"), Wear(TEXT("Common_Acc_Distance")))) return false;
     Hero->SetActorLocation(Origin);
-    State.Contacts.Add(2, 1);
-    Coordinator->RememberEquipmentHit(0, 1, Area, 100.f, true);
-    Coordinator->TrackEquipmentMovement(0, Origin, Origin - FVector(201.f, 0.f, 0.f));
-    State.Contacts.Reset();
-    Area.Power = 20.f;
-    Coordinator->ModifyEquipmentHit(0, 1, Area, false);
-    TestEqual(TEXT("직접 2m 이탈 시 다음 공격 첫 타 25% 증가"), Area.Power, 25.f);
-    Coordinator->ModifyEquipmentHit(0, 1, Area, false);
-    TestEqual(TEXT("이탈 보너스는 한 번만 적용"), Area.Power, 25.f);
     Coordinator->bAutoBattle = true;
+    {
+        TGuardValue<double> MovementTime(Coordinator->SimulationTime, 10.0);
+        const FVector EnemyStart = Origin + FVector(300.f, 0.f, 0.f);
+        Enemy->SetActorLocation(EnemyStart);
+        const auto StartDistance = [&]()
+        {
+            State.Contacts.Add(EnemyView.UnitId, 1);
+            Coordinator->RememberEquipmentHit(0, 1, Area, 100.f, true);
+            State.Contacts.Reset();
+        };
+        StartDistance();
+        Coordinator->SimulationTime = 13.99;
+        const FVector ShortStep = Origin - FVector(199.f, 0.f, 0.f);
+        Coordinator->TrackEquipmentMovement(0, Origin, ShortStep);
+        TestFalse(TEXT("2m를 못 채우면 이탈 보너스 없음"), State.Extra.bDistancePrimed);
+        Coordinator->SimulationTime = 14.0;
+        Coordinator->TrackEquipmentMovement(0, ShortStep, Origin - FVector(200.f, 0.f, 0.f));
+        Area.Power = 20.f;
+        Coordinator->ModifyEquipmentHit(0, 1, Area, false);
+        TestEqual(TEXT("4초 경계에 2m 이탈 시 다음 공격 첫 타 25% 증가"), Area.Power, 25.f);
+        Coordinator->ModifyEquipmentHit(0, 1, Area, false);
+        TestEqual(TEXT("이탈 보너스는 한 번만 적용"), Area.Power, 25.f);
+        StartDistance();
+        Coordinator->SimulationTime = 18.01;
+        Coordinator->TrackEquipmentMovement(0, Origin, Origin - FVector(201.f, 0.f, 0.f));
+        Area.Power = 20.f;
+        Coordinator->ModifyEquipmentHit(0, 1, Area, false);
+        TestEqual(TEXT("4초를 넘겨 벌린 거리는 추가 피해 없음"), Area.Power, 20.f);
+
+        // Measure actual walking distance for half a second on either side of the slow's expiry.
+        // 감속 종료 전과 종료 시점에 각각 0.5초 동안 실제 걸은 거리를 비교합니다.
+        if (!TestTrue(TEXT("거미줄 감속 장비 로드"), Wear(TEXT("Local_Spider")))) return false;
+        Coordinator->SimulationTime = 20.0;
+        Enemy->SetActorLocation(Origin + FVector(299.f, 0.f, 0.f));
+        Coordinator->RememberEquipmentHit(0, 1, Area, 100.f, true);
+        TestEqual(TEXT("3m 미만 직격은 감속 기회를 쓰지 않음"), Foe.Extra.SlowedUntil, 0.0);
+        Enemy->SetActorLocation(EnemyStart);
+        Coordinator->RememberEquipmentHit(0, 1, Area, 100.f, true);
+        const auto Walk = [&](double Now)
+        {
+            Coordinator->SimulationTime = Now;
+            const FVector Start = Enemy->GetActorLocation();
+            Coordinator->MoveUnitToward(1, Start + FVector(300.f, 0.f, 0.f), 100.f, 0.5f);
+            return FVector::Dist2D(Start, Enemy->GetActorLocation());
+        };
+        TestEqual(TEXT("3m 직격 후 이동 속도 40% 감소"), Walk(21.5), 30.0, 0.01);
+        TestEqual(TEXT("2초 감속이 끝나는 순간 원래 속도 회복"), Walk(22.0), 50.0, 0.01);
+        Coordinator->RememberEquipmentHit(0, 1, Area, 100.f, true);
+        TestEqual(TEXT("같은 대상에게 재적중해도 감속 재발동 없음"), Walk(22.5), 50.0, 0.01);
+        Enemy->SetActorLocation(EnemyStart);
+        Enemy->SetRoundMovementVelocity(FVector::ZeroVector);
+        Foe = CombatItemPassives::FState();
+        Area.Power = 25.f;
+    }
     for (const bool bHit : {true, false})
     {
         if (!TestTrue(TEXT("빗나감 보상 장비 로드"), Wear(TEXT("Trade_MagicSchool")))) return false;
