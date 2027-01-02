@@ -223,6 +223,7 @@
 - 마을 전경 상단 중앙에 마을 이름과 광장·전투장 문장을 표시한다. [문장 생성 도구](../Source/ProjectAEditor/Scripts/BakeTownEmblems.py)는 마을 태그별로 `T_TownEmblems`의 영역을 `WBP_RunEncounterWidget`에 연결한다.
 - 건축 모듈은 `Town/Architecture`, 표면은 ROG 원본 텍스처를 쓰는 `M_Armory`의 자식 `MI_TownAlloy`다. [에디터 제작 도구](../Source/ProjectAEditor/Scripts/README.md)로 구운 배치는 레벨에서 수정한다.
 - [주민 명단](NPCS.md)은 퀘스트 담당자·장비 상인 6명·사건 담당자 또는 배경 주민·여관 주인(온천은 안내인)과 황금밀밭 촌장으로 구성한다. 같은 마을에서 인간의 얼굴을 중복하지 않고 종족·직업별 복장과 대기 동작을 레벨에 저장한다.
+- 광장에는 주민 1명과 동물 1명이 서로 다른 경로로 걷는다. 테마별 메시·동작·속도·타원 경로는 `/Game/User_JeHoon/Town/Walks/DA_TownWalks`에서 편집한다. [생성 도구](../Source/ProjectAEditor/Scripts/BakeTownWalks.py)는 기본적으로 기존 값을 보존하고 `-ReplaceWalks`로만 덮어쓴다.
 - 슬롯 7칸은 1 무기, 2 투구, 3 액세서리, 4 갑옷, 5 용병 길드, 6 장갑, 7 신발이다. 길드는 상품을 팔지 않고 퀘스트 NPC가 PvE 퀘스트를 맡긴다. 상점마다 가판대와 상인 NPC 하나를 둔다. 여관은 성문 쪽 뒷줄의 오른쪽 안쪽에, 길드는 그 앞줄에 둔다. 백야 정거장은 여관이 뒷줄 바깥쪽이다. 배치는 마을마다 다르지만 모든 상점·출구·이름표가 전경 카메라에 겹침 없이 보여야 한다(`ProjectA.Town.ThemeLevels` 검사).
 - 장비 상점은 공통 장비와 원산지가 맞는 특산품을 합쳐 해당 부위 5칸을 채운다. 첫 진열과 리롤 모두 칸마다 등급을 먼저 뽑고 같은 등급에서 중복 없이 균등 추첨한다. 주황색은 왕도에서만 판매한다.
 - [마을 상점 확률](../DataCatalogs/TOWN_SHOP_RARITIES.csv)은 새 여정에 고정한다. 흰·초록·파랑·보라 순으로 첫 마을 90/10/0/0%, 2~4번째 79/20/1/0%, 5~8번째 54/40/5/1%, 9번째부터 40/45/12/3%다.

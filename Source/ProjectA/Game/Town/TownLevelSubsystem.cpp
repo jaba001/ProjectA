@@ -1,4 +1,5 @@
 #include "Game/Town/TownLevelSubsystem.h"
+#include "Game/Town/TownWalkers.h"
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -124,6 +125,10 @@ void UTownLevelSubsystem::HandleLevelShown()
     }
     UpdatePersistentVisibility();
     if (ActiveTheme) StartAudio(*ActiveTheme);
+    if (LoadedView == ETownView::Visit && StreamingLevel->GetLoadedLevel())
+    {
+        ATownWalker::Show(*StreamingLevel->GetLoadedLevel(), ShownTag, GetDefault<UProjectATownSettings>()->TownLevelOffset);
+    }
     // Load the battle scenery while the player shops so the next combat does not wait for streaming.
     // 상점 이용 중에 전투 배경을 미리 읽어 다음 전투가 스트리밍을 기다리지 않게 합니다.
     if (LoadedView == ETownView::Visit) EnsureArenaLoaded(ShownTag, false);
