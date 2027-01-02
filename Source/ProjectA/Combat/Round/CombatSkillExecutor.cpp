@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatSkillExecutor.h"
+#include "Combat/Audio/CombatAudio.h"
 #include "Combat/Round/CombatSkillVariants.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
@@ -333,7 +334,8 @@ bool CombatSkillExecution::ApplyEffect(AUnitBase* Source, AUnitBase* Target, con
         else if (Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield)) EffectClass = UGE_Shield::StaticClass();
         else EffectClass = UGE_Damage::StaticClass();
     }
-    return UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, EffectClass, Skill.Power, Skill.EffectTags, Skill.Name, false, {ECombatReportOrigin::Skill, Skill.SkillId});
+    return UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, EffectClass, Skill.Power, Skill.EffectTags, Skill.Name, false,
+        {ECombatReportOrigin::Skill, Skill.SkillId}, Skill.DamageWeaponSlot);
 }
 
 CombatSkillExecution::FReleaseResult CombatSkillExecution::Release(const FReleaseContext& Context, const TArray<FCombatRoundUnitView>& Units, const FCombatRoundSkill& Skill, TFunctionRef<void(AUnitBase*)> OnHit, TFunctionRef<void(ACombatRoundProjectile*)> RegisterProjectile, TFunction<void(ACombatSkillEffectActor*)> RegisterEffect)
@@ -366,6 +368,7 @@ CombatSkillExecution::FReleaseResult CombatSkillExecution::Release(const FReleas
             Result.Status = NSLOCTEXT("CombatSkillExecutorText", "M_A30BFD0D", "효과 충돌 액터 생성 실패");
             return Result;
         }
+        CombatAudio::Release(Context.Source, Skill);
         RegisterEffect(Effect);
         Effect->InitializeEffect(Context.Source, Context.Target, Context.AimLocation, Skill, Units, Context.PresentationTime);
         Result.bSucceeded = true;
@@ -398,7 +401,11 @@ CombatSkillExecution::FReleaseResult CombatSkillExecution::Release(const FReleas
             ACombatRoundProjectile* Projectile = World->SpawnActor<ACombatRoundProjectile>(Origin, FRotator::ZeroRotator, Params);
             if (!Projectile) continue;
             RegisterProjectile(Projectile);
-            if (Index == 0) Projectile->MarkPrimary();
+            if (Index == 0)
+            {
+                CombatAudio::Release(Context.Source, Skill);
+                Projectile->MarkPrimary();
+            }
             Projectile->SharedCast = CastState;
             Projectile->SetAllowedTargets(AllowedTargets);
             Projectile->SetTargetTagConditions(Skill.TargetTagQuery, Skill.TargetRequiredTags, Skill.TargetBlockedTags);
@@ -428,6 +435,7 @@ CombatSkillExecution::FReleaseResult CombatSkillExecution::Release(const FReleas
         Result.Status = (Result.bSucceeded ? NSLOCTEXT("CombatSkillExecutorText", "M_ADDD92E2", "발사 완료") : NSLOCTEXT("CombatSkillExecutorText", "M_81331848", "발사 대상 또는 투사체 설정이 유효하지 않습니다."));
         return Result;
     }
+    CombatAudio::Release(Context.Source, Skill);
     TArray<FCombatRoundUnitView> EligibleUnits;
     for (const FCombatRoundUnitView& Unit : Units)
     {
@@ -487,6 +495,7 @@ CombatSkillExecution::ETraceResult CombatSkillExecution::AdvanceWeaponTrace(AUni
             OutStatus = NSLOCTEXT("CombatSkillExecutorText", "M_3C610B82", "검 장착 또는 칼날 소켓 설정 누락");
             return ETraceResult::Invalid;
         }
+        if (State.SampleTime < 0.0) CombatAudio::Release(Source, Skill);
         const CombatWeaponTrace::FBladePose Previous = State.SampleTime < 0.0 ? Current : CombatWeaponTrace::FBladePose{State.PreviousBase, State.PreviousTip};
         State.SampleTime = SampleTime;
         State.PreviousBase = Current.Base;

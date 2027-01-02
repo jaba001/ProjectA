@@ -1,4 +1,5 @@
 #include "Combat/Library/CombatEffectLibrary.h"
+#include "Combat/Audio/CombatAudio.h"
 #include "ProjectA.h"
 #include "Combat/Round/CombatReport.h"
 #include "AbilitySystemComponent.h"
@@ -15,7 +16,7 @@ bool UCombatEffectLibrary::ApplyDamageToUnit(AUnitBase* SourceUnit, AUnitBase* T
 }
 
 bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitBase* TargetUnit, TSubclassOf<UGameplayEffect> EffectClass, float Power,
-    const FGameplayTagContainer& AssetTags, const FText& Action, bool bUnattributed, const FCombatReportSource& Report)
+    const FGameplayTagContainer& AssetTags, const FText& Action, bool bUnattributed, const FCombatReportSource& Report, FGameplayTag WeaponSlot)
 {
     if (!IsValid(SourceUnit) || !IsValid(TargetUnit) || !SourceUnit->HasAuthority() || !TargetUnit->HasAuthority() || SourceUnit->GetWorld() != TargetUnit->GetWorld() || !FMath::IsFinite(Power) || Power < 0.0f)
     {
@@ -85,7 +86,8 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
     SpecHandle.Data->SetSetByCallerMagnitude(ProjectACombatTags::Data_Shield, bShield ? Power : 0.0f);
 
     const UAS_Unit* Attributes = TargetUnit->GetAttributeSet();
-    const bool bRecord = Attributes && Attributes->OnCombatEffectResolved.IsBound();
+    const bool bRecord = Attributes
+        && (Attributes->OnCombatEffectResolved.IsBound() || !Report.Id.IsNone());
     const bool bObserveHealing = bHeal
         && Attributes
         && Attributes->OnHealingResolved.IsBound();
@@ -126,6 +128,7 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
         // Credited units travel in Origin and take the record without becoming the GAS instigator, so combat results stay the same.
         // 귀속 유닛은 Origin에 실려 가며 GAS 원인자가 되지 않고 기록만 가져가므로 전투 결과는 그대로입니다.
         const int32 SourceId = bUnattributed ? INDEX_NONE : SourceUnit->UnitIndex;
+        CombatAudio::Resolved(SourceUnit, TargetUnit, EffectTags, WeaponSlot, Origin, Kind, Event);
         Attributes->OnCombatEffectResolved.ExecuteIfBound(SourceId, Action, Kind, Event, Origin);
     }
     if (bObserveShield && Attributes->GetShield() > BeforeShield) Attributes->OnShieldGranted.ExecuteIfBound(SourceUnit->UnitIndex, Attributes->GetShield() - BeforeShield);

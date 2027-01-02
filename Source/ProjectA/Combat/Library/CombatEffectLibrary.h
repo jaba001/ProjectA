@@ -1,13 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Combat/Round/CombatReport.h"
 #include "CombatEffectLibrary.generated.h"
 
 class AUnitBase;
 class UGameplayEffect;
-struct FGameplayTagContainer;
 
 // Blueprint utility functions for applying combat effects.
 // 전투 효과 적용을 위한 블루프린트 유틸리티 함수 모음입니다.
@@ -27,7 +27,8 @@ public:
     // Report only describes the effect for the combat report; exhaustion and fallback-attack tags refine its origin here.
     // Report는 전투 기록용 설명일 뿐이며 탈진·기본 공격 태그에 따른 출처 보정은 여기서 합니다.
     static bool ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitBase* TargetUnit, TSubclassOf<UGameplayEffect> EffectClass, float Power,
-        const FGameplayTagContainer& AssetTags, const FText& Action = FText::GetEmpty(), bool bUnattributed = false, const FCombatReportSource& Report = FCombatReportSource());
+        const FGameplayTagContainer& AssetTags, const FText& Action = FText::GetEmpty(), bool bUnattributed = false, const FCombatReportSource& Report = FCombatReportSource(),
+        FGameplayTag WeaponSlot = FGameplayTag());
 
     // A basic action is tagged as the AI fallback or as a repeatable basic; the combat report counts it as a basic attack.
     // 기본기는 AI 대체 행동 또는 연속 사용 가능 기본기 태그로 구분하며 전투 기록은 기본 공격으로 집계합니다.

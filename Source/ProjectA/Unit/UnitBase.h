@@ -119,6 +119,9 @@ public:
     void SetRoundApproachAnimation(UAnimSequenceBase* Animation, float PlayRate);
 
     UFUNCTION(NetMulticast, Unreliable)
+    void MulticastCombatSound(FName Cue, float Pitch, bool bHurt, bool bKill);
+
+    UFUNCTION(NetMulticast, Unreliable)
     void MulticastSkillFootprint(const FCombatSkillFootprint& Footprint, FVector Origin, float Yaw = 0.f, float Lifetime = 0.25f);
 
     // Match shared skill presentation to this unit's skeleton without changing its gameplay definition.

@@ -1,4 +1,5 @@
 #include "Game/GameModes/MonsterReviewGameMode.h"
+#include "Combat/Audio/CombatAudio.h"
 
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSingleNodeInstance.h"
@@ -385,6 +386,10 @@ void AMonsterReviewGameMode::SetFocus(int32 Index)
     // Load like a battle does so the first cast is not missing its effect.
     // 첫 공격부터 이펙트가 빠지지 않도록 전투와 같은 방식으로 미리 읽습니다.
     FText Error;
+    if (const UCombatSoundSet* Sounds = UCombatAudioSubsystem::GetSounds(GetWorld()))
+    {
+        for (FCombatRoundSkill& Skill : Entry.Skills) Sounds->Prepare(Skill);
+    }
     if (!CombatSkillPresentation::Prepare(GetWorld(), Entry.Skills, PreparedAssets, Error)) Entry.Issue = Error.ToString();
 }
 

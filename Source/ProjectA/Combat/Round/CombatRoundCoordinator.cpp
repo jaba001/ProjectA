@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Audio/CombatAudio.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/Round/CombatSkillVariants.h"
 #include "ProjectA.h"
@@ -134,7 +135,9 @@ bool ACombatRoundCoordinator::ResolveSessionSkill(USkillDefinitionDataAsset* Def
 bool ACombatRoundCoordinator::ResolveDebugSessionSkill(USkillDefinitionDataAsset* Definition, FCombatRoundSkill& OutSkill, FText& OutError) const
 {
     const float DefaultCooldown = FMath::Clamp(GetDefault<UProjectAAutoBattleSettings>()->DefaultSkillCooldownSeconds, 0.1f, 60.f);
-    return ResolveSessionSkill(Definition, nullptr, DefaultCooldown, GetDefault<UPartyDefinitionDataAsset>()->UnarmedStartingSkill.ToSoftObjectPath(), OutSkill, OutError);
+    if (!ResolveSessionSkill(Definition, nullptr, DefaultCooldown, GetDefault<UPartyDefinitionDataAsset>()->UnarmedStartingSkill.ToSoftObjectPath(), OutSkill, OutError)) return false;
+    if (const UCombatSoundSet* Sounds = UCombatAudioSubsystem::GetSounds(GetWorld())) Sounds->Prepare(OutSkill);
+    return true;
 }
 
 const FCombatRoundSkill* ACombatRoundCoordinator::FindCommandSkill(const FCombatRoundCommand& Command) const
@@ -301,6 +304,10 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
             OutError = FText::FromString(FString::Printf(TEXT("스킬 실행 수치가 올바르지 않습니다: %s"), *Skill.SkillId.ToString()));
             return false;
         }
+    }
+    if (const UCombatSoundSet* Sounds = UCombatAudioSubsystem::GetSounds(GetWorld()))
+    {
+        for (FCombatRoundSkill& Skill : Skills) Sounds->Prepare(Skill);
     }
     if (!CombatSkillPresentation::Prepare(GetWorld(), Skills, PreparedSkillVisualAssets, OutError)) return false;
     CombatReport = FCombatReport();
@@ -1598,6 +1605,7 @@ void ACombatRoundCoordinator::AdvanceCharge(int32 Index, const FCombatRoundSkill
             Entry.Status = FText::FromString(TEXT("돌진 준비"));
             return;
         }
+        CombatAudio::Release(Entry.Unit, Skill);
         Action.Charge = CombatSkillExecution::BeginCharge(Entry.Unit, Action.AimLocation, Skill.HitRange);
         Entry.Status = FText::FromString(TEXT("돌진 중"));
     }
@@ -1944,7 +1952,11 @@ void ACombatRoundCoordinator::ReleaseSkill(int32 Index, const FCombatRoundSkill&
     {
         AUnitBase* Target = View.Units.IsValidIndex(TargetIndex) ? View.Units[TargetIndex].Unit.Get() : nullptr;
         const bool bSucceeded = CombatConsumableRules::Release(Entry.Unit, Target, Skill, Entry.OwnerSlot > 0 && !Entry.bEnemy && !CombatManager->IsPartyAIControlled(Entry.Unit));
-        if (bSucceeded) Entry.HP = Entry.Unit->GetAttributeSet()->GetHP();
+        if (bSucceeded)
+        {
+            CombatAudio::Release(Entry.Unit, Skill);
+            Entry.HP = Entry.Unit->GetAttributeSet()->GetHP();
+        }
         StartRecovery(Index, !bSucceeded, (bSucceeded ? NSLOCTEXT("CombatRoundCoordinatorText", "M_2BFA3D10", "회복 소모품 사용") : NSLOCTEXT("CombatRoundCoordinatorText", "M_A64E7284", "회복 조건 변경으로 소모품 보존")));
         return;
     }

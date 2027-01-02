@@ -1,4 +1,5 @@
 #include "UI/MainMenu/EncyclopediaWidget.h"
+#include "Combat/Audio/CombatAudio.h"
 
 #include "Combat/Round/CombatSkillPresentation.h"
 #include "Components/Button.h"
@@ -48,14 +49,7 @@ void UEncyclopediaWidget::PlayPreview()
     // Stream only the selected art. The viewport never activates abilities or applies gameplay effects.
     // 선택한 연출만 읽고 미리보기 월드에서는 어빌리티를 실행하거나 게임플레이 효과를 적용하지 않습니다.
     Skill.Vfx = GetDefault<UCombatMeleeVfxCatalog>()->Resolve(Skill, Skill.CastMontage);
-    for (FCombatSkillVfx* Visual : {&Skill.Vfx, &Skill.ImpactVfx})
-    {
-        Visual->Sound.Reset();
-        for (FName Parameter : {FName(TEXT("User.AudioOn")), FName(TEXT("User.Audio2On")), FName(TEXT("User.RemainAudioOn"))})
-        {
-            if (bool* Enabled = Visual->BoolParameters.Find(Parameter)) *Enabled = false;
-        }
-    }
+    CombatAudio::MuteOriginal(Skill);
     TArray<FSoftObjectPath> Paths;
     CombatSkillPresentation::CollectAssetPaths(Skill, Paths);
     Play->SetIsEnabled(false);

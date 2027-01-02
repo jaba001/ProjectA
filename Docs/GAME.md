@@ -12,6 +12,7 @@
 - 메인 메뉴 제목은 `UI/MainMenu/WBP_MainMenuScreenWidget`의 `Text_Title`에서 편집한다. 이어갈 싱글플레이 저장이 있으면 게임 시작(멀티플레이 포함)을 숨기고 이어하기와 항복하기만 보인다. 항복하거나 Run이 끝나면 게임 시작이 다시 보인다.
 - 메인 메뉴 오른쪽 위에 표시 이름·계급 문장·현재 MMR이 보인다. 로컬 이름은 기본 ‘모험가’이며 ‘변경’ 후 엔터로 이 PC에 저장한다. Steam 개발 연결 시에는 로그인한 사용자의 닉네임을 표시한다.
 - 공통 UI의 글꼴·색·브러시는 `UI/Shared/DA_JourneyStyle`, 파티 편성 배치는 `UI/MainMenu/WBP_CharacterCreationWidget`에서 편집한다.
+- 전투 발동음·적중음·음높이는 `Audio/Combat/DA_CombatSounds`에서 액티브 태그·스킬·무기별로 편집한다. 직접 피해가 나면 피격음 3개를 번갈아 섞고 전부 흡수하면 방어음만 재생한다.
 - UI 효과음과 전체 UI 음량은 `UI/Shared/DA_UISounds`에서 편집한다. 버튼 입력은 즉시, 구매·판매·장비·보상은 서버 응답 후 재생한다. 전투 결과음은 부활한 전투도 패배로 처리한다.
 - 메인 메뉴와 게임 중(`Esc`/`O`) 설정창은 `UI/Shared/WBP_OptionsWidget`에서 편집한다. 화면 모드·해상도는 적용 후 15초 내에 확인하지 않으면 이전 설정으로 돌아간다. `-run=BakeOptionsWidget`은 `-Replace`를 지정할 때만 기존 위젯을 덮어쓴다.
 - `BakeOptionsWidget`·`BakeJourneyStyle`·`BakeWheatShop`·`BakeSnapshotPreview`에 `-DryRun`을 붙이면 덮어쓰기 옵션이 있어도 생성·교체·유지 대상만 검사한다. 공통 스타일과 밀밭 상점 교체는 `-Overwrite`로 지정한다.
