@@ -129,11 +129,17 @@ namespace RunItemComparison
             {
                 return Actions.ContainsByPredicate([&](const FCombatRoundSkill& Skill) { return Available(Skill) && Matches(Skill); });
             };
-            if (Uses({"Kite", "Return", "ClearLine"}) && !CanUse(CombatItemPassives::IsShot)) return TEXT("사용할 수 있는 투사체 스킬 없음");
+            const auto CanAttackWith = [&](auto Matches)
+            {
+                return CanUse([&](const FCombatRoundSkill& Skill) { return CombatItemPassives::IsAttack(Skill) && Matches(Skill); });
+            };
+            const auto Melee = [](const FCombatRoundSkill& Skill) { return Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee); };
+            if (Uses({"Library", "Mage", "Kite"}) && !CanAttackWith(CombatItemPassives::IsShot)) return TEXT("사용할 수 있는 투사체 스킬 없음");
+            if (Uses({"Return", "ClearLine"}) && !CanUse(CombatItemPassives::IsShot)) return TEXT("사용할 수 있는 투사체 스킬 없음");
             if (Uses({"Assist", "Cover"}) && !CanUse([](const FCombatRoundSkill& Skill) { return !CombatItemPassives::IsAttack(Skill); })) return TEXT("회복·보호막 스킬 없음");
             if (Uses({"Reaim"}) && !CanUse([](const FCombatRoundSkill& Skill) { return Skill.Variant.Shape.IsValid(); })) return TEXT("범위 스킬 없음");
-            if (Uses({"Stride", "Charge", "Pursuit", "Jump", "Flank", "Join", "Orbit", "Backstab", "Roll", "MoonRoll"})
-                && !CanUse([](const FCombatRoundSkill& Skill) { return Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee); })) return TEXT("근접 스킬 없음");
+            if (Uses({"Iron", "Carrier", "Orbit"}) && !CanAttackWith(Melee)) return TEXT("근접 스킬 없음");
+            if (Uses({"Stride", "Charge", "Pursuit", "Jump", "Flank", "Join", "Backstab", "Roll", "MoonRoll"}) && !CanUse(Melee)) return TEXT("근접 스킬 없음");
             return {};
         }
 

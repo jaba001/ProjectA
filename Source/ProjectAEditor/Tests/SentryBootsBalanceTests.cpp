@@ -214,7 +214,7 @@ static bool RunBootsBalance(FAutomationTestBase& Test, bool bWithAlly)
         Member.EquipmentIds = {TEXT("Common_Bow_Hold"), TEXT("Common_Quiver_Pin")};
         if (!SnapshotLoadout::Resolve(Member, Skills, AllyBuild, Error, &Catalog)) return Test.TestTrue(Error.ToString(), false);
         Layouts[1] = {TEXT("사선차단"), {FVector(300, 250, 100), FVector(300, 600, 100)}};
-        Footwear = {NAME_None, TEXT("Common_Feet_Sidestep"), TEXT("Common_Feet_Lane"), TEXT("Common_Feet_Bow"), TEXT("Common_Feet_Tether")};
+        Footwear = {NAME_None, TEXT("Common_Feet_Int"), TEXT("Common_Feet_Rush"), TEXT("Common_Feet_Sidestep"), TEXT("Common_Feet_Lane"), TEXT("Common_Feet_Bow"), TEXT("Common_Feet_Tether")};
     }
     // Only swap the footwear of the distant-target archer build.
     // 먼 표적 선점 빌드에서 신발만 바꿉니다.

@@ -66,7 +66,8 @@ bool FRunEquipmentComparisonTest::RunTest(const FString& Parameters)
 {
     using RunItemPresentation::CompareEquipment;
     RunItemComparisonTests::FFixture Fixture;
-    if (!Fixture.Load(*this, {"Common_Quiver_Pair", "Common_Hands_Pierce", "Common_Hands_Furrow", "Weapon_Sword_Blue", "Shield_White", "Common_Feet_Bow", "Common_Head_Bastion"})) return false;
+    if (!Fixture.Load(*this, {"Common_Quiver_Pair", "Common_Hands_Pierce", "Common_Hands_Furrow", "Weapon_Sword_Blue", "Shield_White",
+        "Common_Feet_Bow", "Common_Head_Bastion", "Common_Feet_Int"})) return false;
     const FGameplayTag Main = URunEquipmentCatalog::GetWeaponSlot(0);
     const FGameplayTag Off = URunEquipmentCatalog::GetWeaponSlot(1);
     const FGameplayTag Hands = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Hands"));
@@ -74,6 +75,8 @@ bool FRunEquipmentComparisonTest::RunTest(const FString& Parameters)
     const FGameplayTag Head = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Head"));
     FRunPartyMember Archer = Fixture.Create("Archer");
     const FRunPartyMember Original = Archer;
+    const FString Slippers = CompareEquipment(Archer, Fixture.Get("Common_Feet_Int"), Feet).After.ToString();
+    TestTrue(TEXT("서고 실내화의 원호 이동과 한도 표시"), Slippers.Contains(TEXT("원호 이동")) && Slippers.Contains(TEXT("전투당 2회")));
     const auto Pair = CompareEquipment(Archer, Fixture.Get("Common_Quiver_Pair"), Off);
     TestTrue(TEXT("기본 사격의 발사 수와 관통"), Pair.Before.ToString().Contains(TEXT("발사 1발 · 관통 0회")));
     TestTrue(TEXT("화살통으로 한 발 추가"), Pair.After.ToString().Contains(TEXT("발사 2발 · 관통 0회")));
@@ -98,6 +101,7 @@ bool FRunEquipmentComparisonTest::RunTest(const FString& Parameters)
     FRunPartyMember Warrior = Fixture.Create("Warrior");
     const auto Shoes = CompareEquipment(Warrior, Fixture.Get("Common_Feet_Bow"), Feet);
     TestTrue(TEXT("투사체 없는 전사는 발사 후 이동 불가"), Shoes.After.ToString().Contains(TEXT("투사체 스킬 없음")));
+    TestTrue(TEXT("투사체 없는 전사는 서고 실내화 기동 불가"), CompareEquipment(Warrior, Fixture.Get("Common_Feet_Int"), Feet).After.ToString().Contains(TEXT("투사체 스킬 없음")));
     if (!TestTrue(TEXT("휩쓸기 장검 장착"), Fixture.Equip(Warrior, "Weapon_Sword_Blue", Main))) return false;
     const auto Sweep = CompareEquipment(Warrior, Fixture.Get("Common_Hands_Furrow"), Hands);
     TestTrue(TEXT("부채꼴이 직선으로 변하는 범위 비교"), Sweep.Before.ToString().Contains(TEXT("전방 2.5m 100°")) && Sweep.After.ToString().Contains(TEXT("길이 5m 폭 1.6m")));

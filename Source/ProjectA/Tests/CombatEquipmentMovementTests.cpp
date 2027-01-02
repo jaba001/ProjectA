@@ -74,6 +74,80 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
             Coordinator->UpdateEquipment(0, 0.01f);
         }
     };
+    // Exercise the completed cast, not individual hits or projectiles from that cast.
+    // 시전 중의 개별 타격이나 투사체가 아니라 시전 완료를 기준으로 검사합니다.
+    {
+        TGuardValue<bool> AutoBattle(Coordinator->bAutoBattle, true);
+        TGuardValue<double> Clock(Coordinator->SimulationTime, 0.0);
+        FCombatRoundUnitView& Wearer = Coordinator->View.Units[0];
+        TGuardValue<int32> Victim(Wearer.Command.TargetUnitId, 2);
+        FCombatRoundSkill Melee, Shot, Support;
+        Melee.EffectTags.AddTag(ProjectACombatTags::Skill_Attack_Melee);
+        Shot.Kind = ECombatRoundSkillKind::Projectile;
+        Support = Shot;
+        Support.EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Heal);
+        const auto Cast = [&](const FCombatRoundSkill& Skill)
+        {
+            CombatItemPassives::BeginCast(State, Wearer, Skill, Coordinator->SimulationTime);
+            TestFalse(TEXT("시전 도중에는 이전 공격의 이동을 반복하지 않음"), Coordinator->TryEquipmentMove(0, nullptr));
+            CombatItemPassives::FinishCast(State, Wearer, Skill, Coordinator->SimulationTime);
+        };
+        const auto CheckStep = [&](FName Id, const FCombatRoundSkill& Attack, bool bRetreat = false)
+        {
+            const FString Label = Id.ToString();
+            if (!TestTrue(Label + TEXT(" 이동기 등록"), Equip(Id))) return;
+            Enemy->SetActorLocation(Origin + FVector(bRetreat ? 200.f : 160.f, 0.f, 0.f));
+            Cast(Support);
+            TestFalse(Label + TEXT(" 지원 투사체로 공격 후 이동 불가"), Coordinator->TryEquipmentMove(0, nullptr));
+            Cast(Attack);
+            if (!TestTrue(Label + TEXT(" 공격 후 이동 시작"), Coordinator->TryEquipmentMove(0, nullptr))) return;
+            const FVector Goal = State.Destination;
+            Advance(45);
+            TestTrue(Label + TEXT(" 검사한 경로 끝에서 정지"), !State.bMoving && Hero->GetActorLocation().Equals(Goal, 0.5f));
+            if (bRetreat) TestTrue(Label + TEXT(" 2m 경계에서 적 반대쪽으로 후퇴"), Goal.X < Origin.X && Goal.Y == Origin.Y);
+            else TestTrue(Label + TEXT(" 적과 간격을 유지하며 측면 이동"), FMath::IsNearlyEqual(FVector::Dist2D(Goal, Enemy->GetActorLocation()), 160.0, 0.01) && FMath::Abs(Goal.Y) > 50.f);
+            TestEqual(Label + TEXT(" 회피 점수 보존"), State.EvadePoints, 2);
+            TestEqual(Label + TEXT(" 도보 보상 제외"), State.WalkTotal, 0.f);
+            Coordinator->SimulationTime += 3.0;
+            TestFalse(Label + TEXT(" 재사용 시간이 지나도 같은 시전에서는 한 번만 이동"), Coordinator->TryEquipmentMove(0, nullptr));
+        };
+        CheckStep("Armor_Feet_White_Agi", Melee);
+        CheckStep("Armor_Feet_White_HP", Shot, true);
+        CheckStep("Common_Feet_Guard", Melee);
+        CheckStep("Common_Feet_Str", Melee);
+        CheckStep("Common_Feet_Int", Shot);
+        CheckStep("Common_Feet_Road", Shot);
+        CheckStep("Common_Feet_Rush", Melee);
+        CheckStep("Common_Feet_Sprint", Melee, true);
+        CheckStep("Common_Feet_Stride", Melee);
+        CheckStep("Common_Feet_Scout", Shot);
+        CheckStep("Armor_Feet_Blue_AgiInt", Shot);
+        CheckStep("Armor_Feet_Blue_Swift", Melee);
+        CheckStep("Common_Feet_Bow", Shot, true);
+        CheckStep("Common_Feet_Pivot", Melee);
+        Enemy->SetActorLocation(Origin + FVector(300.f, 0.f, 0.f));
+        if (!Equip("Common_Feet_Int")) return false;
+        Cast(Melee);
+        TestFalse(TEXT("서고 실내화는 근접 공격에 미발동"), Coordinator->TryEquipmentMove(0, nullptr));
+        Cast(Shot);
+        TGuardValue<ECombatRoundActionPhase> Finished(Wearer.ActionPhase, ECombatRoundActionPhase::Complete);
+        Coordinator->Actions[0].PendingSkillImpacts = 1;
+        Coordinator->TryStartAutoAction(0);
+        TestFalse(TEXT("투사체 판정 중에는 이동 대기"), State.bMoving);
+        Coordinator->Actions[0].PendingSkillImpacts = 0;
+        Coordinator->TryStartAutoAction(0);
+        TestTrue(TEXT("마지막 투사체 판정 뒤 자동 이동"), State.bMoving);
+        const double ReadyAt = Coordinator->SimulationTime + 2.0;
+        Advance(25);
+        Cast(Shot);
+        TestFalse(TEXT("이후 사격도 재사용 시간 안에는 이동 불가"), Coordinator->TryEquipmentMove(0, nullptr));
+        Coordinator->SimulationTime = ReadyAt;
+        TestTrue(TEXT("다음 공격 전 충전 대기 중 두 번째 이동"), Coordinator->TryEquipmentMove(0, nullptr));
+        Advance(25);
+        Coordinator->SimulationTime += 2.0;
+        Cast(Shot);
+        TestFalse(TEXT("흰색 신발은 두 번 이동한 뒤 소진"), Coordinator->TryEquipmentMove(0, nullptr));
+    }
     if (!TestTrue(TEXT("구르기 신발 실데이터 로드"), Equip(TEXT("Common_Feet_Roll")))) return false;
     TestFalse(TEXT("근접 공격 전에는 구르지 않음"), Coordinator->TryEquipmentMove(0, nullptr));
     Coordinator->bAutoBattle = true;
@@ -532,6 +606,23 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("생략한 합류는 이동 횟수를 소비하지 않음"), Follower.Ready(Follower.Motion, Coordinator->SimulationTime) && !Follower.bMoved);
     Near->SetActorLocation(Origin + FVector(300.f, -300.f, 0.f));
     TestTrue(TEXT("표적을 놓치지 않는 차선 동료가 있으면 그쪽으로 합류"), Follow() && Follower.Destination.Y < Origin.Y);
+
+    Follower = CombatItemPassives::FState();
+    FGameplayTagContainer Straw;
+    RunItemPassives::AppendTags("Armor_Feet_White_Agi", Straw);
+    Follower.Equip(Straw);
+    FCombatRoundUnitView& Archer = Coordinator->View.Units[0];
+    Archer.Command.TargetUnitId = 2;
+    CombatItemPassives::BeginCast(Follower, Archer, Bolt, Coordinator->SimulationTime);
+    CombatItemPassives::FinishCast(Follower, Archer, Bolt, Coordinator->SimulationTime);
+    Near->SetActorLocation(Origin + FVector(0.f, -110.f, 0.f));
+    Patient->SetActorLocation(Origin + FVector(0.f, 110.f, 0.f));
+    TestFalse(TEXT("양쪽 원호가 막히면 이동 생략"), Coordinator->TryEquipmentMove(0, nullptr));
+    TestFalse(TEXT("막힌 원호는 횟수와 재사용 시간 보존"), Follower.Cooldowns.Contains(Follower.Motion));
+    Patient->SetActorLocation(Origin + FVector(0.f, 500.f, 0.f));
+    TestTrue(TEXT("반대쪽 원호가 열리면 그쪽으로 이동"), Coordinator->TryEquipmentMove(0, nullptr) && Follower.Destination.Y > Origin.Y);
+    Advance(25);
+    TestTrue(TEXT("검사한 반대 방향으로 실제 이동"), Hero->GetActorLocation().Equals(Follower.Destination, 0.5f));
     return true;
 }
 

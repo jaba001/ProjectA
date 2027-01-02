@@ -350,7 +350,7 @@ namespace CombatItemPassives
             }
             State.bExtraArrow = ++State.ArrowCasts % 3 == 0 && State.Has("Endless");
         }
-        State.bMoved = State.bKilled = State.bAfterShot = State.bAfterSupport = State.bAfterMelee = false;
+        State.bMoved = State.bKilled = State.bAfterAttack = State.bAfterShot = State.bAfterSupport = State.bAfterMelee = false;
         State.LastTarget = Unit.Command.TargetUnitId;
         // Support and untargeted casts must not replace the last primary attack target.
         // 지원이나 대상 없는 시전은 직전 공격의 주 대상을 바꾸지 않습니다.
@@ -418,7 +418,8 @@ namespace CombatItemPassives
 
     void FinishCast(FState& State, FCombatRoundUnitView& Unit, const FCombatRoundSkill& Skill, double Now)
     {
-        State.bAfterSupport = !IsAttack(Skill);
+        State.bAfterAttack = IsAttack(Skill);
+        State.bAfterSupport = !State.bAfterAttack;
         State.bAfterMelee = Skill.EffectTags.HasTag(Skill_Attack_Melee);
         State.bAfterShot = IsShot(Skill);
         if (State.bAfterShot && !State.FirstShot.IsSet()) State.FirstShot = Unit.Unit->GetActorLocation();

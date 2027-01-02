@@ -76,7 +76,7 @@ bool FItemPassiveBudgetTest::RunTest(const FString& Parameters)
     }
     TestEqual(TEXT("상시 이동 속도"), Speed, 49);
     TestEqual(TEXT("조건 가속"), Boost, 8);
-    TestEqual(TEXT("기동"), Maneuvers, 17);
+    TestEqual(TEXT("기동"), Maneuvers, 27);
     TestEqual(TEXT("회피"), Evasion, 9);
     FGameplayTagContainer Tags;
     RunItemPassives::AppendTags("Common_Feet_Roll", Tags);

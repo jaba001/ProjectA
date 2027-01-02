@@ -161,7 +161,10 @@ void ACombatRoundCoordinator::UpdateEquipment(int32 Index, float StepSeconds)
         if (State.ArcSpeed != 0.f)
         {
             const FVector Radius = Unit->GetActorLocation() - State.ArcCenter;
-            Goal = State.ArcCenter + Radius.RotateAngleAxis(State.ArcSpeed * StepSeconds, FVector::UpVector);
+            // Clip the last step to the arc checked before departure.
+            // 마지막 스텝은 출발 전에 검사한 원호의 끝까지만 이동합니다.
+            const float ArcSeconds = FMath::Clamp(static_cast<float>(State.MoveEnd - SimulationTime) + StepSeconds, 0.f, StepSeconds);
+            Goal = State.ArcCenter + Radius.RotateAngleAxis(State.ArcSpeed * ArcSeconds, FVector::UpVector);
         }
         const bool bDisabled = ActionBlockedUntil.IsValidIndex(Index) && SimulationTime < ActionBlockedUntil[Index];
         const bool bReached = !bDisabled && MoveUnitToward(Index, Goal, State.MotionSpeed, StepSeconds);
@@ -299,6 +302,19 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
     const FVector Side = FVector::CrossProduct(FVector::UpVector, Toward);
     const double Distance = Target ? FVector::Dist2D(Start, Location(Target)) : 0.0;
     const auto Has = [&State](FName Name) { return State.Has(Name); };
+    // Check the equipped motion tag so an opening move and its follow-up share the same budget.
+    // 첫 진입과 공격 후 이동이 같은 횟수를 쓰도록 장착한 이동기 태그를 확인합니다.
+    const auto MotionIs = [&State](std::initializer_list<FName> Effects)
+    {
+        for (FName Effect : Effects) if (State.Motion == RunItemPassives::Effect(Effect)) return true;
+        return false;
+    };
+    const bool bCircle = State.bAfterAttack
+        && Last
+        && Last->bEnemy != Entry.bEnemy
+        && (MotionIs({"Agile", "Walk", "Sprint", "Lark"})
+            || (State.bAfterMelee && MotionIs({"Iron", "Carrier", "Stride", "Orbit"}))
+            || (State.bAfterShot && MotionIs({"Library", "Bypass", "Mage"})));
     const auto Blocked = [&](FVector From, FVector To, const FCombatRoundUnitView* Ignore)
     {
         for (const FCombatRoundUnitView& Other : View.Units)
@@ -480,7 +496,8 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
             }
         }
     }
-    else if (State.bAfterShot && Has("Kite"))
+    else if (State.bAfterAttack
+        && (MotionIs({"Hide", "Crisis"}) || (State.bAfterShot && Has("Kite"))))
     {
         const FVector Away = Start - Location(Enemy);
         if (Away.Size2D() <= 200.f) Destinations.Add(Start + Away.GetSafeNormal2D() * Range);
@@ -498,15 +515,13 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
     {
         TowardPoint(Location(Last), 100.f);
     }
-    else if ((Has("Orbit")
-        && State.bAfterMelee
-        && Last)
+    else if (bCircle
         || (Has("Backstab")
             && bMelee
             && Target
             && Distance <= Skill->HitRange))
     {
-        const FCombatRoundUnitView* Pivot = Has("Orbit") ? Last : Target;
+        const FCombatRoundUnitView* Pivot = bCircle ? Last : Target;
         Center = Location(Pivot);
         const FVector Radius = Start - Center;
         if (Has("Backstab"))
@@ -521,6 +536,7 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
         }
         Arc = FMath::Min(180.f, FMath::RadiansToDegrees(Range / FMath::Max(1.f, static_cast<float>(Radius.Size2D()))));
         Destinations.Add(Center + Radius.RotateAngleAxis(Arc, FVector::UpVector));
+        if (bCircle) Destinations.Add(Center + Radius.RotateAngleAxis(-Arc, FVector::UpVector));
     }
     else if (Has("Intercept") && Ally)
     {
@@ -685,13 +701,14 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
     {
         Goal.Z = Start.Z;
         if (Goal.ContainsNaN() || FVector::DistSquared2D(Start, Goal) < FMath::Square(5.0)) continue;
-        if (Arc != 0.f)
+        const float TravelArc = bCircle && FVector::CrossProduct(Start - Center, Goal - Center).Z < 0.0 ? -Arc : Arc;
+        if (TravelArc != 0.f)
         {
             bool bClear = true;
             FVector From = Start;
             for (int32 Step = 1; Step <= 12; ++Step)
             {
-                const FVector To = Center + (Start - Center).RotateAngleAxis(Arc * Step / 12.f, FVector::UpVector);
+                const FVector To = Center + (Start - Center).RotateAngleAxis(TravelArc * Step / 12.f, FVector::UpVector);
                 if (!CanTravel(From, To))
                 {
                     bClear = false;
@@ -741,7 +758,7 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
         {
             State.Destination = Goal;
             State.ArcCenter = Center;
-            State.ArcSpeed = Arc / Duration;
+            State.ArcSpeed = TravelArc / Duration;
             State.MotionSpeed = (Arc != 0.f ? Range : FVector::Dist2D(Start, Goal)) / Duration;
             State.MoveEnd = SimulationTime + Duration;
             State.bRetreating = bCrisis;

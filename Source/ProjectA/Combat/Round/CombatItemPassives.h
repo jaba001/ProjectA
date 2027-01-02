@@ -229,6 +229,7 @@ namespace CombatItemPassives
         int32 LastMelee = INDEX_NONE;
         int32 EvadedCasterId = INDEX_NONE;
         bool bEvadedProjectile = false;
+        bool bAfterAttack = false;
         bool bAfterMelee = false;
         bool bAfterShot = false;
         bool bAfterSupport = false;
