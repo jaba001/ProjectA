@@ -175,7 +175,7 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
             TestTrue(*Id, bBasic);
         }
     }
-    TestEqual(TEXT("Every weapon other than quivers grants an action"), Count, 87);
+    TestEqual(TEXT("Every weapon other than quivers grants an action"), Count, 88);
     TestEqual(TEXT("Every authored active has a valid weapon loadout"), Seen.Num(), 63);
     TestEqual(TEXT("원형 8종, 부채꼴 4종, 직사각형 2종"), AreaSkills.Num(), 14);
     return true;

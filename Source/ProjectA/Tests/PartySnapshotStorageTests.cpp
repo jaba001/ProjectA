@@ -60,6 +60,7 @@ namespace
         Member.Stats.CurrentHP = 71.25f;
         Member.Stats.Speed = 21.25f;
         Member.Stats.MaxMP = Member.Stats.CurrentMP = 30;
+        Member.OpeningGold = 17;
         Member.SkillIds = { TEXT("BasicAttack"), TEXT("Sweep"), TEXT("Shield"), TEXT("Charge"), TEXT("Volley"), TEXT("Flame") };
         Member.EquipmentIds = { TEXT("Equipment.Bow"), TEXT("Equipment.Ring") };
         Member.TacticsId = TEXT("Tactics.Aggressive");
@@ -70,6 +71,7 @@ namespace
         Member.ClassId = TEXT("Mage");
         Member.CharacterName = TEXT("저장된 마법사");
         Member.Stats.CurrentHP = 0.0f;
+        Member.OpeningGold = 4;
         Member.SkillIds = { TEXT("BasicAttack") };
         Member.EquipmentIds.Empty();
         Member.TacticsId = NAME_None;
@@ -107,6 +109,9 @@ bool FPartySnapshotValidationTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Speed defaults to ten when serialized data supplies no value"), DefaultStats.Speed, 10.0f);
 
     FPartySnapshot Invalid = Valid;
+    Invalid.Members[0].OpeningGold = -1;
+    TestFalse(TEXT("음수 전투 시작 골드 거절"), UPartySnapshotLibrary::ValidateSnapshot(Invalid, Error));
+    Invalid = Valid;
     const auto Reject = [this, &Valid, &Invalid, &Error](const TCHAR* Label)
     {
         TestFalse(Label, UPartySnapshotLibrary::ValidateSnapshot(Invalid, Error));

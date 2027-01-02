@@ -1028,6 +1028,92 @@ bool FTargetRunFourOpponentsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPvpTreasureBladeTest, "ProjectA.Run.Target.PvpMatch.TreasureBlade", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunPvpTreasureBladeTest::RunTest(const FString& Parameters)
+{
+    FTargetRunTransactionFixture Fixture;
+    if (!TestTrue(TEXT("두 명이 첫 PvP에 출발한다"), Fixture.InitializeEveryProfession(2) && Fixture.Run->SkipPveQuest())) return false;
+    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!TestTrue(TEXT("출발한 두 명의 저장"), Save.IsValid() && Save->Party.Num() == 2)) return false;
+
+    // Rebuild the first match after the companion has finished shopping, with two fixed balances and independent swords.
+    // 동료의 장보기가 끝난 뒤 서로 다른 두 잔액과 각자 만든 검으로 첫 매칭을 다시 구성합니다.
+    const FRunItemDefinition* Base = Save->ItemShopState.Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.ItemId == TEXT("Local_TreasureSword"); });
+    if (!TestNotNull(TEXT("만금의 검 원본"), Base)) return false;
+    const FGameplayTag MainHand = URunEquipmentCatalog::GetWeaponSlot(0);
+    const FGameplayTag TreasureBlade = FGameplayTag::RequestGameplayTag(TEXT("Item.Passive.TreasureBlade"));
+    FRandomStream Random(31);
+    for (FRunPartyMember& Source : Save->Party)
+    {
+        Source.Gold = Source.SlotIndex == 0 ? 27 : 63;
+        Source.CurrentHP = 1.f;
+        Source.CurrentMP = 0.f;
+        FRunItemDefinition Sword;
+        if (!TestTrue(TEXT("착용자별 만금의 검 생성"), RunWeaponSkillRules::Generate(*Base, Save->WeaponSkillRules, Random, Sword, Fixture.Error))) return false;
+        FRunEquipmentCommand Command;
+        Command.CharacterId = Source.CharacterId;
+        Command.ItemIndex = Source.Items.Add(Sword);
+        Command.TargetSlot = MainHand;
+        Command.ExpectedRevision = Source.Equipment.Revision;
+        if (!TestTrue(TEXT("각자 주무기에 장착"), RunEquipmentRules::Apply(Source, Command, Fixture.Error))) return false;
+    }
+    Save->TargetRun.PvpMatch.Rounds.Reset();
+    if (!TestTrue(TEXT("착용자 두 명을 반복 복제"), RunPvpMatch::Assign(Save->TargetRun, 1, {}, Save->Party, *Fixture.Run->PartyDefinition, Fixture.Error))) return false;
+    if (!FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error)
+        || !Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error)
+        || !Fixture.ReloadBoundary(*this)) return false;
+    const FRunTargetState Departed = Fixture.Run->GetTargetRunState();
+    const FPartySnapshot* Opponent = Departed.FindPvpOpponent(1);
+    if (!TestTrue(TEXT("저장 복원 후 상대 네 명"), Opponent && Opponent->Members.Num() == 4)) return false;
+    const UOpponentSnapshotCatalogDataAsset* Catalog = CastChecked<UOpponentSnapshotCatalogDataAsset>(Departed.OpponentCatalog.TryLoad());
+    FSnapshotItemCatalog Items(Fixture.Run->GetPartyMembers());
+    for (int32 Index = 0; Index < Opponent->Members.Num(); ++Index)
+    {
+        const FPartySnapshotMember& Copy = Opponent->Members[Index];
+        const FRunPartyMember& Source = Save->Party[Index % 2];
+        TestEqual(TEXT("본래 착용자의 슬롯"), Copy.GetMirrorSourceSlot(), Source.SlotIndex);
+        TestEqual(TEXT("복제된 출발 잔액"), Copy.OpeningGold, Source.Gold);
+        FSnapshotResolvedBuild Build;
+        if (!TestTrue(TEXT("저장된 상대의 전투 장비 구성"), Catalog->ResolveBuild(Copy, Build, Fixture.Error, &Items, false))) return false;
+        const FRunEquipmentVisual* Sword = Build.Visuals.FindByPredicate([TreasureBlade](const FRunEquipmentVisual& Visual) { return Visual.ItemTags.HasTagExact(TreasureBlade); });
+        if (!TestNotNull(TEXT("복제한 검의 장비 효과"), Sword)) return false;
+        TestEqual(TEXT("검의 기본 피해 유지"), Sword->WeaponDamage, 12.f);
+        TestEqual(TEXT("검에 전달된 전투 시작 잔액"), Sword->OpeningGold, Source.Gold);
+        float Damage = 0.f;
+        if (!TestTrue(TEXT("복제한 검 단독 일반 피해"), EquipmentCombatRules::ResolveDamage({*Sword}, MainHand, Damage))) return false;
+        TestEqual(TEXT("각자 보유한 골드만 한 번 가산"), Damage, Index % 2 == 0 ? 17.f : 24.f);
+    }
+
+    FPartySnapshotMember& Last = Save->TargetRun.PvpMatch.Rounds[0].Snapshot.Members.Last();
+    const int32 Balance = Last.OpeningGold;
+    RunCheckpointTests::ExpectRejections(*this, 2);
+    for (const int32 Invalid : {Balance + 1, 0})
+    {
+        Last.OpeningGold = Invalid;
+        const TCHAR* Label = Invalid == 0 ? TEXT("검을 든 복제본의 출발 잔액 누락") : TEXT("피해량이 같은 1G 차이의 출발 잔액 변조");
+        if (!FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error) || !RunCheckpointTests::CheckRejectedCheckpoint(*this, Fixture, Label)) return false;
+    }
+    Last.OpeningGold = Balance;
+    if (!FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error) || !Fixture.ReloadBoundary(*this)) return false;
+    if (!TestTrue(TEXT("PvP 승리 뒤 다음 마을에서 이자를 받고 복원"), Fixture.Fight(true) && Fixture.Advance() && Fixture.ReloadBoundary(*this))) return false;
+    for (const FRunPartyMember& Source : Fixture.Run->GetPartyMembers())
+    {
+        TestTrue(TEXT("원본 잔액은 이자로 증가"), Source.Gold > Save->Party[Source.SlotIndex].Gold);
+    }
+    const int32 BeforeReward = Fixture.Run->GetPartyMembers()[0].Gold;
+    if (!TestTrue(TEXT("퀘스트 승리 보상을 받고 다음 PvP 출발"), Fixture.Fight(true) && Fixture.Advance()
+        && Fixture.Run->LeaveRunEncounter() && Fixture.ReloadBoundary(*this))) return false;
+    const int32 AfterReward = Fixture.Run->GetPartyMembers()[0].Gold;
+    TestTrue(TEXT("본인 퀘스트 보상으로 잔액 증가"), AfterReward > BeforeReward);
+    const FPartySnapshot* Next = Fixture.Run->GetTargetRunState().FindPvpOpponent(3);
+    if (!TestTrue(TEXT("다음 회차의 복제 상대"), Next && Next->Members.Num() == 4)) return false;
+    TestEqual(TEXT("새 회차부터 보상 후 잔액 사용"), Next->Members[0].OpeningGold, AfterReward);
+    TestEqual(TEXT("두 번째 사본도 새 잔액 사용"), Next->Members[2].OpeningGold, AfterReward);
+    const FPartySnapshot* History = Fixture.Run->GetTargetRunState().FindPvpOpponent(1);
+    return TestTrue(TEXT("보상 후에도 종료된 회차의 출발 잔액과 장비 유지"), History && SameTargetOpponentMembers(History->Members, Opponent->Members));
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPvpSkillPriorityTest, "ProjectA.Run.Target.PvpMatch.SkillPriority", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTargetRunPvpSkillPriorityTest::RunTest(const FString& Parameters)

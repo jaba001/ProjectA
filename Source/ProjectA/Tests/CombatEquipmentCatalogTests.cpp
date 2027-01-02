@@ -573,10 +573,10 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
         TestFalse(Id + TEXT(" 다음 장비 검사에 이전 착용자가 남지 않음"), IsValid(Wearer));
         Items.Add(Base.ItemId);
     }
-    TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 407);
-    TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 87);
+    TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 408);
+    TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 88);
     TestEqual(TEXT("쌍수 전용을 포함해 적중한 무기 액티브"), Actives.Num(), 63);
-    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 240);
+    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 241);
     if (bAudit)
     {
         const FString Path = FPaths::ProjectSavedDir() / TEXT("BalanceProbes") / TEXT("EquipmentAudit.csv");

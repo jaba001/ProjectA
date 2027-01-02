@@ -156,6 +156,7 @@
 "Local_Caravan","Item.Passive.Harden","4","3","0","0","0","0","0","5","0","전투 시작 후 {간격}마다 방어도 +{효과량}"
 "Local_ThiefAlley","Item.Passive.KillGuard","3","0","0","0","0","0","0","0","0","직접 처치 시 다음 직격 피해 15 감소"
 "Local_TreasureChest","Item.Passive.InitialGuard","0","0","0","0","0","0","0","7","0","전투 시작 후 5초간 받는 직격 피해 {효과량} 감소"
+"Local_TreasureSword","Item.Passive.TreasureBlade","0","0","0","0","0","0","0","1","5","전투 시작 시 자신이 가진 골드 {보조 효과량}G당 일반 피해 +{효과량}. 골드는 줄지 않음"
 "Local_Circus","Item.Passive.Release","0","1","0.1","0","0","0","0","0","0","스턴이 끝나면 보호막 18 획득"
 "Trade_Basic","Item.Passive.Fourth","0","0","0","0","0","0","0","0.2","0","매 네 번째 공격 스킬의 직격 피해 +{비율}"
 "Trade_Snow","Item.Passive.Purify","0","1","0","0","0","0","0","0","0","전투 시작 6초 후 자신의 화상·중독·냉각을 제거하고 종류마다 보호막 10 획득"

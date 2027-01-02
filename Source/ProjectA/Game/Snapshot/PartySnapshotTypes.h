@@ -107,6 +107,9 @@ struct PROJECTA_API FPartySnapshotMember
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     FGameplayTagContainer TownEffects;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot", meta = (ClampMin = "0"))
+    int32 OpeningGold = 0;
+
     // Number of the last town reached, for town effects that grow with the zone.
     // 구간에 따라 강해지는 마을 효과가 쓰는 마지막 도착 마을의 번호입니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot", meta = (ClampMin = 0))

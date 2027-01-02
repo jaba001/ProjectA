@@ -12,6 +12,7 @@
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunItemPassives.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "NativeGameplayTags.h"
 #include "Profession/ProfessionBase.h"
@@ -702,6 +703,7 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         Visual.ItemTags = Item.Tags;
         Visual.WeaponSkillAssets = Item.GrantedSkills;
         Visual.WeaponDamage = Item.WeaponDamage;
+        if (Item.Tags.HasTagExact(RunItemPassives::Effect("TreasureBlade"))) Visual.OpeningGold = Member.Gold;
         Visual.AmmoCapacity = GetQuiverCapacity(Item);
         Visual.AmmoSpent = Item.AmmoSpent;
         Visual.MagicDamage = Item.MagicDamage;

@@ -5,6 +5,7 @@
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentTypes.h"
 #include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunItemPassives.h"
 #include "Game/Run/RunItemShopCatalog.h"
 
 namespace EquipmentCombatRules
@@ -75,6 +76,12 @@ float EquipmentCombatRules::ChannelPower(const TArray<FRunEquipmentVisual>& Equi
             // Only design items author a physical value outside the hands; legacy and layer entries keep a default that is not a bonus.
             // 손 밖의 물리 수치는 기획 아이템만 작성하며, 기존 저장·추가 메시 항목의 기본값은 보너스가 아닙니다.
             if (bWeapon || Item.ItemTags.HasTag(RunItemCatalog::GetEquipmentTag())) Value = Item.WeaponDamage;
+            if (bWeapon && Item.OpeningGold > 0)
+            {
+                const FGameplayTag Tag = RunItemPassives::Effect("TreasureBlade");
+                const RunItemPassives::FRule* Rule = Item.ItemTags.HasTagExact(Tag) ? RunItemPassives::Find(Tag) : nullptr;
+                if (Rule && Rule->Extra >= 1.f) Value += FMath::FloorToDouble(static_cast<double>(Item.OpeningGold) / Rule->Extra) * Rule->Amount;
+            }
         }
         else if (Channel == ProjectACombatTags::Skill_Attack_Magic) Value = Item.MagicDamage;
         else if (const FRunItemStatusPower* Status = Item.StatusPower.FindByPredicate([Channel](const FRunItemStatusPower& Entry) { return Entry.Status == Channel; })) Value = Status->Value;

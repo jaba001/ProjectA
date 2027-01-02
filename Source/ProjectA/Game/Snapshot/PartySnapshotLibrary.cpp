@@ -111,9 +111,10 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
             OutError = FText::FromString(TEXT("상대 파티의 전술 대상이 다른 파티원을 가리키지 않습니다."));
             return false;
         }
-        if (Member.TownZone < 0 || Member.TownBond < 0 || !RunTownEffects::ValidateTags(Member.TownEffects))
+        if (Member.TownZone < 0 || Member.TownBond < 0
+            || Member.OpeningGold < 0 || !RunTownEffects::ValidateTags(Member.TownEffects))
         {
-            OutError = FText::FromString(TEXT("파티원의 마을 효과가 올바르지 않습니다."));
+            OutError = FText::FromString(TEXT("파티원의 마을 효과 또는 전투 시작 골드가 올바르지 않습니다."));
             return false;
         }
 

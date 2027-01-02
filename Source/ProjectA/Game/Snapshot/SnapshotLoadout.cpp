@@ -1,5 +1,6 @@
 #include "Game/Snapshot/SnapshotLoadout.h"
 #include "Game/Run/RunItemAiRules.h"
+#include "Game/Run/RunItemPassives.h"
 
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunEquipmentCatalog.h"
@@ -60,6 +61,7 @@ namespace
 void SnapshotLoadout::BuildMember(const FPartySnapshotMember& Member, const TArray<FSoftObjectPath>& InnateSkills, const TArray<FRunItemDefinition>& Catalog, FRunPartyMember& OutMember)
 {
     OutMember = MakeWearer(Member.ClassId, Member.Appearance, InnateSkills, Member.TownEffects, Member.TownZone);
+    OutMember.Gold = Member.OpeningGold;
     OutMember.SkillPriority = Member.SkillPriority;
     for (const FName ItemId : Member.EquipmentIds)
     {
@@ -130,6 +132,7 @@ bool FSnapshotItemCatalog::ResolveMirror(const FPartySnapshotMember& Member, FSn
         || Member.TownEffects != Source->TownGrowth.Effects
         || Member.TownZone != Source->TownGrowth.Zone
         || Member.TownBond != Source->TownGrowth.Bond
+        || Member.OpeningGold < 0 || (Member.OpeningGold != 0 && Member.OpeningGold != Source->Gold)
         || Member.SkillPriority != Source->SkillPriority
         || Member.EquipmentIds.Num() != Source->Equipment.Slots.Num()
         || Member.EquipmentSlots.Num() != Member.EquipmentIds.Num()
@@ -140,6 +143,9 @@ bool FSnapshotItemCatalog::ResolveMirror(const FPartySnapshotMember& Member, FSn
         if (!Source->Items.IsValidIndex(Slot.ItemIndex)
             || Member.EquipmentSlots[Index] != Slot.SlotTag
             || Member.EquipmentIds[Index] != RunChoiceLog::ItemKey(Source->Items[Slot.ItemIndex])) return false;
+        // Older mirrors omitted the balance. A weapon that spends no gold but scales with it always needs the exact balance.
+        // 잔액이 없던 복제 기록을 허용하되 보유 골드에 비례하는 무기는 원본과 잔액이 꼭 맞아야 합니다.
+        if (Member.OpeningGold != Source->Gold && Source->Items[Slot.ItemIndex].Tags.HasTagExact(RunItemPassives::Effect("TreasureBlade"))) return false;
     }
 
     // Read only the equipped copies, including their rolled skills and body layers. The frozen stats already include every bonus.
@@ -181,6 +187,11 @@ static bool ApplyTownEffects(const FGameplayTagContainer& Effects, FPartySnapsho
 bool SnapshotLoadout::Resolve(const FPartySnapshotMember& Member, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& InnateSkills, FSnapshotResolvedBuild& OutBuild, FText& OutError, FSnapshotItemCatalog* SharedCatalog, bool bLoadMeshes)
 {
     OutBuild = FSnapshotResolvedBuild();
+    if (Member.OpeningGold < 0)
+    {
+        OutError = FText::FromString(TEXT("전투 시작 골드는 음수일 수 없습니다."));
+        return false;
+    }
     OutBuild.Stats = Member.Stats;
     OutBuild.Skills = InnateSkills;
     const RunTownEffects::FRule Town = RunTownEffects::Combine(Member.TownEffects);

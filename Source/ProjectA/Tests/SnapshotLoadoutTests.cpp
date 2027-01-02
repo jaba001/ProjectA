@@ -5,7 +5,59 @@
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/EquipmentCombatRules.h"
+#include "Game/Run/RunItemPassives.h"
+#include "GAS/CombatGameplayTags.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSnapshotTreasureSwordTest, "ProjectA.Run.SnapshotLoadout.TreasureSword", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSnapshotTreasureSwordTest::RunTest(const FString& Parameters)
+{
+    FText Error;
+    FSnapshotItemCatalog Items;
+    const auto* Catalog = Items.Get(Error);
+    if (!TestNotNull(TEXT("만금의 검 카탈로그"), Catalog)) return false;
+    const FName Sword(TEXT("Local_TreasureSword"));
+    const auto* Item = Catalog->FindByPredicate([Sword](const FRunItemDefinition& Entry) { return Entry.ItemId == Sword; });
+    if (!TestNotNull(TEXT("만금의 검"), Item)) return false;
+    TestEqual(TEXT("파란색 가격"), Item->Price, 3);
+    TestTrue(TEXT("보물상자 마을에서만 진열"), RunItemShopCatalog::MatchesStockSource(*Item, FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.TreasureChest")))
+        && !RunItemShopCatalog::MatchesStockSource(*Item, FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Capital"))));
+    const FGameplayTag Tag = RunItemPassives::Effect("TreasureBlade");
+    if (!TestTrue(TEXT("보유 골드 패시브"), Tag.IsValid() && Item->Tags.HasTagExact(Tag))) return false;
+    FPartySnapshotMember Member;
+    Member.ClassId = TEXT("Warrior");
+    Member.Stats.MaxHP = Member.Stats.CurrentHP = 100.f;
+    Member.EquipmentIds = {Sword};
+    for (const int32 Gold : {0, 4, 5, 9, 10, 149, 5000000})
+    {
+        Member.OpeningGold = Gold;
+        FRunPartyMember Wearer;
+        SnapshotLoadout::BuildMember(Member, {}, *Catalog, Wearer);
+        TArray<FRunEquipmentVisual> Player;
+        FSnapshotResolvedBuild Opponent;
+        if (!RunEquipmentRules::BuildVisuals(Wearer, Player, Error, false)
+            || !SnapshotLoadout::Resolve(Member, {}, Opponent, Error, &Items, false)
+            || Player.IsEmpty() || Opponent.Visuals.IsEmpty()) return TestTrue(TEXT("착용 및 복원 ") + Error.ToString(), false);
+        TestEqual(TEXT("전투 준비 중 골드를 쓰지 않음"), Wearer.Gold, Gold);
+        Wearer.Gold = 0;
+        const float Expected = 12.f + Gold / 5;
+        for (auto* Gear : {&Player, &Opponent.Visuals})
+        {
+            float Physical = 0.f;
+            const FGameplayTag Slot = (*Gear)[0].SlotTag;
+            TestTrue(TEXT("실제 손의 일반 피해 계산"), EquipmentCombatRules::ResolveDamage(*Gear, Slot, Physical));
+            TestEqual(TEXT("5G당 일반 피해 1 증가"), Physical, Expected);
+            TestEqual(TEXT("마법 위력은 유지"), EquipmentCombatRules::ChannelPower(*Gear, Slot, ProjectACombatTags::Skill_Attack_Magic), 0.f);
+            TestEqual(TEXT("전투 시작 골드 고정"), (*Gear)[0].OpeningGold, Gold);
+            (*Gear)[0].ItemTags.RemoveTag(Tag);
+            TestTrue(TEXT("태그가 없으면 기본 피해만 적용"), EquipmentCombatRules::ResolveDamage(*Gear, Slot, Physical) && Physical == 12.f);
+        }
+    }
+    TestEqual(TEXT("원본 무기 피해 유지"), Item->WeaponDamage, 12.f);
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSnapshotArmorTest, "ProjectA.Run.SnapshotLoadout.ArmorParity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

@@ -130,7 +130,7 @@
 
 `UPartySnapshotSaveGame`에 `FPartySnapshot`을 담아 SaveGame API로 저장한다(동기 I/O). 실시간 상대 접속 없이 상대 빌드 하나로 Encounter를 만든다.
 
-- 상대 빌드와 실행 중인 전투의 계획·명령은 분리한다. Snapshot에는 ID·표시 이름·직업·능력치·스킬·장비·배치·버전과 외형·스킬 우선순위·마을 효과를 담는다.
+- 상대 빌드와 실행 중인 전투의 계획·명령은 분리한다. Snapshot에는 ID·표시 이름·직업·능력치·스킬·장비·배치·버전과 외형·스킬 우선순위·마을 효과·전투 시작 골드를 담는다. 착용 효과 계산에는 각 멤버의 0 이상인 출발 잔액을 쓴다.
 - 카탈로그가 고정 ID를 신뢰된 Enemy 클래스/스킬로 해석한다. 임의 클래스 경로는 실행하지 않는다.
 - 1~4명, FormationSlot 0~3, 스킬 1개 이상(상한 없음). ID·배치·스킬 중복과 별칭 중복을 거절한다.
 - `ResolveSkills`는 `RunRecoveryRules::IsConsumable`로 `Item.Consumable` 태그 스킬을 거절한다.

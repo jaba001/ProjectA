@@ -101,6 +101,7 @@ FText RunItemPassives::Description(const FRule& Rule)
     if (Rule.DescriptionTemplate.IsEmpty() && Rule.Speed <= 0.f) return FText::GetEmpty();
     FString EffectText = Rule.DescriptionTemplate;
     EffectText.ReplaceInline(TEXT("{효과량}"), *FString::Printf(TEXT("%g"), Rule.Amount));
+    EffectText.ReplaceInline(TEXT("{보조 효과량}"), *FString::Printf(TEXT("%g"), Rule.Extra));
     EffectText.ReplaceInline(TEXT("{비율}"), *FString::Printf(TEXT("%g%%"), Rule.Amount * 100.f));
     EffectText.ReplaceInline(TEXT("{보조 비율}"), *FString::Printf(TEXT("%g%%"), Rule.Extra * 100.f));
     EffectText.ReplaceInline(TEXT("{가속}"), *FString::Printf(TEXT("+%g%%"), Rule.Boost * 100.f));

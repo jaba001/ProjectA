@@ -167,7 +167,7 @@ bool FRunItemOriginTest::RunTest(const FString& Parameters)
         }
         else TestTrue(TEXT("일반 장비의 공통 태그"), Item.Tags.HasTag(RunItemCatalog::GetCommonTag()));
     }
-    TestEqual(TEXT("특산품 수"), Specialties, 58);
+    TestEqual(TEXT("특산품 수"), Specialties, 59);
     TestEqual(TEXT("유니크 수"), Uniques, 24);
     TestEqual(TEXT("특산품 원산지 수"), TownCounts.Num(), 38);
     TestEqual(TEXT("전리품 보유 몬스터 수"), MonsterCounts.Num(), 12);

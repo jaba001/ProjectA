@@ -194,7 +194,7 @@ bool FRunWeaponVisualTest::RunTest(const FString& Parameters)
     }
     TestEqual(TEXT("무기 외형 수"), Meshes.Num(), 31);
     TestEqual(TEXT("기존 무기 전용 경로 보존"), DedicatedMeshCount, 31);
-    TestEqual(TEXT("공통·특산·유니크 무기 장착"), WeaponCount, 103);
+    TestEqual(TEXT("공통·특산·유니크 무기 장착"), WeaponCount, 104);
     return true;
 }
 

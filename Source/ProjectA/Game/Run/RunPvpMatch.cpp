@@ -67,6 +67,7 @@ namespace
             Member.TownEffects = Source.TownGrowth.Effects;
             Member.TownZone = Source.TownGrowth.Zone;
             Member.TownBond = Source.TownGrowth.Bond;
+            Member.OpeningGold = Source.Gold;
             FPartySnapshotStats& Stats = Member.Stats;
             Stats.MaxHP = Profession.MaxHP;
             Stats.CurrentHP = Source.CurrentHP < 0.f ? Stats.MaxHP : FMath::Min(Source.CurrentHP, Stats.MaxHP);

@@ -75,6 +75,7 @@
 "Local_Abyss","Skill.Active.Conduit;Skill.Active.Bolt"
 "Local_KnightFortress","Skill.Active.Cover;Skill.Active.GuardHit"
 "Local_Capital","Skill.Active.Silence;Skill.Active.Strike"
+"Local_TreasureSword","Skill.Active.Strike"
 "Local_Colosseum","Skill.Active.Riposte;Skill.Active.Strike;Skill.Active.Twin"
 "Local_Sanctuary","Skill.Active.Heal;Skill.Active.Bolt"
 "Local_MageTower","Skill.Active.StarArrow;Skill.Active.Shot;Skill.Active.BowBash"

@@ -639,7 +639,7 @@ bool FRunItemShopEquipmentSupportTest::RunTest(const FString& Parameters)
 {
     TArray<FRunItemDefinition> Catalog;
     FText Error;
-    if (!TestTrue(TEXT("장비 407종을 모두 불러옴"), RunItemShopCatalog::Load(Catalog, Error) && Catalog.Num() == 407)) return false;
+    if (!TestTrue(TEXT("장비 408종을 모두 불러옴"), RunItemShopCatalog::Load(Catalog, Error) && Catalog.Num() == 408)) return false;
     for (const FRunItemDefinition& Item : Catalog)
     {
         const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Item);
@@ -775,7 +775,7 @@ bool FRunItemShopPersistenceTest::RunTest(const FString& Parameters)
     const FRunPartyMember Buyer = Fixture.Member(3);
     const FRunItemShopState Initial = Fixture.Run->GetItemShopState();
     if (!TestEqual(TEXT("The item shop displays exactly five offers"), Initial.Offers.Num(), 5)) return false;
-    TestEqual(TEXT("상점에 기획 카탈로그 407종 고정"), Initial.Catalog.Num(), 407);
+    TestEqual(TEXT("상점에 기획 카탈로그 408종 고정"), Initial.Catalog.Num(), 408);
     TestTrue(TEXT("New runs load authored gameplay names"), Initial.Catalog.ContainsByPredicate([](const FRunItemDefinition& Item) { return Item.DisplayName.ToString() != Item.Asset.GetAssetName(); }));
     TSet<RunItemShopCatalog::FCatalogItemKey> Keys;
     for (const FRunItemShopOffer& Offer : Initial.Offers)
