@@ -18,7 +18,6 @@
 ### 제안 53 · 전투 전리품
 
 - [ ] 출전 후보 235종 중 고유 장비가 없는 223종의 [장비안](Monsters/MONSTER_DROP_ASSETS.csv)을 구현해 [드롭 표](../DataCatalogs/MONSTER_DROPS.csv)에 연결한다. 출전 보류 13종과 [용의 시련](TOWNS.md#10-용-사원) 전용 보상은 별도다.
-- [ ] 활성 [스쿼드](../DataCatalogs/TOWN_SQUADS.csv)에 없는 16종과 [검투사 연전](TOWNS.md#35-투기장) 도입 시 빠지는 투기장 전용 2종의 획득처를 정한다. [편성안](Monsters/MONSTER_DROP_ASSETS.csv)별 출현 구간과 선호 마을 예외를 검토한다.
 - 미결정 · 협동 인원별 확률 보정, 고유 장비 등급·수치.
 - 미결정 · 약탈 시 일시 효과·각인을 복제하지 않고 미상환 대여품·계약품을 제외할지 정한다.
 

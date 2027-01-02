@@ -9,7 +9,7 @@
 | ![숲 늑대](Images/Monsters/Concepts/Wolf.png) | ![고블린 방패 전사](Images/Monsters/Concepts/GoblinWarrior.png) | ![새벽핵 쌍검병](Images/Monsters/Concepts/DawnCoreBlade.png) |
 | 이삭처럼 겹치는 목털 | 못으로 덧댄 뚜껑 방패 | 궤도 관문을 닮은 가슴핵 |
 
-[출전 후보](../DataCatalogs/MONSTER_SPAWN_PROBABILITIES.csv) **235종**의 교체 시안이다. [활성 마을](../DataCatalogs/TOWNS.csv) 38곳의 [추첨 가능한 편성](../DataCatalogs/TOWN_SQUADS.csv) 283개에서 쓰는 종은 **219종**이다. 나머지 **16종**은 도감에 **예비**로 표시한다. 이름과 ID는 현행 데이터 대조용이며 원화와 동작 설명은 제작 방향이다.
+[출전 후보](../DataCatalogs/MONSTER_SPAWN_PROBABILITIES.csv) **235종**의 교체 시안이다. [활성 마을](../DataCatalogs/TOWNS.csv) 38곳의 [추첨 가능한 편성](../DataCatalogs/TOWN_SQUADS.csv) 297개에서 쓰는 종은 **234종**이다. 용 사원의 **악몽의 용**만 도감에 **예비**로 표시한다. 이름과 ID는 현행 데이터 대조용이며 원화와 동작 설명은 제작 방향이다.
 
 ## 모델링 기준
 
@@ -196,7 +196,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![대숲 호랑이](Images/Monsters/Concepts/Tiger.png)<br>**대숲 호랑이**<br>`Tiger`<br>대나무 마디를 닮은 끊어진 먹줄 | ![그림자 표범](Images/Monsters/Concepts/Panther.png)<br>**그림자 표범**<br>`Panther`<br>긴 등줄기와 갈고리처럼 감은 꼬리 끝 | ![큰엄니 멧돼지](Images/Monsters/Concepts/TuskBoar.png)<br>**큰엄니 멧돼지**<br>`TuskBoar`<br>꽃잎빛으로 휘는 거대한 엄니 |
-| ![땅거미 늑대](Images/Monsters/Concepts/DuskWolf.png)<br>**땅거미 늑대**<br>`DuskWolf`<br>눈가 붉은 띠와 긴 검은 정강이 | ![황금 호랑이](Images/Monsters/Concepts/CaveTiger.png)<br>**황금 호랑이**<br>`CaveTiger`<br>황금 줄무늬 아래 부채처럼 벌어진 볼털 | ![회색늑대](Images/Monsters/Concepts/GrayWolf.png)<br>**회색늑대** · 예비<br>`GrayWolf`<br>곧은 귀와 검게 물든 꼬리 끝 |
+| ![땅거미 늑대](Images/Monsters/Concepts/DuskWolf.png)<br>**땅거미 늑대**<br>`DuskWolf`<br>눈가 붉은 띠와 긴 검은 정강이 | ![황금 호랑이](Images/Monsters/Concepts/CaveTiger.png)<br>**황금 호랑이**<br>`CaveTiger`<br>황금 줄무늬 아래 부채처럼 벌어진 볼털 | ![회색늑대](Images/Monsters/Concepts/GrayWolf.png)<br>**회색늑대**<br>`GrayWolf`<br>곧은 귀와 검게 물든 꼬리 끝 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
 
@@ -207,7 +207,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![큰상아 코끼리](Images/Monsters/Concepts/Elephant.png)<br>**큰상아 코끼리**<br>`Elephant`<br>기운 천막천 아래로 내민 한 쌍의 상아 | ![초원 수사자](Images/Monsters/Concepts/Lion.png)<br>**초원 수사자**<br>`Lion`<br>청동 원반처럼 둘러친 짙은 갈기 | ![초원 암사자](Images/Monsters/Concepts/Lioness.png)<br>**초원 암사자**<br>`Lioness`<br>눈 아래 짙은 선과 날렵한 허리 |
-| ![성난 코뿔소](Images/Monsters/Concepts/Rhino.png)<br>**성난 코뿔소**<br>`Rhino`<br>청동을 씌운 코뿔과 판갑 같은 주름 | ![흑굴 곰](Images/Monsters/Concepts/CaveBear.png)<br>**흑굴 곰** · 예비<br>`CaveBear`<br>밝은 주둥이만 도드라진 검은 털 | ![중갑 곰](Images/Monsters/Concepts/StoneBear.png)<br>**중갑 곰**<br>`StoneBear`<br>광석 어깨판에서 앞발까지 이어지는 돌갑옷 |
+| ![성난 코뿔소](Images/Monsters/Concepts/Rhino.png)<br>**성난 코뿔소**<br>`Rhino`<br>청동을 씌운 코뿔과 판갑 같은 주름 | ![흑굴 곰](Images/Monsters/Concepts/CaveBear.png)<br>**흑굴 곰**<br>`CaveBear`<br>밝은 주둥이만 도드라진 검은 털 | ![중갑 곰](Images/Monsters/Concepts/StoneBear.png)<br>**중갑 곰**<br>`StoneBear`<br>광석 어깨판에서 앞발까지 이어지는 돌갑옷 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
 
@@ -251,7 +251,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![바위 골렘](Images/Monsters/Concepts/Golem.png)<br>**바위 골렘**<br>`Golem`<br>둥근 바위팔과 몸통의 초록색 핵 | ![균열 바위 골렘](Images/Monsters/Concepts/CragGolem.png)<br>**균열 바위 골렘**<br>`CragGolem`<br>갈라진 틈과 돌주먹 끝에 돋은 쐐기 | ![정령 기갑병](Images/Monsters/Concepts/ElementalSentry.png)<br>**정령 기갑병**<br>`ElementalSentry`<br>은빛 흉갑 틈의 주황색 불씨 |
-| ![정령 기갑대장](Images/Monsters/Concepts/ElementalTitan.png)<br>**정령 기갑대장**<br>`ElementalTitan`<br>양어깨 보라 결정 아래 푸른 얼음 주먹 | ![철갑 석상 골렘](Images/Monsters/Concepts/ArmoredGolem.png)<br>**철갑 석상 골렘**<br>`ArmoredGolem`<br>달문 같은 머리 장식과 철판을 댄 석재 | ![보물고의 괴수](Images/Monsters/Concepts/VaultBeast.png)<br>**보물고의 괴수** · 예비<br>`VaultBeast`<br>자물쇠처럼 닫히는 금빛 턱과 옥 발톱 |
+| ![정령 기갑대장](Images/Monsters/Concepts/ElementalTitan.png)<br>**정령 기갑대장**<br>`ElementalTitan`<br>양어깨 보라 결정 아래 푸른 얼음 주먹 | ![철갑 석상 골렘](Images/Monsters/Concepts/ArmoredGolem.png)<br>**철갑 석상 골렘**<br>`ArmoredGolem`<br>달문 같은 머리 장식과 철판을 댄 석재 | ![보물고의 괴수](Images/Monsters/Concepts/VaultBeast.png)<br>**보물고의 괴수**<br>`VaultBeast`<br>자물쇠처럼 닫히는 금빛 턱과 옥 발톱 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
 
@@ -349,8 +349,8 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![악몽의 용](Images/Monsters/Concepts/Dragon.png)<br>**악몽의 용** · 예비<br>`Dragon`<br>눈무늬 날개막과 낮게 갈라진 턱 | ![공포의 용](Images/Monsters/Concepts/TerrorDragon.png)<br>**공포의 용** · 예비<br>`TerrorDragon`<br>큰 앞발톱과 뒤로 누운 붉은 목가시 | ![찬탈의 용](Images/Monsters/Concepts/UsurperDragon.png)<br>**찬탈의 용** · 예비<br>`UsurperDragon`<br>왕관처럼 솟은 금빛 뿔과 드러난 송곳니 |
-| ![혼을 삼키는 용](Images/Monsters/Concepts/SoulEaterDragon.png)<br>**혼을 삼키는 용** · 예비<br>`SoulEaterDragon`<br>흰 등뼈에서 이어져 앞으로 감기는 꼬리날 | ![녹청빛 비룡](Images/Monsters/Concepts/BronzeDragon.png)<br>**녹청빛 비룡** · 예비<br>`BronzeDragon`<br>녹청이 덮인 날개와 구릿빛 부리 | ![잿불의 용](Images/Monsters/Concepts/CinderDragon.png)<br>**잿불의 용**<br>`CinderDragon`<br>겹겹이 포개진 주홍빛 숯불 등지느러미 |
+| ![악몽의 용](Images/Monsters/Concepts/Dragon.png)<br>**악몽의 용** · 예비<br>`Dragon`<br>눈무늬 날개막과 낮게 갈라진 턱 | ![공포의 용](Images/Monsters/Concepts/TerrorDragon.png)<br>**공포의 용**<br>`TerrorDragon`<br>큰 앞발톱과 뒤로 누운 붉은 목가시 | ![찬탈의 용](Images/Monsters/Concepts/UsurperDragon.png)<br>**찬탈의 용**<br>`UsurperDragon`<br>왕관처럼 솟은 금빛 뿔과 드러난 송곳니 |
+| ![혼을 삼키는 용](Images/Monsters/Concepts/SoulEaterDragon.png)<br>**혼을 삼키는 용**<br>`SoulEaterDragon`<br>흰 등뼈에서 이어져 앞으로 감기는 꼬리날 | ![녹청빛 비룡](Images/Monsters/Concepts/BronzeDragon.png)<br>**녹청빛 비룡**<br>`BronzeDragon`<br>녹청이 덮인 날개와 구릿빛 부리 | ![잿불의 용](Images/Monsters/Concepts/CinderDragon.png)<br>**잿불의 용**<br>`CinderDragon`<br>겹겹이 포개진 주홍빛 숯불 등지느러미 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
 
@@ -361,7 +361,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![암흑 여기사](Images/Monsters/Concepts/DarkKnightF.png)<br>**암흑 여기사**<br>`DarkKnightF`<br>뒤로 뻗은 투구 날개와 청록빛 검 | ![암흑 기사](Images/Monsters/Concepts/DarkKnightM.png)<br>**암흑 기사**<br>`DarkKnightM`<br>암흑 남기사 · 각진 턱받이와 넓은 흑검 | ![영혼의 세바로그](Images/Monsters/Concepts/SoulMaul.png)<br>**영혼의 세바로그**<br>`SoulMaul`<br>영혼의 간수 · 흉갑 사슬과 청록색 자물쇠 망치 |
-| ![시간의 세바로그](Images/Monsters/Concepts/SoulMaulChronos.png)<br>**시간의 세바로그** · 예비<br>`SoulMaulChronos`<br>시간의 간수 · 시계추를 닮은 볏과 원통형 황동 망치 | ![핏빛 세바로그](Images/Monsters/Concepts/SoulMaulBlood.png)<br>**핏빛 세바로그**<br>`SoulMaulBlood`<br>핏빛 간수 · 갈빗대 모양 갑주와 혈석 망치 | ![가면 사신 세바로그](Images/Monsters/Concepts/SoulMaulReaper.png)<br>**가면 사신 세바로그**<br>`SoulMaulReaper`<br>가면 사신 · 밝은 반달 가면과 양쪽으로 굽은 망치머리 |
+| ![시간의 세바로그](Images/Monsters/Concepts/SoulMaulChronos.png)<br>**시간의 세바로그**<br>`SoulMaulChronos`<br>시간의 간수 · 시계추를 닮은 볏과 원통형 황동 망치 | ![핏빛 세바로그](Images/Monsters/Concepts/SoulMaulBlood.png)<br>**핏빛 세바로그**<br>`SoulMaulBlood`<br>핏빛 간수 · 갈빗대 모양 갑주와 혈석 망치 | ![가면 사신 세바로그](Images/Monsters/Concepts/SoulMaulReaper.png)<br>**가면 사신 세바로그**<br>`SoulMaulReaper`<br>가면 사신 · 밝은 반달 가면과 양쪽으로 굽은 망치머리 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
 
@@ -481,8 +481,8 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![리벳포 로봇](Images/Monsters/Concepts/RivetBot.png)<br>**리벳포 로봇**<br>`RivetBot`<br>고물상 리벳 로봇 · 작은 몸과 한쪽 팔의 굵은 리벳 총구 | ![군용 크런치](Images/Monsters/Concepts/GearBoxerMilitary.png)<br>**군용 크런치** · 예비<br>`GearBoxerMilitary`<br>군용 권투 기계 · 올리브색 장갑과 각진 탄약통 주먹 | ![티타늄 크런치](Images/Monsters/Concepts/GearBoxerTitanium.png)<br>**티타늄 크런치** · 예비<br>`GearBoxerTitanium`<br>티타늄 권투 기계 · 은백색 적층판과 타원형 주먹 |
-| ![밸런타인 크런치](Images/Monsters/Concepts/GearBoxerValentine.png)<br>**밸런타인 크런치** · 예비<br>`GearBoxerValentine`<br>축제 권투 기계 · 하트형 가슴판과 분홍 권투 장갑 | ![블랙사이트 크런치](Images/Monsters/Concepts/GearBoxerBlackSite.png)<br>**블랙사이트 크런치** · 예비<br>`GearBoxerBlackSite`<br>비밀 기지 권투 기계 · 검은 차폐판과 주먹 옆 붉은 렌즈 | ![추락지 크런치](Images/Monsters/Concepts/GearBoxerCrashSite.png)<br>**추락지 크런치** · 예비<br>`GearBoxerCrashSite`<br>추락지 권투 기계 · 비대칭 주황 수리판과 노출된 주먹 피스톤 |
+| ![리벳포 로봇](Images/Monsters/Concepts/RivetBot.png)<br>**리벳포 로봇**<br>`RivetBot`<br>고물상 리벳 로봇 · 작은 몸과 한쪽 팔의 굵은 리벳 총구 | ![군용 크런치](Images/Monsters/Concepts/GearBoxerMilitary.png)<br>**군용 크런치**<br>`GearBoxerMilitary`<br>군용 권투 기계 · 올리브색 장갑과 각진 탄약통 주먹 | ![티타늄 크런치](Images/Monsters/Concepts/GearBoxerTitanium.png)<br>**티타늄 크런치**<br>`GearBoxerTitanium`<br>티타늄 권투 기계 · 은백색 적층판과 타원형 주먹 |
+| ![밸런타인 크런치](Images/Monsters/Concepts/GearBoxerValentine.png)<br>**밸런타인 크런치**<br>`GearBoxerValentine`<br>축제 권투 기계 · 하트형 가슴판과 분홍 권투 장갑 | ![블랙사이트 크런치](Images/Monsters/Concepts/GearBoxerBlackSite.png)<br>**블랙사이트 크런치**<br>`GearBoxerBlackSite`<br>비밀 기지 권투 기계 · 검은 차폐판과 주먹 옆 붉은 렌즈 | ![추락지 크런치](Images/Monsters/Concepts/GearBoxerCrashSite.png)<br>**추락지 크런치**<br>`GearBoxerCrashSite`<br>추락지 권투 기계 · 비대칭 주황 수리판과 노출된 주먹 피스톤 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
 
@@ -493,7 +493,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![강철 돌격수 스틸](Images/Monsters/Concepts/IronTackler.png)<br>**강철 돌격수 스틸**<br>`IronTackler`<br>투기장 돌격수 · 모래빛 흉갑과 찌그러진 청동 팔 방패 | ![이지스 스틸](Images/Monsters/Concepts/IronTacklerAegis.png)<br>**이지스 스틸**<br>`IronTacklerAegis`<br>시계탑 돌격수 · 태엽 문양 원형 방패와 황동 테 | ![검은 탄소 스틸](Images/Monsters/Concepts/IronTacklerCarbon.png)<br>**검은 탄소 스틸**<br>`IronTacklerCarbon`<br>탄소 돌격수 · 검은 쐐기 방패와 자홍빛 시야 틈 |
-| ![코발트 스틸](Images/Monsters/Concepts/IronTacklerCobalt.png)<br>**코발트 스틸** · 예비<br>`IronTacklerCobalt`<br>코발트 돌격수 · 짙은 남청색 이중 사각 방패 | ![디젤 스틸](Images/Monsters/Concepts/IronTacklerDiesel.png)<br>**디젤 스틸** · 예비<br>`IronTacklerDiesel`<br>디젤 돌격수 · 어깨 배기관과 노란 범퍼 방패 | ![종말의 스틸](Images/Monsters/Concepts/IronTacklerDoom.png)<br>**종말의 스틸**<br>`IronTacklerDoom`<br>종말 돌격수 · 성문을 닮은 거대한 무쇠 방패와 아래턱 |
+| ![코발트 스틸](Images/Monsters/Concepts/IronTacklerCobalt.png)<br>**코발트 스틸**<br>`IronTacklerCobalt`<br>코발트 돌격수 · 짙은 남청색 이중 사각 방패 | ![디젤 스틸](Images/Monsters/Concepts/IronTacklerDiesel.png)<br>**디젤 스틸**<br>`IronTacklerDiesel`<br>디젤 돌격수 · 어깨 배기관과 노란 범퍼 방패 | ![종말의 스틸](Images/Monsters/Concepts/IronTacklerDoom.png)<br>**종말의 스틸**<br>`IronTacklerDoom`<br>종말 돌격수 · 성문을 닮은 거대한 무쇠 방패와 아래턱 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
 

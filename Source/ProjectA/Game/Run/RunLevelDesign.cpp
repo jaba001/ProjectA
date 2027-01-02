@@ -165,15 +165,23 @@ namespace
         }
         const TArray<FGameplayTag> Difficulties = DifficultyTags();
         TSet<TPair<FGameplayTag, int32>> Numbers;
-        TSet<TPair<FGameplayTag, FGameplayTag>> Covered;
-        TSet<FGameplayTag> Towns;
+        TMap<TPair<FGameplayTag, FGameplayTag>, uint32> Covered;
+        TMap<FGameplayTag, uint32> TownStages;
         TSet<FName> Active;
-        for (const FRunTownDefinition& Town : State.Towns) Towns.Add(Town.TownTag);
+        for (const FRunTownDefinition& Town : State.Towns)
+        {
+            uint32 Mask = 0;
+            for (int32 Group = 0; Group < GroupCount; ++Group)
+            {
+                if (Town.VisitTags.IsEmpty() || Town.VisitTags.HasTagExact(RunTownLayout::GetVisitTag(Group + 1))) Mask |= 1u << Group;
+            }
+            TownStages.Add(Town.TownTag, Mask);
+        }
         for (const FRunMonsterDefinition& Monster : Policy.Catalog) if (Monster.Weight > 0.f) Active.Add(Monster.MonsterId);
         for (const FRunTownSquad& Squad : Policy.Squads)
         {
             const FString Label = FString::Printf(TEXT("%s %d번 스쿼드"), *Squad.TownTag.ToString(), Squad.Number);
-            if (!Towns.Contains(Squad.TownTag)
+            if (!TownStages.Contains(Squad.TownTag)
                 || !Difficulties.Contains(Squad.DifficultyTag)
                 || Squad.Number < 1
                 || !FMath::IsFinite(Squad.Weight)
@@ -192,13 +200,21 @@ namespace
                 Total += Member.Count;
             }
             if (Total > CombatRoundRules::MaxPveEnemies) return Reject(Label + TEXT("의 총 마릿수가 최대치를 넘습니다."));
-            Covered.Add(TPair<FGameplayTag, FGameplayTag>(Squad.TownTag, Squad.DifficultyTag));
+            const uint32 Allowed = TownStages.FindChecked(Squad.TownTag);
+            if ((Squad.StageMask & ~Allowed) != 0) return Reject(Label + TEXT("의 출전 구간이 마을 방문 범위를 벗어났습니다."));
+            Covered.FindOrAdd({Squad.TownTag, Squad.DifficultyTag}) |= Squad.StageMask == 0 ? Allowed : Squad.StageMask;
         }
-        if (Covered.Num() != State.Towns.Num() * QuestCardCount) return Reject(TEXT("활성 마을마다 하·중·상 스쿼드가 하나 이상 필요합니다."));
+        for (const auto& Entry : TownStages)
+        {
+            for (const FGameplayTag Difficulty : Difficulties)
+            {
+                if (Covered.FindRef({Entry.Key, Difficulty}) != Entry.Value) return Reject(TEXT("방문 가능한 모든 구간에 하·중·상 편성이 필요합니다."));
+            }
+        }
         for (int32 Index = 0; Index < Policy.EnemyStatuses.Num(); ++Index)
         {
             const FRunTownEnemyStatus& Entry = Policy.EnemyStatuses[Index];
-            if (!Towns.Contains(Entry.TownTag) || !ValidEnemyStatus(Entry)) return Reject(TEXT("마을 적 상태이상의 마을·난이도·상태·수치가 올바르지 않습니다."));
+            if (!TownStages.Contains(Entry.TownTag) || !ValidEnemyStatus(Entry)) return Reject(TEXT("마을 적 상태이상의 마을·난이도·상태·수치가 올바르지 않습니다."));
             for (int32 Other = 0; Other < Index; ++Other)
             {
                 const FRunTownEnemyStatus& Previous = Policy.EnemyStatuses[Other];
@@ -230,7 +246,7 @@ namespace
     {
         const FCsvParser Parser(MoveTemp(Text));
         const FCsvParser::FRows& Rows = Parser.GetRows();
-        const TCHAR* Headers[] = {TEXT("마을 태그"), TEXT("번호"), TEXT("난이도 태그"), TEXT("몬스터 편성"), TEXT("가중치")};
+        const TCHAR* Headers[] = {TEXT("마을 태그"), TEXT("번호"), TEXT("난이도 태그"), TEXT("몬스터 편성"), TEXT("가중치"), TEXT("출전 구간")};
         if (Rows.Num() < 2 || Rows.Num() > MaximumLevelDesignCatalogSize || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
         for (int32 Index = 1; Index < Rows.Num(); ++Index)
         {
@@ -241,6 +257,19 @@ namespace
                 || !ParseInt(Row[1], Squad.Number)
                 || !ParseSquadMembers(Row[3], Squad.Members)
                 || !ParseFloat(Row[4], Squad.Weight)) return false;
+            if (*Row[5])
+            {
+                TArray<FString> Stages;
+                FString(Row[5]).ParseIntoArray(Stages, TEXT("|"), false);
+                for (const FString& Stage : Stages)
+                {
+                    int32 Visit = 0;
+                    if (!ParseInt(*Stage, Visit) || !FMath::IsWithinInclusive(Visit, 1, GroupCount)) return false;
+                    const uint32 Bit = 1u << (Visit - 1);
+                    if ((Squad.StageMask & Bit) != 0) return false;
+                    Squad.StageMask |= Bit;
+                }
+            }
             Squad.TownTag = FGameplayTag::RequestGameplayTag(FName(Row[0]), false);
             Squad.DifficultyTag = FGameplayTag::RequestGameplayTag(FName(Row[2]), false);
             if (!Squad.TownTag.IsValid() || !Squad.DifficultyTag.IsValid()) return false;
@@ -947,12 +976,13 @@ const FRunTownSquad* RunLevelDesign::SelectSquad(const FRunTargetState& State, i
     if (!Town) return nullptr;
     TArray<FGameplayTagWeightedCandidate> Candidates;
     Candidates.Reserve(Policy.Squads.Num());
+    const int32 GroupIndex = State.GetGroupIndex(CombatIndex);
     for (const FRunTownSquad& Squad : Policy.Squads)
     {
         FGameplayTagWeightedCandidate& Candidate = Candidates.AddDefaulted_GetRef();
         Candidate.Tags.AddTag(Squad.TownTag);
         Candidate.Tags.AddTag(Squad.DifficultyTag);
-        Candidate.BaseWeight = Squad.Weight;
+        Candidate.BaseWeight = Squad.AllowsStage(GroupIndex) ? Squad.Weight : 0.f;
     }
     FGameplayTagContainer Required(Town->TownTag);
     Required.AddTag(DifficultyTags()[Card]);

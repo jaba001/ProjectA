@@ -142,6 +142,17 @@ struct PROJECTA_API FRunTownSquad
     TArray<FRunSquadMember> Members;
     UPROPERTY(SaveGame)
     float Weight = 0.f;
+
+    // Empty means every visit to this town. Additional rounds use the last progression group.
+    // 비어 있으면 이 마을의 모든 방문에 나오고 추가 구간은 마지막 성장 구간을 공유합니다.
+    UPROPERTY(SaveGame)
+    uint32 StageMask = 0;
+
+    bool AllowsStage(int32 GroupIndex) const
+    {
+        return GroupIndex >= 0 && GroupIndex < 32
+            && (StageMask == 0 || (StageMask & (1u << GroupIndex)) != 0);
+    }
 };
 
 // Total health and damage of a squad for one stage and difficulty.

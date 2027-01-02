@@ -79,6 +79,7 @@ bool FRunTownSquadCardsTest::RunTest(const FString& Parameters)
             {
                 const FRunTownSquad* Squad = RunLevelDesign::SelectSquad(State, Stage * 2, Card);
                 if (!TestNotNull(TEXT("난이도에 맞는 스쿼드가 있다"), Squad)) return false;
+                if (!Squad->AllowsStage(Stage)) return TestTrue(TEXT("허용 구간에만 편성이 나온다"), false);
                 if (Squad->TownTag != Town->TownTag || Squad->DifficultyTag != State.PveDifficulty.Rules[Card].DifficultyTag) return TestTrue(TEXT("방문한 마을의 해당 난이도에서 뽑는다"), false);
                 const TPair<FGameplayTag, int32> Key(Squad->TownTag, Squad->Number);
                 if (Seen.Contains(Key) && Seed >= 20) continue;
@@ -145,6 +146,18 @@ bool FRunTownSquadSaveTest::RunTest(const FString& Parameters)
     };
     State.LevelDesign.Squads[0].Members[0].Count = 11;
     Reject(TEXT("10마리를 넘는 스쿼드를 거부한다"));
+    State.LevelDesign.Squads[0].StageMask = 1u << 10;
+    Reject(TEXT("10구간을 넘긴 출전 조건을 거부한다"));
+    const FGameplayTag Mine = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.DwarfMine"));
+    const auto* Late = Original.Squads.FindByPredicate([](const FRunTownSquad& Squad) { return Squad.StageMask == ((1u << 8) | (1u << 9)); });
+    if (!TestNotNull(TEXT("9~10구간 전용 편성"), Late)) return false;
+    TestTrue(TEXT("11·12구간은 마지막 성장 구간을 공유한다"), !Late->AllowsStage(State.GetGroupIndex(14))
+        && Late->AllowsStage(State.GetGroupIndex(20)) && Late->AllowsStage(State.GetGroupIndex(22)));
+    for (FRunTownSquad& Squad : State.LevelDesign.Squads)
+    {
+        if (Squad.TownTag == Mine && Squad.DifficultyTag == RunPveDifficulty::GetMediumTag()) Squad.StageMask = 1u << 4;
+    }
+    Reject(TEXT("마을의 일부 구간에서만 중 난이도가 비어도 거부한다"));
     State.LevelDesign.Squads[0].Members[0].MonsterId = TEXT("Missing");
     Reject(TEXT("목록에 없는 몬스터를 거부한다"));
     State.LevelDesign.Squads[1].Number = State.LevelDesign.Squads[0].Number;
