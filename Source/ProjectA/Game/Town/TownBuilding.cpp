@@ -45,7 +45,9 @@ void ATownBuilding::BecomeViewTarget(APlayerController* PC)
     Super::BecomeViewTarget(PC);
     const AGameplayPlayerController* Visitor = Cast<AGameplayPlayerController>(PC);
     bInConversation = Visitor && Visitor->IsVisitingTownEncounter();
-    if (!bDeparture) PortraitViewExtension = FSceneViewExtensions::NewExtension<FCharacterPreviewViewExtension>(*this);
+    // A listen server finishes camera blends from a timer, which can arrive after this building's level has left the world.
+    // 리슨 서버는 카메라 전환을 타이머로 끝내므로 이 건물의 레벨이 월드에서 빠진 뒤에 호출될 수 있습니다.
+    if (!bDeparture && GetWorld()) PortraitViewExtension = FSceneViewExtensions::NewExtension<FCharacterPreviewViewExtension>(*this);
 }
 
 void ATownBuilding::EndViewTarget(APlayerController* PC)
