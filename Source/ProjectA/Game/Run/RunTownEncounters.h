@@ -128,6 +128,16 @@ struct PROJECTA_API FRunTownStoryDraw
     FName EncounterId;
 };
 
+UENUM()
+enum class ERunTownStoryEnd : uint8
+{
+    Unrecorded,
+    None,
+    Completed,
+    Missed,
+    Defeat
+};
+
 USTRUCT()
 struct PROJECTA_API FRunTownStory
 {
@@ -150,6 +160,9 @@ struct PROJECTA_API FRunTownStory
 
     UPROPERTY(SaveGame)
     FName Companion;
+
+    UPROPERTY(SaveGame)
+    ERunTownStoryEnd End = ERunTownStoryEnd::Unrecorded;
 
     UPROPERTY(SaveGame)
     int32 Visit = 0;
@@ -341,6 +354,7 @@ namespace RunTownEncounters
     // Everything but the timing: the kind, the situation and the party. The list, the server and companions share it.
     // 시점을 뺀 종류·상황·파티 조건입니다. 목록과 서버 판정, 동료 행동이 함께 씁니다.
     PROJECTA_API void PrepareDraw(URunSaveGame& Save);
+    PROJECTA_API void FinalizeStories(URunSaveGame& Save, bool bMissingOnly = false);
     PROJECTA_API bool IsOffered(const FEncounter& Encounter, const FGameplayTagContainer& Situation, const TArray<FRunPartyMember>& Party, const FRunTownEncounterState& State, int32 Visit);
     // Uses already spent, counted for the whole party when the encounter targets the party. Visit zero counts the whole Run.
     // 이미 쓴 횟수이며 파티가 대상이면 파티 전체로 셉니다. 방문 번호가 0이면 Run 전체를 셉니다.

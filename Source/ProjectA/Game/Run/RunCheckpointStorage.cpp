@@ -1,6 +1,7 @@
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Types/ProjectARandom.h"
 #include "Game/Run/RunContentMigration.h"
+#include "Game/Run/RunTownEncounters.h"
 #include "Game/Run/RunSaveGame.h"
 #include "GameFramework/SaveGame.h"
 #include "HAL/PlatformProcess.h"
@@ -197,6 +198,7 @@ USaveGame* FRunCheckpointStorage::Load(const FString& Slot, FText& OutError, FSt
         if (!RunContentMigration::RestoreBowLoadouts(*RunSave, OutError)) return nullptr;
         RunContentMigration::RemoveTownSpecialtyOffers(*RunSave);
         RunContentMigration::DropUnarmedBesideWeapons(*RunSave);
+        RunTownEncounters::FinalizeStories(*RunSave, true);
     }
     if (Save)
     {

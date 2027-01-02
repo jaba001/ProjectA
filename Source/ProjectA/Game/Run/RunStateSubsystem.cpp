@@ -347,7 +347,11 @@ bool URunStateSubsystem::WriteSaveData(URunSaveGame* Save, FText& OutError, ESav
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(ProjectA_RunSave);
     const double Started = FPlatformTime::Seconds();
-    if (Save) RunTownEncounters::PrepareDraw(*Save);
+    if (Save)
+    {
+        RunTownEncounters::FinalizeStories(*Save);
+        RunTownEncounters::PrepareDraw(*Save);
+    }
     if (!ValidateSave(Save, OutError)) return false;
     const double Validated = FPlatformTime::Seconds();
     // Keep full checkpoint validation while the measurement commandlet publishes only in memory.
@@ -881,6 +885,7 @@ bool URunStateSubsystem::ReadManagedSave(FGuid RunId, FRunAuthorityRecordData& O
     if (Save && !RunContentMigration::RemoveDeletedSkills(*Save, OutError)) return false;
     if (Save && !RunContentMigration::RestoreBowLoadouts(*Save, OutError)) return false;
     if (Save) RunContentMigration::RemoveTownSpecialtyOffers(*Save);
+    if (Save) RunTownEncounters::FinalizeStories(*Save, true);
     if (!Save || Save->GetClass() != URunSaveGame::StaticClass() || !FRunSaveFormat::IsManaged(Save->Version) || !ValidateSave(Save.Get(), OutError))
     {
         OutError = NSLOCTEXT("ManagedRun", "InvalidPayload", "기준 저장소 본문이 유효한 개발용 v4 관리 Run이 아닙니다.");

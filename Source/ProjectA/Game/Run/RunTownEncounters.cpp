@@ -511,7 +511,8 @@ namespace RunTownEncounters
         if (Encounter.StoryId.IsNone()) return true;
         const FRunTownStory* Story = StoryFor(State, Encounter.StoryId, CharacterId);
         if (!Story) return Encounter.Stage == 1;
-        return Story->Visit < Visit && Story->Stage + 1 == Encounter.Stage
+        return Story->End == ERunTownStoryEnd::None && Story->Visit < Visit
+            && Story->Stage + 1 == Encounter.Stage
             && (Encounter.RequireIdentity.IsNone() || Story->Identity == Encounter.RequireIdentity)
             && Encounter.PreviousChoices.Contains(Story->LastChoice);
     }
@@ -528,9 +529,77 @@ namespace RunTownEncounters
             if (!Encounter.Identities.IsEmpty()) Story->Identity = Encounter.Identities[Random.RandRange(0, Encounter.Identities.Num() - 1)];
         }
         Story->Stage = Encounter.Stage;
+        Story->End = ERunTownStoryEnd::None;
         Story->Visit = Record.Request.Visit;
         Story->LastChoice = Record.OptionId;
         Story->Companion = Encounter.CompanionChoices.Contains(Record.OptionId) ? Encounter.StoryId : NAME_None;
+    }
+
+    static bool HasFutureTown(const FRunTargetState& Run, const FEncounter& Event, int32 AfterVisit)
+    {
+        const int32 LastVisit = FMath::Min(FRunTargetState::MaxRouteNodeCount, Run.GetRouteNodeCount()) / 2;
+        if (AfterVisit < 1 || AfterVisit >= LastVisit) return false;
+        for (const FRunTownDefinition& Town : Run.Towns)
+        {
+            if (Town.Weight <= 0.f || !Event.TownTags.HasTagExact(Town.TownTag)) continue;
+            if (Run.TownSelectionVersion == 0) return true;
+            const bool bVisited = Run.Destinations.ContainsByPredicate([&](const FRunTownDestination& Choice) { return Choice.Selected == Town.TownTag; });
+            for (int32 Visit = AfterVisit + 1; Visit <= LastVisit; ++Visit)
+            {
+                if (bVisited && Visit <= FRunTargetState::MaxBaseTiers) continue;
+                if (Town.VisitTags.HasTagExact(RunTownLayout::GetVisitTag(Visit))) return true;
+            }
+        }
+        return false;
+    }
+
+    static bool CanBegin(const FRunTargetState& Run, const FEncounter& Start, int32 Visit)
+    {
+        if (Start.StoryId.IsNone()) return true;
+        bool bLinked = false;
+        for (const FEncounter& Next : GetEncounterTable().Encounters)
+        {
+            if (Next.StoryId != Start.StoryId || Next.Stage != Start.Stage + 1) continue;
+            bLinked = true;
+            if (HasFutureTown(Run, Next, Visit)) return true;
+        }
+        return !bLinked;
+    }
+
+    static ERunTownStoryEnd ResolveEnd(const URunSaveGame& Save, const FRunTownStory& Story)
+    {
+        const int32 Visit = RunTownServices::VisitNumber(Save.EncounterProgress.AfterCompletedNodeCount);
+        if (Story.Stage < 1 || Story.Stage > GetEncounterTable().Encounters.Num()) return ERunTownStoryEnd::Unrecorded;
+        bool bLinked = false;
+        bool bReachable = false;
+        for (const FEncounter& Event : GetEncounterTable().Encounters)
+        {
+            if (Event.StoryId != Story.StoryId || Event.Stage != Story.Stage + 1
+                || (!Event.RequireIdentity.IsNone() && Event.RequireIdentity != Story.Identity)
+                || !Event.PreviousChoices.Contains(Story.LastChoice)) continue;
+            bLinked = true;
+            const bool bHere = Visit > Story.Visit && Event.TownTags.HasTagExact(Save.EncounterProgress.TownTag)
+                && !Save.TargetRun.IsChoosingTown();
+            if (bHere || HasFutureTown(Save.TargetRun, Event, Visit))
+            {
+                bReachable = true;
+                break;
+            }
+        }
+        if (!bLinked) return ERunTownStoryEnd::Completed;
+        if (!bReachable || Save.Phase == ERunPhase::Complete) return ERunTownStoryEnd::Missed;
+        if (Save.Phase == ERunPhase::Defeat) return ERunTownStoryEnd::Defeat;
+        return ERunTownStoryEnd::None;
+    }
+
+    void FinalizeStories(URunSaveGame& Save, bool bMissingOnly)
+    {
+        for (FRunTownStory& Story : Save.TargetRun.TownEncounter.Stories)
+        {
+            if (bMissingOnly && Story.End != ERunTownStoryEnd::Unrecorded) continue;
+            Story.End = ResolveEnd(Save, Story);
+            if (Story.End != ERunTownStoryEnd::None) Story.Companion = NAME_None;
+        }
     }
 
     // Commit one draw with the arrival, before inventory changes or a quest return can alter the eligible pool.
@@ -551,6 +620,7 @@ namespace RunTownEncounters
         {
             if (Encounter->Kind != TAG_TownEncounterWandering || Encounter->DrawWeight <= 0.f) continue;
             bHasWandering = true;
+            if (!CanBegin(Save.TargetRun, *Encounter, Visit)) continue;
             if (!MatchesEncounterQuery(Encounter->SituationQuery, Situation) || !MeetsConditions(*Encounter, Save.Party)) continue;
             const bool bEligible = Save.Party.ContainsByPredicate([&](const FRunPartyMember& Member)
             {
@@ -761,13 +831,20 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
     if (!Save.TargetRun.IsTownRun() && (!State.Records.IsEmpty()
         || !State.Draws.IsEmpty() || !State.Stories.IsEmpty())) return false;
     const int32 CurrentVisit = RunTownServices::VisitNumber(Save.CompletedNodes.Num());
+    const auto VisitedTown = [&Save, CurrentVisit](int32 Visit)
+    {
+        const int32 Arrived = RunTownServices::VisitNumber(Save.EncounterProgress.AfterCompletedNodeCount);
+        if (!FMath::IsWithinInclusive(Visit, 1, FMath::Min(Arrived, CurrentVisit)) || Visit > FRunTargetState::MaxRouteNodeCount / 2) return FGameplayTag();
+        const FRunTownDefinition* Town = RunTownLayout::SelectTown(Save.TargetRun, (Visit - 1) * 2);
+        return Town ? Town->TownTag : FGameplayTag();
+    };
     const auto Exists = [&Save](const FGuid& Id) { return Id.IsValid() && Save.Party.ContainsByPredicate([&Id](const FRunPartyMember& Member) { return Member.bCreated && Member.CharacterId == Id; }); };
     TSet<FGuid> Requests;
     TSet<int32> DrawnVisits;
     for (const FRunTownStoryDraw& Draw : State.Draws)
     {
         if (!Draw.TownTag.IsValid() || !FMath::IsWithinInclusive(Draw.Visit, 1, CurrentVisit)
-            || DrawnVisits.Contains(Draw.Visit)) return false;
+            || DrawnVisits.Contains(Draw.Visit) || VisitedTown(Draw.Visit) != Draw.TownTag) return false;
         DrawnVisits.Add(Draw.Visit);
         if (Draw.EncounterId.IsNone()) continue;
         const FEncounter* Event = Find(Draw.EncounterId);
@@ -782,16 +859,20 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
             || Story.StoryId.IsNone() || Story.Stage < 1) return false;
         Seen.Add(Key);
         FRunTownStory Replayed;
+        Replayed.StoryId = Story.StoryId;
+        Replayed.Identity = Story.Identity;
         for (const FRunTownEncounterRecord& History : State.Records)
         {
             if (History.Request.CharacterId != Story.CharacterId) continue;
             const FEncounter* Event = Find(History.Request.EncounterId);
             if (!Event || Event->StoryId != Story.StoryId) continue;
             if (Event->Stage != Replayed.Stage + 1 || History.Request.Visit <= Replayed.Visit
-                || !Event->FindOption(History.OptionId)) return false;
+                || !Event->FindOption(History.OptionId) || History.Request.OptionId != History.OptionId
+                || !Event->TownTags.HasTagExact(VisitedTown(History.Request.Visit))) return false;
             if (Event->Stage == 1)
             {
-                if (!Event->Identities.IsEmpty() && !Event->Identities.Contains(Story.Identity)) return false;
+                const FName Identity = Event->Identities.IsEmpty() ? NAME_None : Event->Identities[MakeUseStream(Save, History.Request).RandRange(0, Event->Identities.Num() - 1)];
+                if (Identity != Story.Identity) return false;
                 if (!State.Draws.ContainsByPredicate([&](const FRunTownStoryDraw& Draw) { return Draw.Visit == History.Request.Visit && Draw.EncounterId == Event->Id; })) return false;
             }
             else if (!Event->PreviousChoices.Contains(Replayed.LastChoice) || (!Event->RequireIdentity.IsNone() && Event->RequireIdentity != Story.Identity)) return false;
@@ -800,7 +881,10 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
             Replayed.LastChoice = History.OptionId;
             Replayed.Companion = Event->CompanionChoices.Contains(History.OptionId) ? Event->StoryId : NAME_None;
         }
+        Replayed.End = ResolveEnd(Save, Replayed);
+        if (Replayed.End != ERunTownStoryEnd::None) Replayed.Companion = NAME_None;
         if (Story.Stage != Replayed.Stage || Story.Visit != Replayed.Visit
+            || Story.End != Replayed.End
             || Story.LastChoice != Replayed.LastChoice || Story.Companion != Replayed.Companion) return false;
     }
     TSet<FGuid> Consumed;
