@@ -4,6 +4,9 @@
 #include "Engine/DeveloperSettings.h"
 #include "CombatStatusSettings.generated.h"
 
+class UAnimSequence;
+class UNiagaraSystem;
+
 UENUM(BlueprintType)
 enum class ECombatBurnDecay : uint8
 {
@@ -69,6 +72,22 @@ public:
     // 끄면 인간 라운드 계획으로 돌아가며 DebugCombat은 편집 도구를 위해 항상 라운드 계획을 유지합니다.
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle")
     bool bEnableAutoBattle = true;
+
+    // Play both roll variants over their passive's movement time without modifying the sequence.
+    // 두 구르기 모두 원본 애니메이션을 바꾸지 않고 패시브 이동 시간에 맞춰 재생합니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Equipment Movement")
+    TSoftObjectPtr<UAnimSequence> RollAnimation;
+
+    UPROPERTY(Config, EditAnywhere, Category = "Equipment Movement", meta = (ClampMin = "0.0", Units = "s"))
+    float RollBlendSeconds = 0.04f;
+
+    UPROPERTY(Config, EditAnywhere, Category = "Equipment Movement")
+    TSoftObjectPtr<UNiagaraSystem> BlinkEffect;
+
+    // Apply the same transform at ground level at both ends of a blink.
+    // 점멸 출발점과 도착점의 발밑에 같은 상대 변환을 적용합니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Equipment Movement")
+    FTransform BlinkTransform = FTransform::Identity;
 
     // Used when a skill has no SKILL_COOLDOWNS row.
     // SKILL_COOLDOWNS에 행이 없는 스킬에 사용합니다.

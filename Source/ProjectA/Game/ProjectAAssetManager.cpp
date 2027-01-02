@@ -1,6 +1,7 @@
 #include "Game/ProjectAAssetManager.h"
 
 #if WITH_EDITOR
+#include "Combat/Round/CombatStatusSettings.h"
 #include "DataAsset/EncounterStageVisualCatalog.h"
 #include "Game/Encounter/EncounterPrototypeStage.h"
 #include "Game/Run/EquipmentCombatRules.h"
@@ -122,6 +123,9 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
     ItemAssets.AddUnique(Equipment.StealthAllyMaterial);
     ItemAssets.AddUnique(Equipment.StealthEnemyMaterial);
     ItemAssets.AddUnique(Equipment.CocoonMaterial);
+    const UProjectAAutoBattleSettings& Battle = *GetDefault<UProjectAAutoBattleSettings>();
+    ItemAssets.AddUnique(Battle.RollAnimation.ToSoftObjectPath());
+    ItemAssets.AddUnique(Battle.BlinkEffect.ToSoftObjectPath());
     for (const FSoftObjectPath& Path : {Equipment.ThreadMaterial, FSoftObjectPath(Equipment.StarVisual), Equipment.FireworkEffect}) ItemAssets.AddUnique(Path);
     RunEquipmentRules::CollectBodyVariants(ItemAssets);
     for (const FSoftObjectPath& Asset : ItemAssets)

@@ -139,10 +139,39 @@ namespace CombatItemPassives
         double StillUsedAt = -1.0;
     };
 
+    // A single GAS shield value may contain grants from several different allies, interleaved with self shields.
+    // GAS 보호막 수치 하나에는 여러 동료가 준 보호막과 자신의 보호막이 섞일 수 있습니다.
+    struct FShieldLayer
+    {
+        int32 SourceId = INDEX_NONE;
+        float Remaining = 0.f;
+    };
+
+    struct FShieldBoost
+    {
+        int32 Giver = INDEX_NONE;
+        int32 Recipient = INDEX_NONE;
+        float Power = 0.f;
+    };
+
+    struct FShieldLinks
+    {
+        TArray<FShieldLayer> Layers;
+        int32 PendingGiver = INDEX_NONE;
+        int32 PendingRecipient = INDEX_NONE;
+        bool bSharingDamage = false;
+        FName Cast;
+        TArray<FShieldBoost, TInlineAllocator<2>> Boosts;
+
+        void Reconcile(float Shield);
+        void Spend(float Amount, TFunctionRef<void(int32, float, bool)> OnSpent);
+    };
+
     struct FState
     {
         FGameplayTagContainer Tags;
         FAdditionalState Extra;
+        FShieldLinks ShieldLinks;
         TMap<FGameplayTag, FActivation> Cooldowns;
         TMap<int32, int32> Contacts;
         TArray<FHitRuleState> HitRules;

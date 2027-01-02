@@ -18,6 +18,9 @@
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemAiRules.h"
+#include "ProjectA.h"
+#include "UI/Gameplay/InventoryItemMenu.h"
 #include "Game/Run/RunTownEffects.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "UI/Gameplay/EquipmentDragDropOperation.h"
@@ -104,6 +107,7 @@ void UCharacterEquipmentPanel::AddEquipmentSlot(FGameplayTag SlotTag, FName Slot
     UEquipmentItemSlotWidget* EquipmentWidget = CreateWidget<UEquipmentItemSlotWidget>(GetOwningPlayer());
     EquipmentWidget->CanAcceptDrop.BindUObject(this, &UCharacterEquipmentPanel::CanAcceptDrop);
     EquipmentWidget->ReceiveDrop.BindUObject(this, &UCharacterEquipmentPanel::HandleDrop);
+    if (SlotId == TEXT("Head")) EquipmentWidget->ItemMenuRequested.BindUObject(this, &UCharacterEquipmentPanel::OpenTacticMenu);
     EquipmentWidget->RefreshSlot(FGuid(), 0, INDEX_NONE, nullptr, SlotTag, SlotId, Label, false);
     UUniformGridSlot* GridSlot = EquipmentSlots->AddChildToUniformGrid(EquipmentWidget, Row, Column);
     GridSlot->SetHorizontalAlignment(HAlign_Fill);
@@ -119,6 +123,8 @@ void UCharacterEquipmentPanel::RefreshEquipment(const FGameplayViewState& View, 
     if (!CharacterText || !StatusText || !EquipmentSlots) return;
     const FRunPartyMember* Member = View.FindCreatedMember(CharacterId);
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (TacticMenu && (!Member || Member->CharacterId != DisplayedMember.CharacterId
+        || DisplayedMember.Equipment.Revision != Member->Equipment.Revision)) TacticMenu->Close();
     DisplayedMember = Member ? *Member : FRunPartyMember();
     bCanChangeEquipment = Member && Controller && Controller->CanChangeEquipment(View, CharacterId);
     for (int32 Index = 0; Index < SlotWidgets.Num(); ++Index)
@@ -133,6 +139,13 @@ void UCharacterEquipmentPanel::RefreshEquipment(const FGameplayViewState& View, 
     else HintText->SetText(FText::FromString(TEXT("마을에서 장비를 변경할 수 있습니다.")));
     if (Controller && Controller->IsEquipmentChangePending()) HintText->SetText(NSLOCTEXT("Equipment", "Pending", "장비 변경을 저장하고 있습니다."));
     else if (Controller && !Controller->GetEquipmentMessage().IsEmpty()) HintText->SetText(Controller->GetEquipmentMessage());
+    if (bCanChangeEquipment && RunItemAiRules::CanAssignAlly(DisplayedMember))
+    {
+        const FRunPartyMember* Target = View.FindCreatedMember(DisplayedMember.Equipment.TacticAllyId);
+        const FText Name = Target && Target->CurrentHP > 0.f ? Target->CharacterName : FText::FromString(TEXT("자동"));
+        HintText->SetText(FText::Format(FText::FromString(TEXT("{0}\n투구 우클릭 · 전술 대상  {1}")), HintText->GetText(), Name));
+    }
+    else if (TacticMenu) TacticMenu->Close();
     EquipmentSlots->SetRenderOpacity(Member ? 1.0f : 0.4f);
     if (!Member)
     {
@@ -160,6 +173,49 @@ void UCharacterEquipmentPanel::RefreshEquipment(const FGameplayViewState& View, 
     if (!Member->Equipment.bHasLoadout) StatusText->SetText(FText::FromString(TEXT("장비 정보 없음")));
     else if (Member->CurrentHP == 0.f) StatusText->SetText(FText::FromString(TEXT("사망 · 보관 정보 보기")));
     else StatusText->SetText(FText::Format(FText::FromString(TEXT("방어도 {0}   ·   착용 장비 {1}개")), Armor, FText::AsNumber(EquippedItems.Num())));
+}
+
+void UCharacterEquipmentPanel::OpenTacticMenu(int32 ItemIndex, FVector2D Position)
+{
+    AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (!Controller || !bCanChangeEquipment
+        || !DisplayedMember.Items.IsValidIndex(ItemIndex) || !RunItemAiRules::CanAssignAlly(DisplayedMember)) return;
+    const FGameplayViewState View = Controller->GetCurrentViewState();
+    if (!Controller->CanChangeEquipment(View, DisplayedMember.CharacterId)) return;
+    if (!TacticMenu)
+    {
+        UClass* MenuClass = LoadClass<UInventoryItemMenu>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_InventoryItemMenu.WBP_InventoryItemMenu_C"));
+        if (MenuClass) TacticMenu = CreateWidget<UInventoryItemMenu>(Controller, MenuClass);
+        if (!TacticMenu)
+        {
+            UE_LOG(LogProjectA, Warning, TEXT("전술 대상 메뉴를 불러올 수 없습니다."));
+            return;
+        }
+        TacticMenu->OnEquip.BindUObject(this, &UCharacterEquipmentPanel::SubmitTactic, FGuid());
+        TacticMenu->OnBagChange.BindUObject(this, &UCharacterEquipmentPanel::SubmitTactic);
+    }
+    TArray<FInventoryRecipient> Targets;
+    for (const FRunPartyMember& Ally : View.PartyMembers)
+    {
+        if (!Ally.bCreated || Ally.CurrentHP <= 0.f
+            || Ally.CharacterId == DisplayedMember.CharacterId) continue;
+        const FText Label = FText::Format(FText::FromString(TEXT("[{0}] {1}")), FText::AsNumber(Ally.SlotIndex + 1), Ally.CharacterName);
+        Targets.Add(FInventoryRecipient{Ally.CharacterId, Label});
+    }
+    const FRunItemDefinition& Helmet = DisplayedMember.Items[ItemIndex];
+    TacticMenu->Open(*this, Position, Helmet, RunItemPresentation::FindRarity(Helmet, View.ItemRarities), false, false, false, Targets);
+    TacticMenu->ShowTacticTargets();
+}
+
+void UCharacterEquipmentPanel::SubmitTactic(FGuid AllyId)
+{
+    AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (!Controller || !bCanChangeEquipment) return;
+    FRunTacticAllyCommand Command;
+    Command.CharacterId = DisplayedMember.CharacterId;
+    Command.AllyId = AllyId;
+    Command.ExpectedRevision = DisplayedMember.Equipment.Revision;
+    Controller->RequestTacticAlly(Command);
 }
 
 bool UCharacterEquipmentPanel::CanAcceptDrop(const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot) const

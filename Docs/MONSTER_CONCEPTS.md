@@ -9,7 +9,7 @@
 | ![숲 늑대](Images/Monsters/Concepts/Wolf.png) | ![고블린 방패 전사](Images/Monsters/Concepts/GoblinWarrior.png) | ![새벽핵 쌍검병](Images/Monsters/Concepts/DawnCoreBlade.png) |
 | 이삭처럼 겹치는 목털 | 못으로 덧댄 뚜껑 방패 | 궤도 관문을 닮은 가슴핵 |
 
-[출전 후보](../DataCatalogs/MONSTER_SPAWN_PROBABILITIES.csv) **235종**의 교체 시안이다. [활성 마을](../DataCatalogs/TOWNS.csv) 38곳의 [추첨 가능한 편성](../DataCatalogs/TOWN_SQUADS.csv) 283개에서 쓰는 종은 **205종**이다. 나머지 **30종**은 도감에 **예비**로 표시한다. 이름과 ID는 현행 데이터 대조용이며 원화와 동작 설명은 제작 방향이다.
+[출전 후보](../DataCatalogs/MONSTER_SPAWN_PROBABILITIES.csv) **235종**의 교체 시안이다. [활성 마을](../DataCatalogs/TOWNS.csv) 38곳의 [추첨 가능한 편성](../DataCatalogs/TOWN_SQUADS.csv) 283개에서 쓰는 종은 **219종**이다. 나머지 **16종**은 도감에 **예비**로 표시한다. 이름과 ID는 현행 데이터 대조용이며 원화와 동작 설명은 제작 방향이다.
 
 ## 모델링 기준
 
@@ -261,7 +261,7 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![가시갑각 유충](Images/Monsters/Concepts/SpineLarva.png)<br>**가시갑각 유충**<br>`SpineLarva`<br>등줄기를 세운 소금 가시와 앞집게 | ![가시갑각 거수](Images/Monsters/Concepts/SpineTitan.png)<br>**가시갑각 거수** · 예비<br>`SpineTitan`<br>겹갑각을 뚫고 치솟은 독포 | ![도마뱀 광전사](Images/Monsters/Concepts/ScaleBerserker.png)<br>**도마뱀 광전사**<br>`ScaleBerserker`<br>하얀 볏과 이가 빠진 넓은 도끼 |
+| ![가시갑각 유충](Images/Monsters/Concepts/SpineLarva.png)<br>**가시갑각 유충**<br>`SpineLarva`<br>등줄기를 세운 소금 가시와 앞집게 | ![가시갑각 거수](Images/Monsters/Concepts/SpineTitan.png)<br>**가시갑각 거수**<br>`SpineTitan`<br>겹갑각을 뚫고 치솟은 독포 | ![도마뱀 광전사](Images/Monsters/Concepts/ScaleBerserker.png)<br>**도마뱀 광전사**<br>`ScaleBerserker`<br>하얀 볏과 이가 빠진 넓은 도끼 |
 | ![암초의 램페이지](Images/Monsters/Concepts/ReefBrute.png)<br>**암초의 램페이지**<br>`ReefBrute`<br>너울무늬가 감긴 산호 주먹 | ![원소의 램페이지](Images/Monsters/Concepts/ReefBruteElemental.png)<br>**원소의 램페이지**<br>`ReefBruteElemental`<br>소금 결정이 네모나게 뭉친 양팔 | ![청바지 램페이지](Images/Monsters/Concepts/ReefBruteRedneck.png)<br>**청바지 램페이지**<br>`ReefBruteRedneck`<br>기운 남빛 작업복과 손등을 감싼 쇠사슬 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
@@ -316,7 +316,7 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![푸른 터번 해골 검사](Images/Monsters/Concepts/TurbanSwordsman.png)<br>**푸른 터번 해골 검사**<br>`TurbanSwordsman`<br>높이 감은 푸른 터번과 곡검 | ![베일 쓴 해골 검객](Images/Monsters/Concepts/VeiledDuelist.png)<br>**베일 쓴 해골 검객**<br>`VeiledDuelist`<br>얼굴을 가린 긴 보랏빛 베일과 가는 칼 | ![왕릉 해골 창병](Images/Monsters/Concepts/TombSpearman.png)<br>**왕릉 해골 창병** · 예비<br>`TombSpearman`<br>해를 새긴 금속 관과 창끝 |
+| ![푸른 터번 해골 검사](Images/Monsters/Concepts/TurbanSwordsman.png)<br>**푸른 터번 해골 검사**<br>`TurbanSwordsman`<br>높이 감은 푸른 터번과 곡검 | ![베일 쓴 해골 검객](Images/Monsters/Concepts/VeiledDuelist.png)<br>**베일 쓴 해골 검객**<br>`VeiledDuelist`<br>얼굴을 가린 긴 보랏빛 베일과 가는 칼 | ![왕릉 해골 창병](Images/Monsters/Concepts/TombSpearman.png)<br>**왕릉 해골 창병**<br>`TombSpearman`<br>해를 새긴 금속 관과 창끝 |
 | ![해골 척탄병](Images/Monsters/Concepts/TombGrenadier.png)<br>**해골 척탄병**<br>`TombGrenadier`<br>허리에 찬 예비탄과 높이 치켜든 투척탄 | ![납골당 해골](Images/Monsters/Concepts/TombBrawler.png)<br>**납골당 해골**<br>`TombBrawler`<br>넓은 갈비뼈와 돌을 댄 양 손등 | ![철창 해골](Images/Monsters/Concepts/CageCharger.png)<br>**철창 해골**<br>`CageCharger`<br>머리와 어깨를 통째로 감싸는 쇠창살 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
@@ -350,7 +350,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![악몽의 용](Images/Monsters/Concepts/Dragon.png)<br>**악몽의 용** · 예비<br>`Dragon`<br>눈무늬 날개막과 낮게 갈라진 턱 | ![공포의 용](Images/Monsters/Concepts/TerrorDragon.png)<br>**공포의 용** · 예비<br>`TerrorDragon`<br>큰 앞발톱과 뒤로 누운 붉은 목가시 | ![찬탈의 용](Images/Monsters/Concepts/UsurperDragon.png)<br>**찬탈의 용** · 예비<br>`UsurperDragon`<br>왕관처럼 솟은 금빛 뿔과 드러난 송곳니 |
-| ![혼을 삼키는 용](Images/Monsters/Concepts/SoulEaterDragon.png)<br>**혼을 삼키는 용** · 예비<br>`SoulEaterDragon`<br>흰 등뼈에서 이어져 앞으로 감기는 꼬리날 | ![녹청빛 비룡](Images/Monsters/Concepts/BronzeDragon.png)<br>**녹청빛 비룡** · 예비<br>`BronzeDragon`<br>녹청이 덮인 날개와 구릿빛 부리 | ![잿불의 용](Images/Monsters/Concepts/CinderDragon.png)<br>**잿불의 용** · 예비<br>`CinderDragon`<br>겹겹이 포개진 주홍빛 숯불 등지느러미 |
+| ![혼을 삼키는 용](Images/Monsters/Concepts/SoulEaterDragon.png)<br>**혼을 삼키는 용** · 예비<br>`SoulEaterDragon`<br>흰 등뼈에서 이어져 앞으로 감기는 꼬리날 | ![녹청빛 비룡](Images/Monsters/Concepts/BronzeDragon.png)<br>**녹청빛 비룡** · 예비<br>`BronzeDragon`<br>녹청이 덮인 날개와 구릿빛 부리 | ![잿불의 용](Images/Monsters/Concepts/CinderDragon.png)<br>**잿불의 용**<br>`CinderDragon`<br>겹겹이 포개진 주홍빛 숯불 등지느러미 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
 
@@ -405,7 +405,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![구름봉 오공](Images/Monsters/Concepts/SkyStaff.png)<br>**구름봉 오공**<br>`SkyStaff`<br>구름 원숭이 무사 · 흰 깃 어깨와 종탑 장식 봉 | ![분노한 오공](Images/Monsters/Concepts/SkyStaffFury.png)<br>**분노한 오공**<br>`SkyStaffFury`<br>투기장 원숭이 무사 · 붉은 볏과 굵은 청동봉 | ![미래왕 오공](Images/Monsters/Concepts/SkyStaffFuture.png)<br>**미래왕 오공**<br>`SkyStaffFuture`<br>미래 원숭이 무사 · 탄소 가면과 자홍빛 분절봉 |
-| ![제천대성 오공](Images/Monsters/Concepts/SkyStaffSage.png)<br>**제천대성 오공**<br>`SkyStaffSage`<br>죽림 원숭이 무사 · 비취색 도포와 대나무 마디봉 | ![지옥불 오공](Images/Monsters/Concepts/SkyStaffInfernal.png)<br>**지옥불 오공** · 예비<br>`SkyStaffInfernal`<br>화염 원숭이 무사 · 숯불 갈기와 갈라진 용암봉 | ![왕실의 오공](Images/Monsters/Concepts/SkyStaffRoyal.png)<br>**왕실의 오공**<br>`SkyStaffRoyal`<br>왕실 원숭이 무사 · 감청색 어깨 덧옷과 금관 장봉 |
+| ![제천대성 오공](Images/Monsters/Concepts/SkyStaffSage.png)<br>**제천대성 오공**<br>`SkyStaffSage`<br>죽림 원숭이 무사 · 비취색 도포와 대나무 마디봉 | ![지옥불 오공](Images/Monsters/Concepts/SkyStaffInfernal.png)<br>**지옥불 오공**<br>`SkyStaffInfernal`<br>화염 원숭이 무사 · 숯불 갈기와 갈라진 용암봉 | ![왕실의 오공](Images/Monsters/Concepts/SkyStaffRoyal.png)<br>**왕실의 오공**<br>`SkyStaffRoyal`<br>왕실 원숭이 무사 · 감청색 어깨 덧옷과 금관 장봉 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
 
@@ -449,7 +449,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![잿불 스코치](Images/Monsters/Concepts/EmberRider.png)<br>**잿불 스코치**<br>`EmberRider`<br>잿불 도롱뇽 · 숯덩이 같은 등과 주홍빛이 새는 폭탄 | ![숯악마 스코치](Images/Monsters/Concepts/EmberRiderDemon.png)<br>**숯악마 스코치**<br>`EmberRiderDemon`<br>악마 도롱뇽 · 뒤로 휜 뿔과 별무늬 흑구 | ![불덩이 스코치](Images/Monsters/Concepts/EmberRiderFireball.png)<br>**불덩이 스코치**<br>`EmberRiderFireball`<br>곡예 도롱뇽 · 자주색 깃과 마름모무늬 불공 |
-| ![징글벨 스코치](Images/Monsters/Concepts/EmberRiderJingle.png)<br>**징글벨 스코치**<br>`EmberRiderJingle`<br>축제 도롱뇽 · 털 두건과 금방울 폭탄 | ![기계 스코치](Images/Monsters/Concepts/EmberRiderMecha.png)<br>**기계 스코치**<br>`EmberRiderMecha`<br>기계 도롱뇽 · 황동 태엽과 압력솥 폭탄 | ![불사조 스코치](Images/Monsters/Concepts/EmberRiderPhoenix.png)<br>**불사조 스코치** · 예비<br>`EmberRiderPhoenix`<br>불사조 도롱뇽 · 부채꼴 붉은 깃과 알 모양 폭탄 |
+| ![징글벨 스코치](Images/Monsters/Concepts/EmberRiderJingle.png)<br>**징글벨 스코치**<br>`EmberRiderJingle`<br>축제 도롱뇽 · 털 두건과 금방울 폭탄 | ![기계 스코치](Images/Monsters/Concepts/EmberRiderMecha.png)<br>**기계 스코치**<br>`EmberRiderMecha`<br>기계 도롱뇽 · 황동 태엽과 압력솥 폭탄 | ![불사조 스코치](Images/Monsters/Concepts/EmberRiderPhoenix.png)<br>**불사조 스코치**<br>`EmberRiderPhoenix`<br>불사조 도롱뇽 · 부채꼴 붉은 깃과 알 모양 폭탄 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
 
@@ -503,7 +503,7 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![요정 그림봇](Images/Monsters/Concepts/DroneGunner.png)<br>**요정 그림봇**<br>`DroneGunner`<br>요정 비행포 · 반투명 날개와 푸른 전격 총구 | ![녹색 금속 그림봇](Images/Monsters/Concepts/DroneGunnerGreen.png)<br>**녹색 금속 그림봇** · 예비<br>`DroneGunnerGreen`<br>녹색 비행포 · 잎 모양 금속 날개와 둥근 총구 | ![불꽃무늬 그림봇](Images/Monsters/Concepts/DroneGunnerRazor.png)<br>**불꽃무늬 그림봇** · 예비<br>`DroneGunnerRazor`<br>화염 비행포 · 붉은 불꽃무늬 칼날 날개와 뾰족한 총구 |
+| ![요정 그림봇](Images/Monsters/Concepts/DroneGunner.png)<br>**요정 그림봇**<br>`DroneGunner`<br>요정 비행포 · 반투명 날개와 푸른 전격 총구 | ![녹색 금속 그림봇](Images/Monsters/Concepts/DroneGunnerGreen.png)<br>**녹색 금속 그림봇**<br>`DroneGunnerGreen`<br>녹색 비행포 · 잎 모양 금속 날개와 둥근 총구 | ![불꽃무늬 그림봇](Images/Monsters/Concepts/DroneGunnerRazor.png)<br>**불꽃무늬 그림봇**<br>`DroneGunnerRazor`<br>화염 비행포 · 붉은 불꽃무늬 칼날 날개와 뾰족한 총구 |
 | ![황무지 그림봇](Images/Monsters/Concepts/DroneGunnerWasteland.png)<br>**황무지 그림봇**<br>`DroneGunnerWasteland`<br>황무지 비행포 · 고철 날개와 천을 댄 낡은 총구 | ![황혼의 포격수](Images/Monsters/Concepts/DuskSiege.png)<br>**황혼의 포격수**<br>`DuskSiege`<br>검은 합금 외피와 자홍빛 대구경 어깨포 | ![새벽의 포격수](Images/Monsters/Concepts/DawnSiege.png)<br>**새벽의 포격수**<br>`DawnSiege`<br>백색 곡면 외피와 푸른 궤도형 어깨포 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
@@ -514,8 +514,8 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![토끼 하위처](Images/Monsters/Concepts/CannonPilot.png)<br>**토끼 하위처**<br>`CannonPilot`<br>궤도 정거장 토끼 조종 기갑 · 하얀 조종석과 푸른 장포신 | ![핫로드 하위처](Images/Monsters/Concepts/CannonPilotHotrod.png)<br>**핫로드 하위처** · 예비<br>`CannonPilotHotrod`<br>경주용 토끼 조종 기갑 · 빨간 배기관과 뒤로 기운 로켓통 | ![황무지 하위처](Images/Monsters/Concepts/CannonPilotWasteland.png)<br>**황무지 하위처** · 예비<br>`CannonPilotWasteland`<br>황무지 토끼 조종 기갑 · 모래색 철판과 묶어 댄 발사관 |
-| ![돔 장갑 하위처](Images/Monsters/Concepts/CannonPilotDomed.png)<br>**돔 장갑 하위처** · 예비<br>`CannonPilotDomed`<br>돔 토끼 조종 기갑 · 둥근 유리 조종석과 양옆 포대 | ![새벽핵 포격수](Images/Monsters/Concepts/DawnCoreSiege.png)<br>**새벽핵 포격수** · 예비<br>`DawnCoreSiege`<br>중앙에 드러난 푸른 원형 동력핵과 흰 포신 | ![균열의 헬릭스](Images/Monsters/Concepts/RiftWarden.png)<br>**균열의 헬릭스**<br>`RiftWarden`<br>심연의 균열 수호 기계 · 사슬로 묶은 검은 나선 포신과 청록색 균열 |
+| ![토끼 하위처](Images/Monsters/Concepts/CannonPilot.png)<br>**토끼 하위처**<br>`CannonPilot`<br>궤도 정거장 토끼 조종 기갑 · 하얀 조종석과 푸른 장포신 | ![핫로드 하위처](Images/Monsters/Concepts/CannonPilotHotrod.png)<br>**핫로드 하위처**<br>`CannonPilotHotrod`<br>경주용 토끼 조종 기갑 · 빨간 배기관과 뒤로 기운 로켓통 | ![황무지 하위처](Images/Monsters/Concepts/CannonPilotWasteland.png)<br>**황무지 하위처**<br>`CannonPilotWasteland`<br>황무지 토끼 조종 기갑 · 모래색 철판과 묶어 댄 발사관 |
+| ![돔 장갑 하위처](Images/Monsters/Concepts/CannonPilotDomed.png)<br>**돔 장갑 하위처**<br>`CannonPilotDomed`<br>돔 토끼 조종 기갑 · 둥근 유리 조종석과 양옆 포대 | ![새벽핵 포격수](Images/Monsters/Concepts/DawnCoreSiege.png)<br>**새벽핵 포격수**<br>`DawnCoreSiege`<br>중앙에 드러난 푸른 원형 동력핵과 흰 포신 | ![균열의 헬릭스](Images/Monsters/Concepts/RiftWarden.png)<br>**균열의 헬릭스**<br>`RiftWarden`<br>심연의 균열 수호 기계 · 사슬로 묶은 검은 나선 포신과 청록색 균열 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
 
@@ -525,8 +525,8 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![황혼의 쌍검병](Images/Monsters/Concepts/DuskBlade.png)<br>**황혼의 쌍검병** · 예비<br>`DuskBlade`<br>양손에 짧고 가는 자홍빛 쌍검 | ![황혼의 소총병](Images/Monsters/Concepts/DuskRifle.png)<br>**황혼의 소총병**<br>`DuskRifle`<br>한쪽 눈 조준경과 긴 합금 소총 | ![황혼의 돌격대장](Images/Monsters/Concepts/DuskVanguard.png)<br>**황혼의 돌격대장** · 예비<br>`DuskVanguard`<br>넓은 어깨와 두꺼운 쌍대검 |
-| ![황혼핵 쌍검병](Images/Monsters/Concepts/DuskCoreBlade.png)<br>**황혼핵 쌍검병**<br>`DuskCoreBlade`<br>마름모 가슴핵과 가는 쌍검 | ![황혼핵 소총병](Images/Monsters/Concepts/DuskCoreRifle.png)<br>**황혼핵 소총병**<br>`DuskCoreRifle`<br>마름모 가슴핵과 긴 소총 | ![황혼핵 돌격대장](Images/Monsters/Concepts/DuskCoreVanguard.png)<br>**황혼핵 돌격대장** · 예비<br>`DuskCoreVanguard`<br>마름모 가슴핵과 쌍대검 |
+| ![황혼의 쌍검병](Images/Monsters/Concepts/DuskBlade.png)<br>**황혼의 쌍검병**<br>`DuskBlade`<br>양손에 짧고 가는 자홍빛 쌍검 | ![황혼의 소총병](Images/Monsters/Concepts/DuskRifle.png)<br>**황혼의 소총병**<br>`DuskRifle`<br>한쪽 눈 조준경과 긴 합금 소총 | ![황혼의 돌격대장](Images/Monsters/Concepts/DuskVanguard.png)<br>**황혼의 돌격대장**<br>`DuskVanguard`<br>넓은 어깨와 두꺼운 쌍대검 |
+| ![황혼핵 쌍검병](Images/Monsters/Concepts/DuskCoreBlade.png)<br>**황혼핵 쌍검병**<br>`DuskCoreBlade`<br>마름모 가슴핵과 가는 쌍검 | ![황혼핵 소총병](Images/Monsters/Concepts/DuskCoreRifle.png)<br>**황혼핵 소총병**<br>`DuskCoreRifle`<br>마름모 가슴핵과 긴 소총 | ![황혼핵 돌격대장](Images/Monsters/Concepts/DuskCoreVanguard.png)<br>**황혼핵 돌격대장**<br>`DuskCoreVanguard`<br>마름모 가슴핵과 쌍대검 |
 
 [계열 찾기](#계열별-도감) · [마을 찾기](#마을별-원화)
 

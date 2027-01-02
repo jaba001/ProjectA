@@ -180,7 +180,7 @@ namespace RunTownEffects
     PROJECTA_API void ApplyFinalStats(const FGameplayTagContainer& Effects, float& MaxHP, float& Strength, float& Agility, float& Intelligence);
     PROJECTA_API int32 GoldInterest(const FRunPartyMember& Member);
     PROJECTA_API int32 RewardGold(const FRunPartyMember* Member, int32 Amount);
-    PROJECTA_API int32 RerollPrice(const FRunPartyMember* Member, int32 Price);
+    PROJECTA_API int32 RerollPrice(const FRunPartyMember* Member, int32 Price, bool bItemShop = true);
     PROJECTA_API bool Validate(const FRunTownGrowth& Growth);
     PROJECTA_API bool ValidateTags(const FGameplayTagContainer& Effects);
     // Names of the class changes or constraints for labels, joined by a separator.

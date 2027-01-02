@@ -14,8 +14,10 @@ class UPartyDefinitionDataAsset;
 class UEncounterDefinitionDataAsset;
 class URunStateSubsystem;
 struct FRunEquipmentCommand;
+struct FRunTacticAllyCommand;
 struct FRunSkillCommand;
 struct FRunBagItemCommand;
+struct FRunShopPurchaseCommand;
 struct FRunTownServiceCommand;
 struct FRunTownEncounterCommand;
 struct FRunBagItemNotice;
@@ -48,7 +50,9 @@ public:
     // 협동 참가자 한 명의 마을 요청을 실행하고 마지막 표로 퀘스트가 정해지면 바로 진행합니다.
     bool RequestPersonalTown(TFunctionRef<bool(URunStateSubsystem&, FText&)> Request, FText& OutError);
     bool PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision = INDEX_NONE);
+    bool PurchaseShopOffer(const FRunAccountId& BuyerAccountId, const FRunShopPurchaseCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError);
     bool ChangeEquipment(const FRunAccountId& AccountId, const FRunEquipmentCommand& Command, FText& OutError);
+    bool ChangeTacticAlly(const FRunAccountId& AccountId, const FRunTacticAllyCommand& Command, FText& OutError);
     bool ChangeSkillPriority(const FRunAccountId& AccountId, const FRunSkillCommand& Command, FText& OutError);
     bool SellItem(const FRunAccountId& AccountId, const FRunItemSaleCommand& Command, FText& OutError);
     bool ChangeBagItem(const FRunAccountId& AccountId, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError);

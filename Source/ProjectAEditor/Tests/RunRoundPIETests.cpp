@@ -3,6 +3,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "RunEncounterPIEHelpers.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Components/Overlay.h"
+#include "UI/Combat/CombatMeterWidget.h"
+#include "UI/Combat/CombatAnalysisWidget.h"
 #include "TodoReviewWindowPlacement.h"
 #include "Algo/AllOf.h"
 #include "Algo/Compare.h"
@@ -344,6 +348,22 @@ public:
                         // A remote meter reads the replicated running totals, which must match the server's once effects have landed.
                         // 원격 화면의 미터는 복제된 누적 합계를 읽으므로 효과가 적중한 뒤 서버의 합계와 일치해야 합니다.
                         if (Remote->GetLiveUnits().Num() == Round->GetLiveUnits().Num() && HasStatistics(Remote->GetLiveTotals()) && SameTotals(Remote->GetLiveTotals(), Round->GetLiveTotals())) RemoteMeters.Add(Client);
+                        if (bReviewStats && !bCapturedMeter
+                            && RemoteMeters.Contains(Client))
+                        {
+                            TArray<UUserWidget*> Widgets;
+                            UWidgetBlueprintLibrary::GetAllWidgetsOfClass(Client, Widgets, UCombatMeterWidget::StaticClass(), false);
+                            for (UUserWidget* Widget : Widgets)
+                            {
+                                const UCombatMeterWidget* Meter = Cast<UCombatMeterWidget>(Widget);
+                                if (!Meter || Meter->GetOwningPlayer() != Client
+                                    || Meter->IsFolded() || Meter->GetVisibleRowCount() < 1
+                                    || !RunEncounterPIE::IsWidgetVisible(Meter)) continue;
+                                if (!CaptureGuest(Client, TEXT("GuestMeter.png"))) return End();
+                                bCapturedMeter = true;
+                                break;
+                            }
+                        }
                         for (const auto& Unit : Remote->GetView().Units)
                         {
                             if (!Unit.Unit || Unit.bEnemy) continue;
@@ -421,6 +441,23 @@ public:
                 const AGameplayGameState* RemoteState = Client->GetWorld()->GetGameState<AGameplayGameState>();
                 if (!RemoteContinue || !RemoteState || !RemoteState->GetViewState().bCanContinueAfterRewards || RemoteState->GetViewState().GoldRewardState.Claims.Num() != Count) return false;
                 if (!Check(!RemoteContinue->GetIsEnabled() && !Client->CanIssueRunCommands(), TEXT("Only the original host can continue the replicated result."))) return End();
+                if (bReviewStats && !bCapturedAnalysis)
+                {
+                    if (!Check(bCapturedMeter, TEXT("원격 화면의 실시간 전투 미터와 집계를 확인한다"))) return End();
+                    UButton* Open = Cast<UButton>(RemoteResult->GetWidgetFromName(TEXT("Button_ShowAnalysis")));
+                    if (!Check(Open && Open->IsVisible(), TEXT("참가자도 분석을 열 수 있다"))) return End();
+                    if (AnalysisFrames++ == 0) Open->OnClicked.Broadcast();
+                    if (AnalysisFrames < 8) return false;
+                    const UOverlay* Panel = Cast<UOverlay>(RemoteResult->GetWidgetFromName(TEXT("AnalysisHost")));
+                    UCombatAnalysisWidget* Analysis = Panel && Panel->GetChildrenCount() > 0 ? Cast<UCombatAnalysisWidget>(Panel->GetChildAt(0)) : nullptr;
+                    if (!Check(Analysis && Panel->IsVisible()
+                        && Analysis->GetShownRowCount(false) > 0 && Analysis->GetShownRowCount(true) > 0, TEXT("원격 분석에 양쪽 전투 기록이 표시된다"))) return End();
+                    if (!CaptureGuest(Client, TEXT("GuestAnalysis.png"))) return End();
+                    UButton* Close = Cast<UButton>(Analysis->GetWidgetFromName(TEXT("Button_CloseAnalysis")));
+                    if (!Check(Close != nullptr, TEXT("분석 닫기 버튼"))) return End();
+                    Close->OnClicked.Broadcast();
+                    bCapturedAnalysis = true;
+                }
             }
             if (!Check(bSawMontage, TEXT("The authored montage has an active animation instance during real PIE combat."))) return End();
             if (!Check(bSawSwordCast && !bSawUnarmedCast, TEXT("Every fixture encounter actually casts the sword's weapon active, never the replaced unarmed attack, before its real victory."))) return End();
@@ -843,16 +880,16 @@ private:
         return FirstClock;
     }
 
-    bool CaptureGuest(AGameplayPlayerController* Guest)
+    bool CaptureGuest(AGameplayPlayerController* Guest, const TCHAR* Filename = TEXT("GuestQuestBoard.png"))
     {
         const TSharedPtr<SViewport> Widget = Guest->GetWorld()->GetGameViewport() ? Guest->GetWorld()->GetGameViewport()->GetGameViewportWidget() : nullptr;
         TArray<FColor> Pixels;
         FIntVector Size = FIntVector::ZeroValue;
-        if (!Check(Widget.IsValid() && FSlateApplication::Get().TakeScreenshot(Widget.ToSharedRef(), Pixels, Size), TEXT("게스트의 퀘스트 게시판을 캡처한다"))) return false;
+        if (!Check(Widget.IsValid() && FSlateApplication::Get().TakeScreenshot(Widget.ToSharedRef(), Pixels, Size), TEXT("참가자 화면을 캡처한다"))) return false;
         for (FColor& Pixel : Pixels) Pixel.A = 255;
         TArray64<uint8> Png;
         FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Png);
-        return Check(FFileHelper::SaveArrayToFile(Png, *(FPaths::ProjectSavedDir() / TEXT("Automation/TodoReview/CoopTown/GuestQuestBoard.png"))), TEXT("게스트 게시판 캡처를 저장한다"));
+        return Check(FFileHelper::SaveArrayToFile(Png, *(FPaths::ProjectSavedDir() / TEXT("Automation/TodoReview/CoopTown") / Filename)), TEXT("참가자 화면을 저장한다"));
     }
 
     bool ClientsAt(ERunPhase Phase)
@@ -954,6 +991,10 @@ private:
     TSet<AGameplayPlayerController*> RemoteCosts;
     TSet<AGameplayPlayerController*> RemoteMontages;
     TSet<AGameplayPlayerController*> RemoteMeters;
+    const bool bReviewStats = FParse::Param(FCommandLine::Get(), TEXT("ProjectARemoteStatsReview"));
+    bool bCapturedMeter = false;
+    bool bCapturedAnalysis = false;
+    int32 AnalysisFrames = 0;
     TSharedPtr<TOptional<bool>> FinishTotals;
     TArray<FRunPartyMember> RewardPartyBefore;
     TArray<int32> RewardChoices;

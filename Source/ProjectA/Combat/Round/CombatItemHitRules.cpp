@@ -103,6 +103,9 @@ namespace CombatItemPassives
     {
         FCombatStatusEntry* Found = Target.Statuses.FindByPredicate([Status](const FCombatStatusEntry& Entry) { return Entry.Status == Status; });
         if (!Found) return;
+#if WITH_DEV_AUTOMATION_TESTS
+        Target.ConsumedStatuses.FindOrAdd(Status) += FMath::Min(Found->Value, Amount);
+#endif
         Found->Value -= Amount;
         if (Found->Value <= 0) CombatStatusRules::Remove(Target.Statuses, Status);
         CombatStatusRules::SyncOwnedTags(Target.Unit, Target.Statuses);

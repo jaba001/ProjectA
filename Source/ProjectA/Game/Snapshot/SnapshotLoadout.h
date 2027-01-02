@@ -27,6 +27,7 @@ struct PROJECTA_API FSnapshotItemCatalog
     static TConstArrayView<FRunPartyMember> SimulationParty;
 #endif
     TConstArrayView<FRunPartyMember> GetMirrorParty() const;
+    int32 ResolveMirrorAllySlot(const FPartySnapshot& Snapshot, const FPartySnapshotMember& Member) const;
     const TArray<FRunItemDefinition>* Get(FText& OutError);
     bool ResolveMirror(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError, bool bLoadMeshes) const;
 

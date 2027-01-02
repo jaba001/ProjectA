@@ -24,6 +24,7 @@
 "Common_Shield_Disc","Skill.Active.Throw;Skill.Active.GuardHit"
 "Weapon_Dagger_Blue","Skill.Active.Slip;Skill.Active.Strike;Skill.Active.Twin"
 "Common_Dagger_Link","Skill.Active.Strike;Skill.Active.Twin"
+"Common_Dagger_Blessed","Skill.Active.Strike;Skill.Active.Twin"
 "Shield_Blue","Skill.Active.Brace;Skill.Active.GuardHit"
 "Shield_Thorns","Skill.Active.Thorn;Skill.Active.GuardHit"
 "Weapon_Staff_Blue_Fire","Skill.Active.Fire;Skill.Active.Strike;Skill.Active.Bolt"

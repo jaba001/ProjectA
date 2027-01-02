@@ -385,7 +385,7 @@ bool FCombatGearStatusTickTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("전투 조정자"), Coordinator)) return false;
     Coordinator->bAutoBattle = true;
     Coordinator->View.Phase = ECombatRoundPhase::Resolving;
-    for (const bool bEnemy : {false, true})
+    for (const bool bEnemy : {false, true, true, false})
     {
         FActorSpawnParameters Spawn;
         Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -434,6 +434,47 @@ bool FCombatGearStatusTickTest::RunTest(const FString& Parameters)
     Coordinator->SimulationTime = 3.0;
     Coordinator->ApplyRoundEndStatuses();
     TestEqual(TEXT("유예가 끝나면 중독 감소"), CombatStatusRules::GetValue(Target.Statuses, Status_Poisoned), 1);
+
+    // Stagger the first reapplication on two enemies. The second caster has no cloak.
+    // 두 적에게 냉각을 다시 거는 시점을 달리하고 망토가 없는 동료도 냉각을 겁니다.
+    FGameplayTagContainer Cloak;
+    RunItemPassives::AppendTags("Accessory_Orange_FrostLord", Cloak);
+    Coordinator->Passives[0].Equip(Cloak);
+    TestEqual(TEXT("서리 군주의 망토 시험 연장 시간"), Coordinator->Passives[0].Amount("ChillExtension"), 0.5f);
+    Hit.StatusApplications.Reset();
+    AddStatus(Status_Chilled, 1);
+    const auto ChillAt = [&](double Time, int32 SecondCaster)
+    {
+        Coordinator->SimulationTime = Time;
+        Coordinator->ApplyStatusesFromHit(1, Hit, 0);
+        Coordinator->ApplyStatusesFromHit(2, Hit, SecondCaster);
+    };
+    const auto CheckChill = [&](double Time, int32 First, int32 Second)
+    {
+        Coordinator->SimulationTime = Time;
+        for (int32 Index : {1, 2})
+        {
+            Coordinator->UpdateChill(Index);
+            const FCombatRoundUnitView& Unit = Coordinator->View.Units[Index];
+            const int32 Expected = Index == 1 ? First : Second;
+            const FString Label = FString::Printf(TEXT("서리 군주 %.2f초 대상 %d"), Time, Index);
+            TestEqual(Label + TEXT(" 냉각"), CombatStatusRules::GetValue(Unit.Statuses, Status_Chilled), Expected);
+            TestEqual(Label + TEXT(" 상태 태그"), Unit.Unit->GetAbilitySystemComponent()->HasMatchingGameplayTag(Status_Chilled), Expected > 0);
+            TestEqual(Label + TEXT(" 전투 속도"), Unit.Speed, CombatStatusRules::ChilledSpeed(Coordinator->GetEquippedSpeed(Index), Unit.Statuses, Coordinator->StatusTuning));
+        }
+    };
+    ChillAt(4.0, 0);
+    ChillAt(4.25, 3);
+    ChillAt(4.5, 0);
+    CheckChill(4.99, 3, 3);
+    CheckChill(5.0, 2, 2);
+    CheckChill(5.25, 2, 1);
+    CheckChill(5.5, 1, 1);
+    CheckChill(5.75, 0, 1);
+    CheckChill(6.0, 0, 0);
+    ChillAt(6.25, 0);
+    ChillAt(6.5, 0);
+    CheckChill(7.5, 0, 0);
     Coordinator->CleanupUnits();
     return true;
 }

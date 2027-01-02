@@ -7,6 +7,9 @@
 #include "Game/GameModes/GameplayGameModeBase.h"
 #include "Game/GameState/GameplayGameState.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunSkillDependencies.h"
+#include "Misc/ScopeExit.h"
 #include "ProjectA.h"
 #include "UI/Gameplay/InventoryNoticeWidget.h"
 
@@ -29,6 +32,59 @@ void AGameplayPlayerController::PublishPrivateInventory(const FGameplayViewState
         }
     }
     ForceNetUpdate();
+}
+
+void AGameplayPlayerController::ServerPreviewPartyGear_Implementation(FGuid RequestId, FGuid OwnerId, FName OfferId, int32 BagIndex, int32 Revision)
+{
+    // Resolve the copy in the caller's own shop or bag. Only readiness text leaves the server.
+    // 요청자의 개인 상점이나 가방에서 사본을 찾고 서버에서는 적용 여부 문구만 보냅니다.
+    if (!RequestId.IsValid()) return;
+    TArray<FPartyGearPreview> Results;
+    ON_SCOPE_EXIT
+    {
+        ClientPreviewPartyGear(RequestId, Results);
+    };
+    const AGameplayGameModeBase* Mode = GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
+    FRunAccountId Account;
+    if (!Mode || !Mode->ResolveRunParticipant(this, Account)
+        || IsDevelopmentLobbyBlockingRunCommands()) return;
+    URunStateSubsystem* CurrentRun = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    if (!CurrentRun) return;
+    FGameplayViewState View = FGameplayViewState::FromRun(CurrentRun, FText::GetEmpty());
+    const FRunPartyMember* Sender = View.FindCreatedMember(OwnerId);
+    if (!Sender || Sender->OwnerAccountId != Account
+        || View.bTownPaused || !View.ShopBuyerCharacterIds.Contains(OwnerId)) return;
+    if (View.bPersonalTown) FGameplayPersonalView::FromRun(CurrentRun, OwnerId).ApplyTo(View);
+    const FRunItemDefinition* Item = nullptr;
+    if (OfferId.IsNone())
+    {
+        if (View.EquipmentEditableCharacterIds.Contains(OwnerId)
+            && Sender->Equipment.Revision == Revision
+            && Sender->Items.IsValidIndex(BagIndex)
+            && !RunEquipmentRules::IsItemEquipped(*Sender, BagIndex)) Item = &Sender->Items[BagIndex];
+    }
+    else if (View.Phase == ERunPhase::Shop && View.EncounterProgress.IsItemShop()
+        && View.ShopBuyerCharacterIds.Contains(OwnerId) && View.ItemShopState.Revision == Revision)
+    {
+        const auto* Offer = View.ItemShopState.Offers.FindByPredicate([OfferId](const FRunItemShopOffer& Entry) { return Entry.OfferId == OfferId && !Entry.bSold; });
+        if (Offer) Item = &Offer->Item;
+    }
+    if (Item)
+    {
+        for (const FRunPartyMember& Ally : View.PartyMembers)
+        {
+            if (!Ally.bCreated || Ally.CharacterId == OwnerId
+                || !Ally.bHasSkillLoadout || Ally.CurrentHP <= 0.f) continue;
+            FPartyGearPreview& Result = Results.AddDefaulted_GetRef();
+            Result.CharacterId = Ally.CharacterId;
+            Result.Summary = RunSkillDependencies::PreviewGift(Ally, *Item).ToString();
+        }
+    }
+}
+
+void AGameplayPlayerController::ClientPreviewPartyGear_Implementation(FGuid RequestId, const TArray<FPartyGearPreview>& Results)
+{
+    OnPartyGearPreview.Broadcast(RequestId, Results);
 }
 
 bool AGameplayPlayerController::CanChangeBagItems(const FGameplayViewState& View, FGuid CharacterId) const

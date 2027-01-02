@@ -2,6 +2,7 @@
 
 #include "Algo/Count.h"
 #include "Algo/Find.h"
+#include "Game/Run/RunTypes.h"
 #include "NativeGameplayTags.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiTargetFilter, "AI.Target.Filter");
@@ -89,8 +90,8 @@ namespace
         {&FilterLastAttacker, TEXT("마지막으로 자신에게 피해를 준 적 우선")},
         {&FilterNoStatus, TEXT("상태이상이 없는 적 우선")},
         {&FilterDisabled, TEXT("스턴 상태인 적 우선")},
-        {&FilterAllyAttacker, TEXT("HP 비율이 가장 낮은 아군을 공격하는 적 우선")},
-        {&FilterGuardedAllyAttacker, TEXT("가장 가까운 아군을 공격하는 적 우선")},
+        {&FilterAllyAttacker, TEXT("엄호 · 지정 동료에게 접근하는 적 우선, 기본은 HP 비율이 가장 낮은 아군의 공격자")},
+        {&FilterGuardedAllyAttacker, TEXT("호위 · 지정 동료의 공격자 우선, 기본은 가장 가까운 아군의 공격자")},
         {&FilterPoisoned, TEXT("중독된 적 우선")},
         {&FilterShocked, TEXT("감전된 적 우선")},
         {&FilterChilled, TEXT("냉각된 적 우선")},
@@ -110,32 +111,73 @@ namespace
         {&SortMostCrowded, TEXT("반경 4m에 다른 적이 가장 많은 대상 우선")},
         {&SkillHighestDamage, TEXT("위력이 가장 높은 공격 우선")},
         {&SkillDefensive, TEXT("HP 50% 이하일 때 자신부터 회복·보호")},
-        {&SkillProtectAlly, TEXT("다친 아군에게 회복·보호막 우선 사용")},
+        {&SkillProtectAlly, TEXT("지원 · 다친 아군 중 지정 동료에게 회복·보호막 우선 사용")},
         {&SkillAreaThree, TEXT("적 셋 이상을 맞힐 수 있으면 다중 공격, 아니면 단일 공격 우선")},
         {&SkillSaveAmmo, TEXT("탄약이 1~5발이면 탄약 소모가 가장 적은 사격 우선")},
         {&SkillInterrupt, TEXT("적의 시전이 끝나기 전에 닿는 차단기 우선")},
         {&SkillQuickResponse, TEXT("충전된 공격 중 선딜이 가장 짧은 스킬 우선")},
         {&SkillRevenge, TEXT("복수할 때 위력이 가장 높은 공격 우선")},
-        {&SkillSpreadShield, TEXT("보호막이 없거나 HP가 30% 이하인 아군에게 보호막 우선 부여")},
+        {&SkillSpreadShield, TEXT("지원 · 보호막이 없거나 HP가 30% 이하인 아군 중 지정 동료에게 보호막 우선 부여")},
         {&SkillProjectile, TEXT("투사체 공격 우선")},
         {&SkillMultiHit, TEXT("적 둘 이상을 맞힐 수 있으면 가장 많이 맞히는 공격 우선")},
         {&SkillMelee, TEXT("근접 공격 우선")},
         {&SkillReaction, TEXT("자신을 노린 적이 3m 안에 있거나 시전 중일 때만 반격기 우선")},
         {&MoveKite, TEXT("신발 이동기 사용 시 가장 가까운 적과 거리 벌리기")},
-        {&MoveStayNearAlly, TEXT("신발 이동기 사용 시 가장 가까운 아군 곁을 선호")},
+        {&MoveStayNearAlly, TEXT("동행 · 신발 이동기 사용 시 지정 동료 곁 선호, 기본은 가장 가까운 아군")},
         {&MoveBackline, TEXT("신발 이동기 사용 시 표적과 가까운 위치 선호")},
         {&MoveRetreat, TEXT("HP 30% 이하일 때 전투당 한 번 2m 후퇴")},
         {&MoveClearLine, TEXT("신발 이동기 사용 시 표적까지 시야가 트인 위치만 선택")},
         {&MoveRegroup, TEXT("HP 30% 이하일 때 전투당 한 번 아군 쪽으로 최대 2m 이동, 혼자면 후퇴")},
         {&MoveCounterRange, TEXT("신발 이동기 사용 시 가장 가까운 적 쪽을 선호")},
         {&MoveHoldPosition, TEXT("공격을 피할 때만 신발 이동기 사용")},
-        {&PartyShareTarget, TEXT("가장 많은 아군이 공격하는 적 우선")}
+        {&PartyShareTarget, TEXT("협공 · 지정 동료의 표적 우선, 기본은 가장 많은 아군이 공격하는 적")}
     };
 
     const FAiRule* FindAiRule(FName Name)
     {
         return Algo::FindByPredicate(KnownAiRules, [Name](const FAiRule& Rule) { return Rule.Tag->GetTag().GetTagName() == Name; });
     }
+}
+
+bool RunItemAiRules::CanAssignAlly(const FRunPartyMember& Member)
+{
+    static const FGameplayTag Head = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Head"));
+    const FRunEquipmentSlot* Helmet = Member.Equipment.Slots.FindByPredicate([](const FRunEquipmentSlot& Slot) { return Slot.SlotTag == Head; });
+    if (!Helmet || !Member.Items.IsValidIndex(Helmet->ItemIndex)) return false;
+    const TArray<FGameplayTag>& Rules = Member.Items[Helmet->ItemIndex].AiRules;
+    return Rules.Contains(RunItemAiTags::FilterGuardedAllyAttacker)
+        || Rules.Contains(RunItemAiTags::FilterAllyAttacker)
+        || Rules.Contains(RunItemAiTags::PartyShareTarget)
+        || Rules.Contains(RunItemAiTags::SkillProtectAlly)
+        || Rules.Contains(RunItemAiTags::SkillSpreadShield)
+        || Rules.Contains(RunItemAiTags::MoveStayNearAlly);
+}
+
+int32 RunItemAiRules::ResolveAllySlot(const FRunPartyMember& Member, TConstArrayView<FRunPartyMember> Party)
+{
+    const FGuid Id = Member.Equipment.TacticAllyId;
+    if (!Id.IsValid()
+        || Id == Member.CharacterId
+        || !CanAssignAlly(Member)) return INDEX_NONE;
+    const FRunPartyMember* Ally = Party.FindByPredicate([Id](const FRunPartyMember& Other) { return Other.bCreated && Other.CharacterId == Id; });
+    return Ally && Ally->CurrentHP > 0.f ? Ally->SlotIndex : INDEX_NONE;
+}
+
+FGuid RunItemAiRules::ChooseCompanionAlly(const FRunPartyMember& Member, TConstArrayView<FRunPartyMember> Party)
+{
+    if (!CanAssignAlly(Member)) return {};
+    const FRunPartyMember* Best = nullptr;
+    for (const FRunPartyMember& Other : Party)
+    {
+        if (!Other.bCreated
+            || Other.CharacterId == Member.CharacterId
+            || !Other.CharacterId.IsValid()
+            || !(Other.CurrentHP > 0.f)) continue;
+        if (!Best
+            || Other.CurrentHP < Best->CurrentHP
+            || (Other.CurrentHP == Best->CurrentHP && Other.SlotIndex < Best->SlotIndex)) Best = &Other;
+    }
+    return Best ? Best->CharacterId : FGuid();
 }
 
 bool RunItemAiRules::Parse(const FString& Text, TArray<FGameplayTag>& OutRules, FString& OutError)

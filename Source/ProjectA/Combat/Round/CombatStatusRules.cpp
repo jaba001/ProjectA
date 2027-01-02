@@ -257,12 +257,15 @@ bool CombatStatusRules::AdvanceChill(TArray<FCombatStatusEntry>& Entries, TArray
         Consumed -= Taken;
         if (Stacks[0].Value <= 0) Stacks.RemoveAt(0);
     }
+    // An extended application can outlast a newer one. Keep application order for shatter consumption.
+    // 연장된 냉각이 더 늦게 건 냉각보다 오래갈 수 있습니다. 파쇄 소모를 위해 부여 순서는 유지합니다.
     int32 Expired = 0;
-    while (!Stacks.IsEmpty() && Stacks[0].ExpireTime <= Now + 0.00001)
+    Stacks.RemoveAll([&Expired, Now](const FChillStack& Stack)
     {
-        Expired += Stacks[0].Value;
-        Stacks.RemoveAt(0);
-    }
+        if (Stack.ExpireTime > Now + 0.00001) return false;
+        Expired += Stack.Value;
+        return true;
+    });
     if (Expired <= 0) return bChanged;
     if (FCombatStatusEntry* Chill = Find(Entries, Status_Chilled))
     {

@@ -347,6 +347,73 @@ bool FSkillPriorityOrderTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPartyAITacticAllyTest, "ProjectA.Combat.AI.TacticAlly", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPartyAITacticAllyTest::RunTest(const FString& Parameters)
+{
+    PartyAITests::FFixture Fixture;
+    if (!TestTrue(TEXT("전술 대상 검증용 파티 생성"), Fixture.Initialize())) return false;
+    AUnitBase* FarEnemy = Fixture.AddUnit<AUnitBase>(Fixture.AddTile(FIntPoint(3, 3), ETileTerritory::Enemy), ETeam::Enemy);
+    AUnitBase* Assigned = Fixture.AddUnit<AUnitBase>(Fixture.AddTile(FIntPoint(4, 0), ETileTerritory::Player), ETeam::Player);
+    FCombatRoundView View;
+    const auto Add = [&View](AUnitBase* Unit, int32 Slot)
+    {
+        FCombatRoundUnitView& Entry = View.Units.AddDefaulted_GetRef();
+        Entry.UnitId = View.Units.Num();
+        Entry.Unit = Unit;
+        Entry.bEnemy = Unit->GetTeam() == ETeam::Enemy;
+        Unit->SetTacticSlots(Slot, INDEX_NONE);
+    };
+    Add(Fixture.First, 0);
+    Add(Fixture.Second, 1);
+    Add(Fixture.Enemy, 2);
+    Add(FarEnemy, 3);
+    Add(Assigned, 2);
+    Fixture.First->SetTacticSlots(0, 2);
+    TestEqual(TEXT("같은 슬롯 번호의 적을 건너뛰고 지정 동료를 찾는다"), CombatAIPlanning::FindTacticAlly(View, 0), 4);
+    CombatPlanValidation::FState State;
+    View.Units[0].SkillIds = {TEXT("Strike"), TEXT("Heal")};
+    State.Skills.AddDefaulted_GetRef().SkillId = TEXT("Strike");
+    FCombatRoundSkill& Heal = State.Skills.AddDefaulted_GetRef();
+    Heal.SkillId = TEXT("Heal");
+    Heal.TargetRule = ESkillTargetRule::AllyUnit;
+    Heal.EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Heal);
+    const auto Target = [&](FGameplayTag Rule, int32 Blocked = INDEX_NONE)
+    {
+        FCombatAutoChoiceContext Context;
+        Context.Rules.Add(Rule);
+        bool bWaiting = false;
+        return CombatAIPlanning::ChooseAutoCommand(View, State, 0, Context, [Blocked](const FCombatRoundCommand& Command) { return Command.TargetUnitId != Blocked; }, bWaiting).TargetUnitId;
+    };
+    const auto Attack = [&View](int32 Index, int32 Victim, ECombatRoundActionPhase Phase)
+    {
+        View.Units[Index].Command.TargetUnitId = Victim;
+        View.Units[Index].Command.SkillId = TEXT("Strike");
+        View.Units[Index].ActionPhase = Phase;
+    };
+    Attack(2, 2, ECombatRoundActionPhase::Casting);
+    Attack(3, 5, ECombatRoundActionPhase::Casting);
+    TestEqual(TEXT("호위는 가까운 동료보다 지정 동료의 공격자 우선"), Target(RunItemAiTags::FilterGuardedAllyAttacker), 4);
+    TestEqual(TEXT("공격자를 노릴 수 없으면 다른 유효 표적으로 복귀"), Target(RunItemAiTags::FilterGuardedAllyAttacker, 4), 3);
+    TestEqual(TEXT("엄호는 접근 중이 아닌 적에게 기본 조건 사용"), Target(RunItemAiTags::FilterAllyAttacker), 3);
+    Attack(3, 5, ECombatRoundActionPhase::Approaching);
+    TestEqual(TEXT("엄호는 지정 동료에게 다가오는 적 우선"), Target(RunItemAiTags::FilterAllyAttacker), 4);
+    Attack(1, 3, ECombatRoundActionPhase::Casting);
+    Attack(4, 4, ECombatRoundActionPhase::Casting);
+    TestEqual(TEXT("협공은 지정 동료와 같은 적 우선"), Target(RunItemAiTags::PartyShareTarget), 4);
+    TestEqual(TEXT("협공이 불가능하면 가능한 동료의 표적 우선"), Target(RunItemAiTags::PartyShareTarget, 4), 3);
+    Fixture.Second->GetAttributeSet()->InitHP(20.f);
+    Assigned->GetAttributeSet()->InitHP(80.f);
+    TestEqual(TEXT("지원은 다친 지정 동료 우선"), Target(RunItemAiTags::SkillProtectAlly), 5);
+    TestEqual(TEXT("지정 동료에게 지원이 닿지 않으면 다른 아군을 회복한다"), Target(RunItemAiTags::SkillProtectAlly, 5), 2);
+    Assigned->GetAttributeSet()->InitHP(100.f);
+    TestEqual(TEXT("지정 동료가 건강하면 다친 아군을 돕는다"), Target(RunItemAiTags::SkillProtectAlly), 2);
+    Fixture.Second->GetAttributeSet()->InitHP(100.f);
+    Assigned->Die();
+    TestEqual(TEXT("지정 동료 사망 시 기존 호위 전술로 복귀"), Target(RunItemAiTags::FilterGuardedAllyAttacker), 3);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPartyAIChargeChoiceTest, "ProjectA.Combat.AI.ChargeWaitsForStrongestAndProtectsAllies", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)

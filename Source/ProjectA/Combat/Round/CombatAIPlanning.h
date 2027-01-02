@@ -47,6 +47,7 @@ namespace CombatAIPlanning
     // Below this HP ratio an ally counts as in danger for the default AI.
     // 기본 AI는 HP 비율이 이 값 이하인 아군을 위험으로 봅니다.
     constexpr float AllyDangerRatio = 0.5f;
+    PROJECTA_API int32 FindTacticAlly(const FCombatRoundView& View, int32 UnitIndex);
     // Every skill charges at once and any use resets them all; wait for the strongest skill and break off only for the situation.
     // Returns an idle command (SkillId none) while waiting; bOutWaiting tells a charge wait from having no usable skill.
     // 모든 스킬이 동시에 충전되고 사용하면 전부 0이 됩니다. 가장 강한 스킬을 기다리되 상황에 따라서만 끊습니다.

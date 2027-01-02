@@ -4,6 +4,8 @@
 #include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
 
+struct FRunPartyMember;
+
 // Fixed helmet AI lines: target filters narrow candidates, one sort picks among them, and skill, move and party lines adjust behavior.
 // 고정 투구 AI 줄: 대상 조건이 후보를 거르고 정렬 하나가 그중에서 고르며, 스킬·이동·파티 줄이 행동을 조정합니다.
 namespace RunItemAiRules
@@ -19,6 +21,10 @@ namespace RunItemAiRules
     // Describe the equipped tactics in their authored order without a heading.
     // 장비의 전술을 작성 순서대로 제목 없이 설명합니다.
     PROJECTA_API FText Description(const TArray<FGameplayTag>& Rules);
+
+    PROJECTA_API bool CanAssignAlly(const FRunPartyMember& Member);
+    PROJECTA_API int32 ResolveAllySlot(const FRunPartyMember& Member, TConstArrayView<FRunPartyMember> Party);
+    PROJECTA_API FGuid ChooseCompanionAlly(const FRunPartyMember& Member, TConstArrayView<FRunPartyMember> Party);
 }
 
 // Helmet AI line tags read by the auto battle AI.

@@ -117,11 +117,13 @@ void UWheatShopWidget::RefreshShop(const FGameplayViewState& View, bool bAllowRu
     LeaveButton->SetToolTipText(bCanLeave ? FText::GetEmpty() : FText::FromString(TEXT("방장이 마을로 돌아갈 수 있습니다.")));
     const int32 PersonalReroll = RunTownEffects::RerollPrice(Member, Shop.RerollPrice);
     const RunTownShops::FCost RerollCost = RunTownShops::GetCost(TownTag, PersonalReroll);
-    RerollPrice->SetText(RerollCost.HP > 0 ? RunTownShops::CostText(RerollCost) : FText::AsNumber(PersonalReroll));
+    const bool bFreeReroll = PersonalReroll == 0 && Shop.RerollPrice > 0;
+    RerollPrice->SetText(bFreeReroll ? FText::FromString(TEXT("무료")) : RerollCost.HP > 0 ? RunTownShops::CostText(RerollCost) : FText::AsNumber(PersonalReroll));
     RerollButton->SetIsEnabled(View.bCanRerollItemShop && BuyerId.IsValid()
         && Shop.SchemaVersion == 1 && Shop.RerollPrice > 0
         && CanPay(RerollCost) && !bPending);
-    RerollButton->SetToolTipText(FText::FromString(RerollCost.HP > 0
+    if (bFreeReroll) RerollButton->SetToolTipText(FText::FromString(TEXT("약탈 대신 이번 마을에서 장비 상점 리롤 1회가 무료입니다. 사용하면 이 상점의 다음 리롤 비용이 오릅니다.")));
+    else RerollButton->SetToolTipText(FText::FromString(RerollCost.HP > 0
         ? TEXT("체력을 내고 상품을 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 오릅니다.\n낸 HP만큼 다음 전투 시작 전까지 회복 상한이 낮아집니다.")
         : TEXT("골드를 사용해 상품을 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 1G씩 오릅니다.")));
 

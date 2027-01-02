@@ -428,6 +428,7 @@ void ACombatRoundCoordinator::CleanupUnits()
             if (Attributes && Attributes->OnLethalDamage.IsBoundToObject(this)) Attributes->OnLethalDamage.Unbind();
             if (Attributes && Attributes->OnHealingResolved.IsBoundToObject(this)) Attributes->OnHealingResolved.Unbind();
             if (Attributes && Attributes->OnShieldAbsorbed.IsBoundToObject(this)) Attributes->OnShieldAbsorbed.Unbind();
+            if (Attributes && Attributes->OnShieldGranted.IsBoundToObject(this)) Attributes->OnShieldGranted.Unbind();
             if (Attributes && Attributes->OnCombatEffectResolved.IsBoundToObject(this)) Attributes->OnCombatEffectResolved.Unbind();
             Entry.Unit->SetRoundCastMontage(nullptr);
             Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
@@ -1024,14 +1025,15 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
     {
         const double Opening = View.Units[Index].bEnemy ? EnemyAttack.OpeningStep * EnemyOrder++ : 0.f;
         Charges[Index].NextTick = Opening + CombatRoundRules::ChargeTickSeconds;
-        CombatItemPassives::Start(Passives[Index], View.Units[Index]);
         AUnitBase* Unit = View.Units[Index].Unit;
         if (IsValid(Unit) && Unit->GetAttributeSet())
         {
             Unit->GetAttributeSet()->OnLethalDamage.BindUObject(this, &ACombatRoundCoordinator::HandleLethalDamage, Index);
             Unit->GetAttributeSet()->OnHealingResolved.BindUObject(this, &ACombatRoundCoordinator::HandleEquipmentHealing, Index);
             Unit->GetAttributeSet()->OnShieldAbsorbed.BindUObject(this, &ACombatRoundCoordinator::HandleShieldAbsorbed, Index);
+            Unit->GetAttributeSet()->OnShieldGranted.BindUObject(this, &ACombatRoundCoordinator::HandleShieldGranted, Index);
         }
+        CombatItemPassives::Start(Passives[Index], View.Units[Index]);
         StartAdditionalEquipment(Index);
     }
     ActionBlockedUntil.Reset();
@@ -1355,6 +1357,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index, float StepSeconds)
                 && CombatItemPassives::Fraction(*Patient) <= 0.3f;
         }
         CombatItemPassives::BeginCast(Passives[Index], Entry, *Skill, SimulationTime);
+        BeginShieldLinkCast(Index, *Skill);
     }
     if (AutoChoiceMemory.IsValidIndex(Index))
     {

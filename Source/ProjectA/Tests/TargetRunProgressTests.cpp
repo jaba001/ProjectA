@@ -1953,17 +1953,21 @@ bool FTargetRunAbortedQuestReturnTest::RunTest(const FString& Parameters)
         for (int32 Attempt = 0; Attempt < 2; ++Attempt)
         {
             if (!TestTrue(TEXT("두 번째 퀘스트 출발"), Fixture.Run->LeaveRunEncounter())) return false;
+            const FRunTargetState Departed = Fixture.Run->GetTargetRunState();
             if (!TestTrue(TEXT("전투 준비 시작"), Fixture.Run->BeginEncounter(Fixture.Run->GetNodes()[2].NodeId, RunPveDifficulty::GetMediumTag()))) return false;
             if (!TestTrue(TEXT("준비 취소 후 저장 복원"), Fixture.Run->AbortEncounter() && Fixture.ReloadBoundary(*this))) return false;
             if (!TestTrue(TEXT("취소한 의뢰의 마을로 복귀"), Fixture.Run->CanReturnToTown() && Fixture.Run->ReturnToTown())) return false;
             if (!Fixture.ReloadBoundary(*this)) return false;
             TestEqual(TEXT("같은 마을 유지"), Fixture.Run->GetEncounterProgress().TownId, Town);
             TestEqual(TEXT("추가 골드 없음"), Fixture.Run->GetPartyMembers()[0].Gold, Gold);
-            // Companions may use a town event on departure, and that record stays after the return.
-            // 동료는 출발할 때 마을 사건을 이용할 수 있으며 그 기록은 복귀한 뒤에도 남습니다.
+            // Keep any event or bath used by companions at departure, including after a second cancellation.
+            // 출발 때 동료가 쓴 사건과 입욕 기록은 두 번째 취소 뒤에도 보존합니다.
             FRunTargetState After = Fixture.Run->GetTargetRunState();
-            After.TownEncounter = Before.TownEncounter;
-            TestTrue(TEXT("승패·목숨·난이도·방문 기록 유지"), SameTargetRunState(Before, After));
+            FRunTargetState Expected = Before;
+            Expected.TownEncounter = Departed.TownEncounter;
+            Expected.InnVisit = Departed.InnVisit;
+            Expected.HotSpringGuests = Departed.HotSpringGuests;
+            TestTrue(TEXT("승패·목숨·난이도와 출발 때 확정한 마을 기록 유지"), SameTargetRunState(Expected, After));
             TestFalse(TEXT("복귀 중복 요청 거부"), Fixture.Run->ReturnToTown());
         }
     }

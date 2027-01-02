@@ -50,6 +50,11 @@ struct PROJECTA_API FRunEquipmentState
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Equipment")
     int32 Revision = 0;
 
+    // Keep the wearer's choice across swaps. Only compatible helmet rules can use it.
+    // 장비를 교체해도 착용자의 선택을 유지하고 호환되는 투구 전술만 사용합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Equipment")
+    FGuid TacticAllyId;
+
     // Older loadouts keep their saved skill list until an explicit equipment transaction upgrades it.
     // 이전 장비 상태는 명시적 장비 변경으로 갱신하기 전까지 저장된 스킬 목록을 유지합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Equipment")
@@ -57,6 +62,21 @@ struct PROJECTA_API FRunEquipmentState
 
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Equipment")
     TArray<FRunEquipmentSlot> Slots;
+};
+
+USTRUCT()
+struct PROJECTA_API FRunTacticAllyCommand
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FGuid CharacterId;
+
+    UPROPERTY()
+    FGuid AllyId;
+
+    UPROPERTY()
+    int32 ExpectedRevision = INDEX_NONE;
 };
 
 // An empty target slot moves an equipped item back into its owner's inventory.

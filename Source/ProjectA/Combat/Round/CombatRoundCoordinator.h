@@ -112,10 +112,12 @@ private:
     friend class FCombatTownConstraintsTest;
     friend class FEquipmentStatusPowerHitTest;
     friend class FCombatEquipmentMovementTest;
+    friend class FCombatEquipmentPresentationTest;
     friend class FCombatAutoTacticsTest;
     friend class FCombatLethalEquipmentTest;
     friend class FCombatStatusDamageOrderTest;
     friend class FCombatGearStatusTickTest;
+    friend class FCombatShieldLinksTest;
     friend class FCombatEquippedCatalogTest;
     friend class FCombatSkillHasteChargeTest;
     friend class FCombatManaRegenTest;
@@ -234,6 +236,13 @@ private:
     void UpdateEquipment(int32 Index, float StepSeconds);
     void WatchAreaEvade(ACombatSkillEffectActor* Effect, int32 Index, int32 CasterId, FVector Origin);
     bool TryEquipmentMove(int32 Index, const FCombatRoundCommand* Proposed);
+
+    UFUNCTION(NetMulticast, Unreliable)
+    void MulticastEquipmentRoll(AUnitBase* Unit, float Duration);
+
+    UFUNCTION(NetMulticast, Unreliable)
+    void MulticastEquipmentBlink(FVector_NetQuantize StartFeet, FVector_NetQuantize EndFeet);
+
     // Answer the end of the wearer's first stun with one move away from the last attack target.
     // 착용자의 첫 스턴이 끝나면 직전 공격 대상에게서 멀어지는 이동을 한 번 합니다.
     bool TrySleepwalk(int32 Index);
@@ -252,6 +261,8 @@ private:
     void HandleLethalDamage(const UAS_Unit* Attributes, float& Damage, int32 Index);
     void HandleEquipmentHealing(int32 SourceId, FName SkillId, float Healed, float Excess, int32 TargetIndex);
     void HandleShieldAbsorbed(float Absorbed, int32 Index);
+    void HandleShieldGranted(int32 SourceId, float Amount, int32 Index);
+    void BeginShieldLinkCast(int32 Index, const FCombatRoundSkill& Skill);
     TArray<double> ActionBlockedUntil;
     // Auto-battle chill applications per unit, each with its own expiry.
     // 자동 전투에서 유닛마다 걸린 냉각이며 각각 만료 시각을 가집니다.

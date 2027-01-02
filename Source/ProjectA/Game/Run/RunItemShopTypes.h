@@ -172,6 +172,36 @@ struct PROJECTA_API FRunItemShopOffer
 
     UPROPERTY(BlueprintReadOnly, Category = "Shop")
     bool bSold = false;
+
+    // Set only on the extra cards in a player's shop view, never on saved personal stock.
+    // 개인 상점 화면에 덧붙인 주문 카드에만 표시하며 개인 진열에는 저장하지 않습니다.
+    UPROPERTY(BlueprintReadOnly, Transient, Category = "Shop")
+    bool bPartyOrder = false;
+};
+
+USTRUCT()
+struct PROJECTA_API FRunMirageStock
+{
+    GENERATED_BODY()
+
+    UPROPERTY(SaveGame)
+    FGuid CharacterId;
+
+    UPROPERTY(SaveGame)
+    FName EncounterId;
+
+    UPROPERTY(SaveGame)
+    int32 Visit = 0;
+
+    UPROPERTY(SaveGame)
+    int32 Rerolls = 0;
+
+    UPROPERTY(SaveGame)
+    TArray<FRunItemShopOffer> Offers;
+
+    // The reroll action expires with its stock, just like the three purchase actions.
+    // 세 구매 요청처럼 리롤 요청도 해당 진열이 교체되는 즉시 만료됩니다.
+    FName RerollId() const { return Offers.IsEmpty() ? NAME_None : FName(*(TEXT("Reroll_") + Offers[0].OfferId.ToString())); }
 };
 
 USTRUCT(BlueprintType)
@@ -266,6 +296,14 @@ struct PROJECTA_API FRunItemShopState
 
     UPROPERTY(BlueprintReadOnly, Category = "Shop")
     TArray<FRunItemShopOffer> Offers;
+
+    // A single party list survives personal stock changes. Selling any one entry closes the whole list.
+    // 개인 진열이 바뀌어도 유지되는 파티 공통 목록이며 한 상품이 팔리면 주문을 마감합니다.
+    UPROPERTY(SaveGame)
+    TArray<FRunItemShopOffer> PartyOrders;
+
+    UPROPERTY(SaveGame)
+    TArray<FRunMirageStock> MirageStocks;
 
     UPROPERTY(BlueprintReadOnly, Category = "Shop")
     int32 Revision = 0;

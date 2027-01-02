@@ -77,6 +77,11 @@ struct PROJECTA_API FRunPartyMember
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Run|Town")
     int32 PaidHP = 0;
 
+    // A PvP win without plunder covers this character's first equipment reroll across all shops in the next town.
+    // 약탈할 수 없는 PvP에서 승리하면 다음 마을의 모든 장비 상점을 통틀어 캐릭터마다 첫 리롤이 무료입니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Run|Town")
+    bool bFreeTownReroll = false;
+
     // Gold belongs to this character for the current Run and is never shared with companions.
     // 골드는 현재 Run의 이 캐릭터에게 귀속되며 동료와 공유하지 않습니다.
     UPROPERTY(BlueprintReadOnly, Category = "Run|Shop")

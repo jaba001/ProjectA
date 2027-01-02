@@ -11,6 +11,22 @@
 #include "Unit/UnitBase.h"
 #include "Unit/CharacterEquipmentComponent.h"
 
+int32 CombatAIPlanning::FindTacticAlly(const FCombatRoundView& View, int32 UnitIndex)
+{
+    if (!View.Units.IsValidIndex(UnitIndex) || !IsValid(View.Units[UnitIndex].Unit)) return INDEX_NONE;
+    const FCombatRoundUnitView& Source = View.Units[UnitIndex];
+    const int32 Slot = Source.Unit->GetTacticAllySlot();
+    if (Slot == INDEX_NONE) return INDEX_NONE;
+    return View.Units.IndexOfByPredicate([&Source, Slot](const FCombatRoundUnitView& Other)
+    {
+        return Other.bEnemy == Source.bEnemy
+            && Other.Unit != Source.Unit
+            && IsValid(Other.Unit)
+            && Other.Unit->GetTacticSlot() == Slot
+            && Other.Unit->IsUnitAlive();
+    });
+}
+
 int32 CombatAIPlanning::FindNearestEnemy(const FCombatRoundView& View, int32 SourceIndex, TFunctionRef<bool(const FCombatRoundUnitView&)> IsAllowed)
 {
     if (!View.Units.IsValidIndex(SourceIndex) || !IsValid(View.Units[SourceIndex].Unit)) return INDEX_NONE;
@@ -239,6 +255,8 @@ namespace
         return Hits;
     }
 
+    bool IsUrgent(const FCombatAutoChoiceContext& Context, float TargetRatio);
+
     // Chooses the target of one skill: support skills go to the most hurt ally, attacks follow the helmet filters and sort, else the nearest.
     // 스킬 하나의 대상을 고릅니다. 지원 스킬은 가장 다친 아군에게, 공격은 투구 조건·정렬을 따르며 없으면 가장 가까운 적입니다.
     bool ChooseTarget(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, FName SkillId, const FCombatRoundSkill& Skill,
@@ -253,6 +271,7 @@ namespace
             if (IsLegal(Candidate.Command)) Candidates.Add(MoveTemp(Candidate));
         }
         if (Candidates.IsEmpty()) return false;
+        const int32 TacticAlly = CombatAIPlanning::FindTacticAlly(View, UnitIndex);
         const FVector Origin = Entry.Unit->GetActorLocation();
         const auto Distance = [&View, &Origin](const FTargetCandidate& Candidate) { return FVector::DistSquared2D(Origin, View.Units[Candidate.Index].Unit->GetActorLocation()); };
         // A filter narrows the candidates only when someone passes it, so a missing match falls through to the next line.
@@ -267,14 +286,22 @@ namespace
                 ++Kept;
             }
             if (Kept > 0) Candidates.SetNum(Kept, EAllowShrinking::No);
+            return Kept > 0;
         };
         TFunction<double(const FTargetCandidate&)> Score = Distance;
         const auto Unit = [&View](const FTargetCandidate& Candidate) { return View.Units[Candidate.Index].Unit.Get(); };
         if (IsSupportSkill(Skill))
         {
-            if (Context.Rules.Contains(SkillSpreadShield) && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield))
+            const bool bSpread = Context.Rules.Contains(SkillSpreadShield) && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield);
+            if (bSpread)
             {
                 Narrow([&](const FTargetCandidate& Candidate) { return Attribute(Unit(Candidate), &UAS_Unit::GetShield) <= 0.f || HealthRatio(Unit(Candidate)) <= 0.3f; });
+            }
+            if (TacticAlly != INDEX_NONE
+                && (bSpread || Context.Rules.Contains(SkillProtectAlly))
+                && IsUrgent(Context, HealthRatio(View.Units[TacticAlly].Unit)))
+            {
+                Narrow([TacticAlly](const FTargetCandidate& Candidate) { return Candidate.Index == TacticAlly; });
             }
             // Defensive wearers below half HP look after themselves first.
             // 방어 줄 착용자는 HP가 절반 이하면 자신을 먼저 챙깁니다.
@@ -337,8 +364,14 @@ namespace
                 else if (Rule == FilterDisabled && Context.IsDisabled) Narrow([&](const FTargetCandidate& Candidate) { return Context.IsDisabled(Candidate.Index); });
                 else if (Rule == FilterAllyAttacker || Rule == FilterGuardedAllyAttacker)
                 {
-                    // AllyAttacker guards the most hurt ally; GuardedAllyAttacker guards the nearest ally.
-                    // AllyAttacker는 가장 다친 아군을, GuardedAllyAttacker는 가장 가까운 아군을 지킵니다.
+                    // Only a legal guard or cover target overrides the original helmet filter.
+                    // 지정 동료를 호위하거나 엄호할 수 있는 유효 표적이 있을 때만 기존 투구 조건보다 우선합니다.
+                    if (TacticAlly != INDEX_NONE && Narrow([&](const FTargetCandidate& Candidate)
+                    {
+                        if (Rule == FilterGuardedAllyAttacker) return IsAttacking(View, Context, Candidate.Index, TacticAlly);
+                        const FCombatRoundUnitView& Threat = View.Units[Candidate.Index];
+                        return Threat.ActionPhase == ECombatRoundActionPhase::Approaching && Threat.Command.TargetUnitId == View.Units[TacticAlly].UnitId;
+                    })) continue;
                     const int32 Victim = Rule == FilterAllyAttacker
                         ? FindAlly(View, UnitIndex, [](const FCombatRoundUnitView& Ally) { return static_cast<double>(HealthRatio(Ally.Unit)); })
                         : FindAlly(View, UnitIndex, [&Origin](const FCombatRoundUnitView& Ally) { return FVector::DistSquared2D(Origin, Ally.Unit->GetActorLocation()); });
@@ -347,6 +380,14 @@ namespace
             }
             if (Context.Rules.Contains(PartyShareTarget))
             {
+                if (TacticAlly != INDEX_NONE)
+                {
+                    const FCombatRoundUnitView& Ally = View.Units[TacticAlly];
+                    if (!CombatRoundRules::IsTerminal(Ally.ActionPhase) && !Ally.Command.SkillId.IsNone())
+                    {
+                        Narrow([&](const FTargetCandidate& Candidate) { return View.Units[Candidate.Index].UnitId == Ally.Command.TargetUnitId; });
+                    }
+                }
                 // Join the target the most allies are already attacking.
                 // 가장 많은 아군이 이미 공격 중인 대상에 합류합니다.
                 int32 MostAttackers = 0;
@@ -651,6 +692,20 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
             if (!bOutWaiting && OrderedChoice) *OrderedChoice = Selected->Command.SkillId;
             return bOutWaiting ? Idle : Selected->Command;
         }
+    }
+    // Keep explicit orders and only prefer a legal Bolt when Hex has no second enemy.
+    // 직접 지정한 순서를 유지하고 뒤바뀐 길로 맞힐 다른 적이 없을 때만 사용 가능한 마력탄을 우선합니다.
+    static const FGameplayTag HexTag = FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Hex"));
+    static const FGameplayTag BoltTag = FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Bolt"));
+    const int32 HexIndex = Attack.IndexOfByPredicate([](const FAutoOption& Option) { return Option.Skill->EffectTags.HasTagExact(HexTag); });
+    if (HexIndex != INDEX_NONE && Fallback.ContainsByPredicate([](const FAutoOption& Option) { return Option.Skill->EffectTags.HasTagExact(BoltTag); }))
+    {
+        const FAutoOption& Hex = Attack[HexIndex];
+        const bool bHasOtherEnemy = View.Units.ContainsByPredicate([&](const FCombatRoundUnitView& Other)
+        {
+            return Other.UnitId != Hex.Command.TargetUnitId && CombatSkillExecution::IsValidEffectTarget(Entry.Unit, Other.Unit, *Hex.Skill);
+        });
+        if (!bHasOtherEnemy) Attack.RemoveAt(HexIndex);
     }
     // Only automatic selection alternates weapon specials. A lethal hit or a timely interrupt can repeat.
     // 자동 선택만 무기 전용기를 교대하며 마무리와 제때 가능한 차단은 반복할 수 있습니다.

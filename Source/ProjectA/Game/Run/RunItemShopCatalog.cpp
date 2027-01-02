@@ -136,7 +136,7 @@ namespace
         return true;
     }
 
-    bool GenerateProfileStock(FRunItemShopState& State, bool bReroll, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
+    bool GenerateProfileStock(FRunItemShopState& State, bool bReroll, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, FRandomStream* Seeds)
     {
         if (!CanAdvanceStock(State, OutError)) return false;
         RunItemRarityProbabilities::FSelectionPool Pool;
@@ -148,7 +148,7 @@ namespace
             return false;
         }
         const int32 Count = State.ActiveStockPolicyVersion == 1 ? FMath::Min(OfferCount, Pool.Num()) : OfferCount;
-        FRandomStream Random(ProjectARandom::NewSeed());
+        FRandomStream Random(Seeds ? static_cast<int32>(Seeds->GetUnsignedInt()) : ProjectARandom::NewSeed());
         TArray<int32> SelectedIndices;
         if (Count > 0 && !MoveTemp(Pool).Draw(Count, false, Random, SelectedIndices, OutError)) return false;
         if (!PublishStock(State, SelectedIndices, Random, OutError, WeaponSkillRules)) return false;
@@ -521,7 +521,7 @@ bool RunItemShopCatalog::Roll(FRunItemShopState& State, bool bAllowDuplicates, c
 }
 
 bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId, const FGameplayTagQuery& Query, int32 StockPolicyVersion, FText& OutError,
-    const FRunWeaponSkillRulesState* WeaponSkillRules, FGameplayTag TownTag, FGameplayTag VisitTag)
+    const FRunWeaponSkillRulesState* WeaponSkillRules, FGameplayTag TownTag, FGameplayTag VisitTag, FRandomStream* Seeds)
 {
     if (!Validate(State, OutError, WeaponSkillRules)) return false;
     if (State.SchemaVersion != 1 || State.SelectionVersion != 1 || EncounterId.IsNone() || StockPolicyVersion < 0 || StockPolicyVersion > 1)
@@ -539,12 +539,12 @@ bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId,
     Candidate.ActiveEncounterId = EncounterId;
     Candidate.ActiveItemQuery = Query;
     Candidate.ActiveStockPolicyVersion = StockPolicyVersion;
-    if (!GenerateProfileStock(Candidate, false, OutError, WeaponSkillRules)) return false;
+    if (!GenerateProfileStock(Candidate, false, OutError, WeaponSkillRules, Seeds)) return false;
     State = MoveTemp(Candidate);
     return true;
 }
 
-bool RunItemShopCatalog::Reroll(FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
+bool RunItemShopCatalog::Reroll(FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, FRandomStream* Seeds)
 {
     if (State.RerollPrice == MAX_int32)
     {
@@ -564,7 +564,7 @@ bool RunItemShopCatalog::Reroll(FRunItemShopState& State, FText& OutError, const
             OutError = NSLOCTEXT("RunItemShop", "UnvisitedProfile", "아직 방문하지 않은 아이템 상점은 갱신할 수 없습니다.");
             return false;
         }
-        if (!GenerateProfileStock(Candidate, true, OutError, WeaponSkillRules)) return false;
+        if (!GenerateProfileStock(Candidate, true, OutError, WeaponSkillRules, Seeds)) return false;
     }
     Candidate.RerollPrice = State.RerollPrice + 1;
     State = MoveTemp(Candidate);

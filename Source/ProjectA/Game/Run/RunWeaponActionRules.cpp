@@ -82,6 +82,9 @@ namespace RunWeaponActionRules
         FCombatStatusEntry* Found = Entry.Statuses.FindByPredicate([Status](const FCombatStatusEntry& Value) { return Value.Status == Status; });
         if (!Found || Found->Value < Minimum) return 0;
         const int32 Value = FMath::Min(Limit, Found->Value);
+#if WITH_DEV_AUTOMATION_TESTS
+        Entry.ConsumedStatuses.FindOrAdd(Status) += Value;
+#endif
         Found->Value -= Value;
         if (Found->Value <= 0) CombatStatusRules::Remove(Entry.Statuses, Status);
         CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
@@ -367,7 +370,19 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
     }
     if (Has(Skill, TEXT("Skill.Active.Rend"))) Consume(Target, Status_Bleeding, 2, 2);
     if (Has(Skill, TEXT("Skill.Active.Lava")) && Caster->Command.TargetUnitId == Target.UnitId) Consume(Target, Status_Burning, 4);
-    if (Has(Skill, TEXT("Skill.Active.Shatter")) && CombatStatusRules::ConsumeShatter(Target.Statuses)) CombatStatusRules::SyncOwnedTags(Target.Unit, Target.Statuses);
+    if (Has(Skill, TEXT("Skill.Active.Shatter")))
+    {
+#if WITH_DEV_AUTOMATION_TESTS
+        const int32 Before = CombatStatusRules::GetValue(Target.Statuses, Status_Chilled);
+#endif
+        if (CombatStatusRules::ConsumeShatter(Target.Statuses))
+        {
+#if WITH_DEV_AUTOMATION_TESTS
+            Target.ConsumedStatuses.FindOrAdd(Status_Chilled) += Before - CombatStatusRules::GetValue(Target.Statuses, Status_Chilled);
+#endif
+            CombatStatusRules::SyncOwnedTags(Target.Unit, Target.Statuses);
+        }
+    }
     if (Has(Skill, TEXT("Skill.Active.Cover"))) Secondary(Skill, Source, *Caster, Skill_Effect_Shield, 12.f);
     if (Has(Skill, TEXT("Skill.Active.Extract")))
     {

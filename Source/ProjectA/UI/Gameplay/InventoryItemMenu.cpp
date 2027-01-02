@@ -102,6 +102,15 @@ void UInventoryItemMenu::ShowRecipients()
     }
 }
 
+void UInventoryItemMenu::ShowTacticTargets()
+{
+    ShowRecipients();
+    MenuHint->SetText(FText::FromString(TEXT("전술 대상을 선택하세요.")));
+    MenuEquip->Configure(TEXT("Equip"), FText::FromString(TEXT("자동 선택")));
+    MenuEquip->SetVisibility(ESlateVisibility::Visible);
+    MenuEquip->SetIsEnabled(true);
+}
+
 void UInventoryItemMenu::ShowConfirmation(bool bSelling)
 {
     MenuEquip->SetVisibility(ESlateVisibility::Collapsed);

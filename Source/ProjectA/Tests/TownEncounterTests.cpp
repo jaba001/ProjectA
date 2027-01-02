@@ -12,6 +12,9 @@
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunCombatRewards.h"
 #include "Game/Run/RunItemSaleTypes.h"
+#include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunItemRarityProbabilities.h"
+#include "Game/Run/RunMirageShop.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunRecoveryTypes.h"
@@ -23,6 +26,7 @@
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownShops.h"
+#include "Game/Run/RunWeaponOrders.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
 #include "Kismet/GameplayStatics.h"
 #include "Tests/RunRewardTestHelpers.h"
@@ -139,6 +143,38 @@ namespace
             return Run->UseTownEncounter(Member().OwnerAccountId, Command(Option, Wager, Target), Error);
         }
 
+        // Spend the visit's free reroll at a different shop so the first paid weapon reroll keeps its base price.
+        // 다른 상점에서 방문 무료권을 써서 무기 상점의 첫 유료 리롤은 기본 가격으로 검증합니다.
+        bool UseFreeArmorReroll()
+        {
+            const FRunEncounterOffer* Armor = Run->GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer)
+            {
+                return FRunEncounterOffer::IsArmorSlotItemShopTag(Offer.GetResolvedTag());
+            });
+            if (!Armor
+                || !Member().bFreeTownReroll
+                || !Run->SelectRunEncounter(Armor->EncounterId)) return false;
+            const int32 Gold = Member().Gold;
+            const float HP = Member().CurrentHP;
+            const int32 PaidHP = Member().PaidHP;
+            const int32 BasePrice = Run->GetItemShopState().RerollPrice;
+            if (!Run->PurchaseShopOffer(Member().OwnerAccountId, Member().CharacterId, FRunItemShopState::GetRerollOfferId(), Error, Run->GetItemShopState().Revision)) return false;
+            return !Member().bFreeTownReroll
+                && Member().Gold == Gold
+                && Member().CurrentHP == HP
+                && Member().PaidHP == PaidHP
+                && Run->GetItemShopState().RerollPrice == BasePrice + 1
+                && Run->LeaveRunEncounter();
+        }
+
+        const FRunEncounterOffer* WeaponShop() const
+        {
+            return Run->GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer)
+            {
+                return Offer.GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag();
+            });
+        }
+
         bool SetGuest(float HP, float MP, int32 Gold)
         {
             return Edit([=](URunSaveGame& Save)
@@ -226,12 +262,13 @@ bool FTownEffectRulesTest::RunTest(const FString& Parameters)
         for (const RunTownEncounters::FEncounter* Encounter : RunTownEncounters::FindInTown(Town.TownTag))
         {
             ++Count;
+            if (Encounter->Mode == RunTownEncounters::EMode::Mirage) continue;
             float Chance = 0.f;
             for (const RunTownEncounters::FOption& Option : Encounter->Options) Chance += Encounter->GetChance(Option);
             TestEqual(Encounter->Name.ToString() + TEXT(" 확률 합계"), Chance, 1.f, 0.0001f);
         }
     }
-    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 20);
+    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 27);
     const RunTownEncounters::FEncounter* Mushroom = RunTownEncounters::Find(TEXT("Mushroom_Tasting"));
     const RunTownEncounters::FOption* Extreme = Mushroom ? Mushroom->FindOption(TEXT("Mushroom_Extreme")) : nullptr;
     TestTrue(TEXT("극한 5%와 중독 10"), Extreme && FMath::IsNearlyEqual(Mushroom->GetChance(*Extreme), 0.05f) && Extreme->Poison == 10);
@@ -463,8 +500,9 @@ bool FTownWitchTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("선물은 함께 유지"), Fixture.Member().TownGrowth.Effects.HasTagExact(Effect(TEXT("Constraint.Glass"))) && Fixture.Member().TownGrowth.Effects.HasTagExact(Effect(TEXT("Constraint.Greed"))));
 
     if (!Fixture.SetGuest(Fixture.Member().CurrentHP, Fixture.Member().CurrentMP, 3)) return false;
+    if (!TestTrue(TEXT("탐욕의 손이 있어도 방어구 상점 무료권은 골드를 쓰지 않는다"), Fixture.UseFreeArmorReroll())) return false;
     URunStateSubsystem& Run = *Fixture.Run;
-    const FRunEncounterOffer* Shop = Run.GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.IsItemShop(); });
+    const FRunEncounterOffer* Shop = Fixture.WeaponShop();
     if (!Shop || !TestTrue(TEXT("장비 상점 입장"), Run.SelectRunEncounter(Shop->EncounterId))) return false;
     const auto Reroll = [&]() { return Run.PurchaseShopOffer(Fixture.Member().OwnerAccountId, Fixture.Member().CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, Run.GetItemShopState().Revision); };
     TestTrue(TEXT("1G 리롤에 3G 지불"), Reroll() && Fixture.Member().Gold == 0);
@@ -649,6 +687,193 @@ bool FTownEncounterBondTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownWanderingTest, "ProjectA.Run.TownEncounters.Wandering", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownWanderingTest::RunTest(const FString& Parameters)
+{
+    using namespace RunTownEncounters;
+    FTownEncounterFixture Fixture;
+    if (!TestTrue(TEXT("황금밀밭 도착"), Fixture.Visit(TEXT("Basic"), 1))) return false;
+    const auto Current = [&]() -> const FRunTownEncounterState& { return Fixture.Run->GetTargetRunState().TownEncounter; };
+    if (!TestEqual(TEXT("도착 시 한 번 추첨"), Current().Draws.Num(), 1)) return false;
+    const FName Offered = Current().Draws[0].EncounterId;
+    const bool bAlms = Offered == TEXT("Wheat_Alms");
+    if (!TestTrue(TEXT("유랑 사건 한 건만 노출"), bAlms || Offered == TEXT("Wheat_Escape"))) return false;
+    if (!TestTrue(TEXT("재접속 전과 같은 진열"), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error) && Current().Draws[0].EncounterId == Offered)) return false;
+    TestFalse(TEXT("추첨되지 않은 사건 거절"), Fixture.Use(bAlms ? TEXT("Escape_Protect") : TEXT("Alms_One")));
+    const FName Choice = bAlms ? TEXT("Alms_One") : TEXT("Escape_Protect");
+    const FRunTownEncounterCommand Command = Fixture.Command(Choice);
+    const FRunAccountId Account = Fixture.Member().OwnerAccountId;
+    const int32 Gold = Fixture.Member().Gold;
+    if (!TestTrue(TEXT("사건 선택과 결과 저장"), Fixture.Run->UseTownEncounter(Account, Command, Fixture.Error))) return false;
+    TestTrue(TEXT("요청 재전송"), Fixture.Run->UseTownEncounter(Account, Command, Fixture.Error));
+    TestEqual(TEXT("대금은 한 번만 차감"), Fixture.Member().Gold, Gold - (bAlms ? 1 : 0));
+    if (!TestEqual(TEXT("이야기 한 건"), Current().Stories.Num(), 1)) return false;
+    const FRunTownStory Story = Current().Stories[0];
+    TestFalse(TEXT("정체가 결정된다"), Story.Identity.IsNone());
+    TestEqual(TEXT("동행 여부"), Story.Companion.IsNone(), bAlms);
+    if (!TestTrue(TEXT("퀘스트 후 복귀와 이어하기"), Fixture.WinNextCombat() && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    if (!TestEqual(TEXT("추첨 중복 없음"), Current().Draws.Num(), 1) || !TestEqual(TEXT("선택 기록 유지"), Current().Stories.Num(), 1)) return false;
+    TestEqual(TEXT("정체 유지"), Current().Stories[0].Identity, Story.Identity);
+    TestFalse(TEXT("다른 요청으로 같은 선택 불가"), Fixture.Use(Choice));
+    int32 Next = 0;
+    const FGameplayTag Towns[] = {FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Capital")), FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.OrcTribe")),
+        FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.MagicSchool"))};
+    for (const FGameplayTag Town : Towns)
+    {
+        const auto Tags = MakeSituation(Fixture.Run->GetTargetRunState(), Town, 2);
+        for (const FEncounter* FollowUp : FindPresent(Tags, Fixture.Run->GetPartyMembers(), Current(), 2))
+        {
+            if (FollowUp->StoryId.IsNone()) continue;
+            TestEqual(TEXT("정체에 따른 재회"), FollowUp->RequireIdentity, Story.Identity);
+            TestEqual(TEXT("당사자만 이어갈 수 있음"), GetRemaining(Current(), *FollowUp, Fixture.Member(1).CharacterId, 2), 0);
+            ++Next;
+        }
+    }
+    TestEqual(TEXT("재회 장소는 한 곳"), Next, 1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownMirageShopTest, "ProjectA.Run.TownEncounters.MirageShop", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownMirageShopTest::RunTest(const FString& Parameters)
+{
+    FTownEncounterFixture Town;
+    if (!TestTrue(TEXT("2구간 사막 오아시스 도착"), Town.Visit(TEXT("DesertOasis"), 2)) || !Town.SetGuest(50.f, 0.f, 20)) return false;
+    const FName EncounterId(TEXT("Oasis_Mirage"));
+    const FGuid Customer = Town.Member().CharacterId;
+    const FRunItemShopState& Shop = Town.Run->GetItemShopState();
+    const auto Stock = [&]() { return RunMirageShop::FindStock(Shop, Customer, EncounterId, 2); };
+    const auto Command = [&](FName Option)
+    {
+        FRunTownEncounterCommand Result;
+        Result.CharacterId = Customer;
+        Result.TargetId = Customer;
+        Result.RequestId = FGuid::NewGuid();
+        Result.EncounterId = EncounterId;
+        Result.Visit = 2;
+        Result.OptionId = Option;
+        return Result;
+    };
+    const auto Submit = [&](const FRunTownEncounterCommand& Request)
+    {
+        return Town.Run->UseTownEncounter(Town.Member().OwnerAccountId, Request, Town.Error);
+    };
+    TestTrue(TEXT("인카운터 장소에 상인이 있다"), FGameplayViewState::FromRun(Town.Run.Get(), FText()).TownEncounters.Contains(EncounterId));
+    FRunTownEncounterCommand Invalid = Command(NAME_None);
+    Invalid.TargetId = Town.Member(1).CharacterId;
+    TestFalse(TEXT("다른 사람에게 진열을 열 수 없다"), Submit(Invalid));
+    if (!TestTrue(TEXT("무료로 첫 상품 세 개를 연다"), Submit(Command(NAME_None))
+        && Stock() && Stock()->Offers.Num() == 3 && Town.Member().Gold == 20)) return false;
+    const auto First = *Stock();
+    const auto Visible = FGameplayViewState::FromRun(Town.Run.Get(), FText()).ItemShopState.MirageStocks;
+    TestTrue(TEXT("구매자 화면도 같은 세 상품을 표시한다"), Visible.Num() == 1 && Visible[0].RerollId() == First.RerollId());
+    TSet<FName> Ids;
+    const auto* Grades = RunItemRarityProbabilities::FindStockProbabilities(Shop, RunTownLayout::GetVisitTag(2), Town.Run->GetEncounterProgress().TownTag);
+    for (const FRunItemShopOffer& Product : First.Offers)
+    {
+        Ids.Add(Product.Item.ItemId);
+        TestFalse(TEXT("오아시스에서 원래 파는 공통·현지 특산품 제외"), RunItemShopCatalog::MatchesStockSource(Product.Item, Town.Run->GetEncounterProgress().TownTag));
+        TestTrue(TEXT("초반 등급과 생성 조건 준수"), Grades && RunItemRarityProbabilities::AllowsRarity(*Grades, Product.Item.CatalogRarityTag)
+            && Product.Item.ItemInstanceId.IsValid());
+    }
+    TestEqual(TEXT("등급별 후보가 소진되어도 세 종류가 서로 다르다"), Ids.Num(), 3);
+    TestFalse(TEXT("진열을 무료로 다시 뽑을 수 없다"), Submit(Command(NAME_None)));
+    if (!TestTrue(TEXT("새로고침 두 번도 회당 1G"), Submit(Command(First.RerollId()))
+        && Submit(Command(Stock()->RerollId()))
+        && Stock()->Rerolls == 2 && Town.Member().Gold == 18)) return false;
+    TestFalse(TEXT("예전 진열로 재구매 불가"), Submit(Command(First.Offers[0].OfferId)));
+    TestFalse(TEXT("지연된 리롤 요청 거절"), Submit(Command(First.RerollId())));
+    const auto Current = *Stock();
+    if (!TestTrue(TEXT("이어하기 후 리롤 수와 상품을 유지한다"), Town.Run->LoadStandaloneCheckpoint(Town.Error)
+        && Stock() && Stock()->Rerolls == 2 && Stock()->RerollId() == Current.RerollId())) return false;
+    const auto& Product = Current.Offers[0];
+    const auto Purchase = Command(Product.OfferId);
+    const int32 Price = FMath::CeilToInt32(Product.Item.Price * 1.5f);
+    const int32 BagSize = Town.Member().Items.Num();
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장 실패 시 결제 취소"), Submit(Purchase));
+    FRunCheckpointStorage::ClearFailuresForTesting();
+    TestTrue(TEXT("구매 기회와 가방·잔액 유지"), !Stock()->Offers[0].bSold
+        && Town.Member().Gold == 18 && Town.Member().Items.Num() == BagSize);
+    if (!TestTrue(TEXT("주문 재시도와 중복 요청 처리"), Submit(Purchase) && Submit(Purchase))) return false;
+    TestTrue(TEXT("정가 1.5배 올림을 한 번 지급하고 같은 사본을 받는다"), Town.Member().Gold == 18 - Price
+        && Town.Member().Items.Num() == BagSize + 1
+        && Town.Member().Items.Last().ItemInstanceId == Product.Item.ItemInstanceId);
+    TestFalse(TEXT("구매한 뒤 리롤할 수 없다"), Submit(Command(Current.RerollId())));
+    if (!TestTrue(TEXT("퀘스트 뒤 같은 마을로 복귀"), Town.WinNextCombat() && Town.Run->LoadStandaloneCheckpoint(Town.Error))) return false;
+    TestFalse(TEXT("퀘스트 뒤나 재접속 후에도 방문당 한 점"), Submit(Command(Current.Offers[1].OfferId)));
+    TStrongObjectPtr<URunSaveGame> Corrupt(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Town.Slot, Town.Error)));
+    if (!Corrupt || Corrupt->TargetRun.TownEncounter.Records.IsEmpty()) return false;
+    auto& Records = Corrupt->TargetRun.TownEncounter.Records;
+    const auto* Receipt = Records.FindByPredicate([&](const FRunTownEncounterRecord& Entry) { return Entry.Request.RequestId == Purchase.RequestId; });
+    if (!TestNotNull(TEXT("신기루 상인 구매 기록"), Receipt)) return false;
+    FRunTownEncounterRecord Duplicate = *Receipt;
+    Duplicate.Request.RequestId = FGuid::NewGuid();
+    Records.Add(Duplicate);
+    if (!FRunCheckpointStorage::Save(Corrupt.Get(), Town.Slot, Town.Error)) return false;
+    TestFalse(TEXT("한 상품에 구매 기록 두 건 거부"), Town.Run->LoadStandaloneCheckpoint(Town.Error));
+    Records.Pop();
+    Corrupt->ItemShopState.MirageStocks.Reset();
+    if (!FRunCheckpointStorage::Save(Corrupt.Get(), Town.Slot, Town.Error)) return false;
+    TestFalse(TEXT("진열이 누락된 구매 기록 거부"), Town.Run->LoadStandaloneCheckpoint(Town.Error));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownWeaponOrderTest, "ProjectA.Run.TownEncounters.WeaponOrder", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownWeaponOrderTest::RunTest(const FString& Parameters)
+{
+    FTownEncounterFixture Town;
+    if (!TestTrue(TEXT("9구간 왕도 입장"), Town.Visit(TEXT("Capital"), 9)) || !Town.SetGuest(50.f, 0.f, 22)) return false;
+    if (!TestTrue(TEXT("주문 상점에 들어가기 전에 방어구 상점에서 무료권 사용"), Town.UseFreeArmorReroll())) return false;
+    const FRunEncounterOffer* Weapon = Town.WeaponShop();
+    if (!TestNotNull(TEXT("무기 상점"), Weapon)) return false;
+    const FName ShopId = Weapon->EncounterId;
+    if (!TestTrue(TEXT("왕도 무기 상점 입장"), Town.Run->SelectRunEncounter(ShopId))) return false;
+    const FRunItemShopState& Shop = Town.Run->GetItemShopState();
+    const auto Orders = Shop.PartyOrders;
+    if (!TestTrue(TEXT("일반 5칸과 별도 주문 3칸"), Shop.Offers.Num() == 5 && Orders.Num() == 3)) return false;
+    const FGameplayTag Orange = RunItemShopCatalog::ResolveRarityTag(TEXT("주황색"));
+    const auto& Rarities = RunTownShops::Find(Shop.ActiveTownTag).Rarities;
+    const auto* Grade = Rarities.Entries.FindByPredicate([Orange](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Orange; });
+    TestTrue(TEXT("왕도 일반 진열의 주황 확률은 그대로 2%"), Grade && Grade->ProbabilityBasisPoints == 200);
+    FGameplayTagContainer Required;
+    Required.AddTag(RunItemCatalog::GetCommonTag());
+    Required.AddTag(RunItemShopCatalog::GetWeaponTag());
+    Required.AddTag(Orange);
+    const FGameplayTagQuery Query = FGameplayTagQuery::MakeQuery_MatchAllTags(Required);
+    TArray<int32> Candidates;
+    if (!RunItemRarityProbabilities::GetEligibleIndices(Shop.Catalog, Rarities, Query, Candidates, Town.Error, &Town.Run->GetWeaponSkillRules(), true)) return false;
+    TestEqual(TEXT("왕도에서도 파는 공통 주황 무기·보조 후보"), Candidates.Num(), 19);
+    TSet<FName> Names;
+    for (const FRunItemShopOffer& Order : Orders)
+    {
+        TestTrue(TEXT("주문은 위 후보에 속한다"), Candidates.ContainsByPredicate([&](int32 Index) { return Shop.Catalog[Index].ItemId == Order.Item.ItemId; }));
+        Names.Add(Order.Item.ItemId);
+    }
+    TestEqual(TEXT("진열 내 중복 없음"), Names.Num(), 3);
+    const auto Buy = [&](FName OfferId)
+    {
+        return Town.Run->PurchaseShopOffer(Town.Member().OwnerAccountId, Town.Member().CharacterId, OfferId, Town.Error, Shop.Revision);
+    };
+    TestFalse(TEXT("22G로 주문 불가"), Buy(Orders[0].OfferId));
+    if (!TestTrue(TEXT("일반 진열을 리롤한다"), Town.SetGuest(50.f, 0.f, 100) && Buy(FRunItemShopState::GetRerollOfferId()))) return false;
+    if (!TestTrue(TEXT("퇴장하고 저장에서 복귀해 다시 연다"), Town.Run->LeaveRunEncounter()
+        && Town.Run->LoadStandaloneCheckpoint(Town.Error)
+        && Town.Run->SelectRunEncounter(ShopId))) return false;
+    const auto Cards = FGameplayViewState::FromRun(Town.Run.Get(), FText::GetEmpty()).ItemShopState.Offers;
+    if (!TestEqual(TEXT("기존 상품 카드에 주문도 함께 보인다"), Cards.Num(), 8)) return false;
+    for (int32 Index = 0; Index < Orders.Num(); ++Index)
+    {
+        TestTrue(TEXT("리롤과 재접속 시에도 주문 사본 유지"), Cards[5 + Index].bPartyOrder && Cards[5 + Index].OfferId == Orders[Index].OfferId);
+    }
+    if (!TestTrue(TEXT("23G를 내고 첫 번째를 주문한다"), Buy(Orders[0].OfferId))) return false;
+    TestEqual(TEXT("리롤 2G와 주문 23G 차감"), Town.Member().Gold, 75);
+    TestTrue(TEXT("주문 마감 유지"), Town.Run->LoadStandaloneCheckpoint(Town.Error) && !Buy(Orders[1].OfferId));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownShopRulesTest, "ProjectA.Run.TownEncounters.ShopRules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTownShopRulesTest::RunTest(const FString& Parameters)
@@ -668,7 +893,8 @@ bool FTownShopRulesTest::RunTest(const FString& Parameters)
 
     const auto OpenShop = [this](FTownEncounterFixture& Fixture) -> const FRunItemShopState*
     {
-        const FRunEncounterOffer* Shop = Fixture.Run->GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.IsItemShop(); });
+        if (!TestTrue(TEXT("방어구 상점 무료 리롤은 골드와 HP를 내지 않고 회복 상한도 유지한다"), Fixture.UseFreeArmorReroll())) return nullptr;
+        const FRunEncounterOffer* Shop = Fixture.WeaponShop();
         const bool bOpened = Shop && Fixture.Run->SelectRunEncounter(Shop->EncounterId);
         return TestTrue(TEXT("장비 상점 입장"), bOpened) ? &Fixture.Run->GetItemShopState() : nullptr;
     };
@@ -1024,7 +1250,6 @@ bool FTownEncounterFilterTest::RunTest(const FString& Parameters)
     Add(TEXT("Test_Party")).Party = TEXT("Town.Effect.Class.Knight|Town.Effect.Class.Undead");
     Add(TEXT("Test_Members")).Members = TEXT("Town.Effect.Class.Knight;Town.Effect.Class.Undead");
     Add(TEXT("Test_Bond")).Bond = TEXT("Town.Effect.Constraint.Love|Town.Effect.Class.Knight;Town.Effect.Constraint.Love");
-    AddExpectedMessagePlain(TEXT("유랑 사건은 추첨 규칙이 없어"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
     const RunTownEncounters::FScopedTestTables Tables(MakeTestEncounters(Rows), MakeTestOptions(Rows));
 
     TArray<FRunPartyMember> Party;

@@ -378,7 +378,7 @@ void UCharacterInventoryPanel::RebuildList()
 void UCharacterInventoryPanel::SelectItem(int32 ItemIndex)
 {
     if (!GetVisibleItemIndices().Contains(ItemIndex) || !DisplayedMember.Items.IsValidIndex(ItemIndex)) return;
-    const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     if (Controller && Controller->IsShopPurchasePending()) return;
     ResetItemActions();
     bSuppressAutomaticSelection = false;
@@ -387,6 +387,27 @@ void UCharacterInventoryPanel::SelectItem(int32 ItemIndex)
     // Change only highlights and details so mouse selection does not replace a pending drag source.
     // 마우스 선택이 대기 중인 드래그 원본을 교체하지 않도록 강조와 상세만 변경합니다.
     RefreshSelectedItem();
+    if (Controller && !Recipients.IsEmpty()
+        && !RunEquipmentRules::IsStartingOutfit(SelectedItem))
+    {
+        Controller->OnPartyGearPreview.RemoveAll(this);
+        Controller->OnPartyGearPreview.AddUObject(this, &UCharacterInventoryPanel::ShowPartyAdvice);
+        AdviceRequest = FGuid::NewGuid();
+        Controller->ServerPreviewPartyGear(AdviceRequest, DisplayedMember.CharacterId, NAME_None, ItemIndex, DisplayedMember.Equipment.Revision);
+    }
+}
+
+void UCharacterInventoryPanel::ShowPartyAdvice(FGuid RequestId, const TArray<FPartyGearPreview>& Results)
+{
+    if (RequestId != AdviceRequest || !AdviceRequest.IsValid()) return;
+    AdviceRequest.Invalidate();
+    TArray<FString> Lines;
+    for (const FPartyGearPreview& Advice : Results)
+    {
+        const auto* Ally = Recipients.FindByPredicate([&Advice](const FInventoryRecipient& Target) { return Target.CharacterId == Advice.CharacterId; });
+        if (Ally) Lines.Add(Ally->Name.ToString() + TEXT("  ·  ") + Advice.Summary);
+    }
+    if (!Lines.IsEmpty()) DetailsHint->SetText(FText::FromString(FString::Join(Lines, TEXT("\n")) + TEXT("\n\n") + DetailsHint->GetText().ToString()));
 }
 
 void UCharacterInventoryPanel::QuickEquip(int32 ItemIndex, FGuid CharacterId, int32 Revision)
@@ -461,6 +482,7 @@ void UCharacterInventoryPanel::SubmitBagChange(FGuid RecipientId)
 
 void UCharacterInventoryPanel::RefreshSelectedItem()
 {
+    AdviceRequest.Invalidate();
     for (int32 Index = 0; Index < ItemRows.Num(); ++Index) ItemRows[Index]->SetSelected(GetVisibleItemIndices()[Index] == SelectedItemIndex);
     const bool bHasItem = DisplayedMember.Items.IsValidIndex(SelectedItemIndex) && GetVisibleItemIndices().Contains(SelectedItemIndex);
     DetailsPanel->SetVisibility(bHasItem ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);

@@ -346,6 +346,94 @@ bool CombatSkillVariants::Resolve(FCombatRoundSkill& Skill, const FSoftObjectPat
     return true;
 }
 
+// Evaluate the resolved action, including transformations that replace the projectile or support target.
+// 투사체나 지원 대상을 바꾼 효과까지 적용된 최종 스킬을 평가합니다.
+bool CombatSkillVariants::CanModify(FGameplayTag Modifier, const FCombatRoundSkill& Skill, FString& Requirement)
+{
+    using namespace ProjectACombatTags;
+    const FCombatSkillVariant& Variant = Skill.Variant;
+    const FGameplayTagContainer& Effects = Skill.EffectTags;
+    const bool bAid = Effects.HasTag(Skill_Effect_Heal) || Effects.HasTag(Skill_Effect_Shield);
+    const bool bArrow = Skill.AmmoCost > 0;
+    const bool bStraight = Skill.Kind == ECombatRoundSkillKind::Projectile
+        && Effects.HasTag(Skill_Shape_Projectile)
+        && Effects.HasTag(Skill_Effect_Damage)
+        && !Skill.bHoming && !Variant.bReturnOnly;
+    const auto Needs = [&Requirement](bool bMatch, const TCHAR* Text)
+    {
+        Requirement = Text;
+        return bMatch;
+    };
+    const bool bBlade = Variant.OriginalTags.HasTag(Strike) || Variant.OriginalTags.HasTag(Fan);
+    const bool bSlash = Variant.Shape == Fan || Variant.Shape == Rectangle;
+    if (Modifier == WindEdge || Modifier == Mill) return Needs(bBlade, TEXT("타격·부채꼴 참격 필요"));
+    if (Modifier == Furrow) return Needs(Variant.OriginalTags.HasTag(Fan) || Variant.Shape == GroundRectangle, TEXT("부채꼴 참격·원형 지점 공격 필요"));
+    if (Modifier == WideBlade || Modifier == LongBlade) return Needs(bSlash, TEXT("부채꼴·직선 참격 필요"));
+    if (Modifier == Counterweight || Modifier == FangSeal) return Needs(bSlash || Variant.Shape == Circle, TEXT("범위 참격 필요"));
+    if (Modifier == Reach)
+    {
+        const bool bArea = Variant.Shape == Fan || Variant.Shape == Circle
+            || Variant.Shape == GroundCircle;
+        return Needs(bArea, TEXT("부채꼴·원형 공격 필요"));
+    }
+    if (Modifier == EquipBridge && Variant.Modifiers.HasTag(EquipHearth)) return Needs(false, TEXT("구호소 효과가 먼저 적용됨"));
+    if (Modifier == EquipBridge || Modifier == EquipIncense
+        || Modifier == EquipHearth) return Needs(bAid, TEXT("회복·보호막 스킬 필요"));
+    if (Modifier == EquipOffering) return Needs(bAid && Skill.MPCost > 0, TEXT("MP를 쓰는 지원 스킬 필요"));
+    if (Modifier == EquipShot) return Needs(bArrow, TEXT("화살을 쓰는 스킬 필요"));
+    if (Modifier == EquipPair || Modifier == EquipReed
+        || Modifier == EquipQuiverFork || Modifier == EquipRicochet) return Needs(bStraight && bArrow, TEXT("직사 화살 필요"));
+    if (Modifier == EquipSleeve || Modifier == EquipSilk)
+    {
+        const bool bThrown = bStraight && !bArrow
+            && Effects.HasTag(Skill_Element_Physical);
+        return Needs(bThrown, TEXT("일반 피해 투척 스킬 필요"));
+    }
+    if (Modifier == EquipWheel) return Needs(bStraight && Effects.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Power.Shield"), false)), TEXT("방패 투척 필요"));
+    if (Modifier == EquipKestrel) return Needs(bStraight && Effects.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Scatter"), false)), TEXT("산개 사격 필요"));
+    if (Modifier == EquipWatch) return Needs(Effects.HasTag(Skill_Attack_Melee), TEXT("근접 공격 필요"));
+    if (Modifier == EquipEdge) return Needs(Skill.Kind == ECombatRoundSkillKind::Melee && !CombatRoundRules::CanHitMultipleTargets(Skill), TEXT("근접 단일 공격 필요"));
+    if (Modifier == EquipAcrobat || Modifier == EquipKite) return Needs(Variant.bReturnOnly, TEXT("왕복 투사체 필요"));
+    if (Modifier == EquipVolleyArc) return Needs(Variant.OriginalTags.HasTag(Skill_Shape_Projectile) && Variant.Shape == GroundCircle, TEXT("단발 직사 필요"));
+    if (Modifier == EquipMonsoon || Modifier == EquipRally) return Needs(Variant.Shape == GroundCircle, TEXT("원형 범위 공격 필요"));
+    if (Modifier == EquipStarRobe)
+    {
+        const bool bSpell = Variant.Shape == GroundCircle && Skill.Kind == ECombatRoundSkillKind::GroundAttack
+            && Skill.MPCost > 0 && Effects.HasTag(Skill_Attack_Magic);
+        return Needs(bSpell, TEXT("MP를 쓰는 원형 지점 주문 필요"));
+    }
+    if (Modifier == EquipChime) return Needs(FocusArea(Skill), TEXT("지속형이 아닌 범위 공격 필요"));
+    if (Modifier == EquipDuet) return Needs(Skill.MeleeStrikes.Num() == 2 || Variant.bRepeatShot, TEXT("분리된 두 타격 필요"));
+    if (Modifier == EquipWeld)
+    {
+        // The two hit entries are merged before this preview. The dual strike tag remains on both dagger skills.
+        // 미리보기 전 두 타격이 합쳐져도 쌍수 단검 스킬 두 종류 모두 쌍수 태그가 남습니다.
+        const bool bPair = Effects.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Attack.DualStrike")))
+            || Effects.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Barrage")));
+        return Needs(bPair, TEXT("쌍수 타격·연사 필요"));
+    }
+    if (Modifier == EquipWisdom) return Needs(Effects.HasTag(Skill_Attack_Magic), TEXT("공격 주문 필요"));
+    if (Modifier == EquipCenser)
+    {
+        return Needs(Skill.StatusApplications.ContainsByPredicate([](const FCombatStatusApplication& Status) { return Status.Status == Status_Burning; }), TEXT("기본 화상 부여 필요"));
+    }
+    if (Modifier == EquipMercy || Modifier == EquipHunt
+        || Modifier == EquipFuse) return Needs(Effects.HasTag(Skill_Effect_Damage), TEXT("직접 피해 스킬 필요"));
+    if (Modifier == EquipRhythm)
+    {
+        const bool bMultiple = Skill.MeleeStrikes.Num() > 1 || Variant.bRepeatShot
+            || Variant.ProjectileCount > 1;
+        return Needs(bMultiple, TEXT("같은 적에게 여러 번 적중하는 스킬 필요"));
+    }
+    if (Modifier == EquipSnare || Modifier == EquipBeacon) return Needs(Skill.Kind == ECombatRoundSkillKind::Projectile && !Variant.bReturnOnly, TEXT("편도 투사체 필요"));
+    if (Modifier == EquipVolley || Modifier == EquipFork
+        || Modifier == EquipPierce || Modifier == EquipChain
+        || Modifier == EquipFan || Modifier == EquipBranch
+        || Modifier == EquipBrooch || Modifier == EquipLens
+        || Modifier == EquipHunter) return Needs(bStraight, TEXT("직사 투사체 필요"));
+    return false;
+}
+
 void CombatSkillVariants::ApplyModifiers(FCombatRoundSkill& Skill, const TArray<FRunEquipmentVisual>& Equipment, int32 UnitId)
 {
     FCombatSkillVariant& Variant = Skill.Variant;

@@ -104,6 +104,13 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
             return false;
         }
 
+        if (Member.TacticAllySlot != INDEX_NONE
+            && (Member.TacticAllySlot == Member.FormationSlot
+                || !Snapshot.Members.ContainsByPredicate([&Member](const FPartySnapshotMember& Other) { return Other.FormationSlot == Member.TacticAllySlot; })))
+        {
+            OutError = FText::FromString(TEXT("상대 파티의 전술 대상이 다른 파티원을 가리키지 않습니다."));
+            return false;
+        }
         if (Member.TownZone < 0 || Member.TownBond < 0 || !RunTownEffects::ValidateTags(Member.TownEffects))
         {
             OutError = FText::FromString(TEXT("파티원의 마을 효과가 올바르지 않습니다."));

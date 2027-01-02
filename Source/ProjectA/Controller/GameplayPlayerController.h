@@ -34,6 +34,15 @@ public:
     bool IsEncounterPresentationTransitioning() const { return bEncounterPresentationTransition; }
     void RefreshRunFlowPermissions();
     void PublishPrivateInventory(const FGameplayViewState& View);
+    DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPartyGearPreview, FGuid, const TArray<FPartyGearPreview>&);
+    FOnPartyGearPreview OnPartyGearPreview;
+
+    UFUNCTION(Server, Reliable)
+    void ServerPreviewPartyGear(FGuid RequestId, FGuid OwnerId, FName OfferId, int32 BagIndex, int32 Revision);
+
+    UFUNCTION(Client, Reliable)
+    void ClientPreviewPartyGear(FGuid RequestId, const TArray<FPartyGearPreview>& Results);
+
     virtual bool IsRoundInputEnabled() const override;
     FGuid GetInventoryCharacterId(const FGameplayViewState& View) const;
 
@@ -79,7 +88,7 @@ public:
     // Combine the public state with this connection's private inventory on remote clients.
     // 원격 클라이언트에서는 공용 상태에 이 연결의 개인 인벤토리만 합칩니다.
     FGameplayViewState GetCurrentViewState() const;
-    void RequestPurchaseShopOffer(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision = INDEX_NONE);
+    void RequestPurchaseShopOffer(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision = INDEX_NONE, FGuid RecipientId = FGuid());
     FGuid GetShopBuyerCharacterId(const FGameplayViewState& View) const;
     const FText& GetShopPurchaseMessage() const { return ShopPurchaseMessage; }
     bool IsShopPurchasePending() const
@@ -97,6 +106,7 @@ public:
     bool IsItemSalePending() const { return bItemSalePending; }
     const FText& GetItemSaleMessage() const { return ItemSaleMessage; }
     void RequestSkillPriority(const FRunSkillCommand& Command);
+    void RequestTacticAlly(const FRunTacticAllyCommand& Command);
     void RequestChangeEquipment(const FRunEquipmentCommand& Command);
     bool CanChangeEquipment(const FGameplayViewState& View, FGuid CharacterId) const;
     bool IsEquipmentChangePending() const { return bEquipmentChangePending; }
@@ -123,7 +133,9 @@ public:
     ATownBuilding* FindTownQuestGiver(FGameplayTag TownTag) const;
     ATownBuilding* FindTownService(FGameplayTag TownTag, bool bInn) const;
     ATownBuilding* FindTownEncounterSite(FGameplayTag TownTag) const;
-    bool IsVisitingTownInn() const { return VisitedInn.IsValid(); }
+    bool UsesTownEventMenu(FGameplayTag TownTag) const;
+    bool OpenTownEvents();
+    bool IsVisitingTownInn() const { return VisitedInn.IsValid() || bTownEventsOpen; }
     // The village chief shares the encounter screen, so IsVisitingTownEncounter is also true for the chief.
     // 촌장도 인카운터 화면을 함께 쓰므로 촌장을 만날 때도 IsVisitingTownEncounter가 참입니다.
     bool IsVisitingTownEncounter() const;
@@ -186,7 +198,7 @@ private:
     // 상점은 해당 슬롯에 제안이, 퀘스트 NPC는 받을 수 있는 퀘스트가 있어야 하며 출구는 항상 들어갈 수 있습니다.
     bool CanEnterTownBuilding(const FGameplayViewState& View, const ATownBuilding* Building) const;
     void ApplyTownBuildingFocus(ATownBuilding* Building);
-    void ExecuteShopPurchase(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision);
+    void ExecuteShopPurchase(const FRunShopPurchaseCommand& Command);
     void ExecuteItemSale(FGuid RequestId, const FRunItemSaleCommand& Command);
     void ReconcileBagRequest();
     void RouteBagNotices(const TArray<FRunBagItemNotice>& Notices, const URunStateSubsystem& CurrentRun);
@@ -196,6 +208,7 @@ private:
     void ExecuteLoadoutChange(FGuid CharacterId, const FText& Success, TFunctionRef<bool(AEncounterManager&, const FRunAccountId&, FText&)> Apply);
     void ExecuteEquipmentChange(const FRunEquipmentCommand& Command);
     void ExecuteSkillPriority(const FRunSkillCommand& Command);
+    void ExecuteTacticAlly(const FRunTacticAllyCommand& Command);
     void ExecuteGoldRewardSelection(FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex);
     bool IsDevelopmentLobbyBlockingRunCommands() const;
     ERunPhase GetViewedPhase() const;
@@ -208,7 +221,7 @@ private:
     void ClientReceiveGoldRewardResult(FGuid CharacterId, FName ExpectedNodeId, bool bSucceeded, const FText& Message);
 
     UFUNCTION(Server, Reliable)
-    void ServerPurchaseShopOffer(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision);
+    void ServerPurchaseShopOffer(const FRunShopPurchaseCommand& Command);
 
     UFUNCTION(Client, Reliable)
     void ClientReceiveShopPurchaseResult(bool bSucceeded, const FText& Message, int32 ConfirmedShopRevision);
@@ -244,6 +257,9 @@ private:
 
     UFUNCTION(Server, Reliable)
     void ServerSkillPriority(const FRunSkillCommand& Command);
+
+    UFUNCTION(Server, Reliable)
+    void ServerTacticAlly(const FRunTacticAllyCommand& Command);
 
     UFUNCTION(Client, Reliable)
     void ClientReceiveEquipmentResult(FGuid CharacterId, bool bSucceeded, const FText& Message, int32 ConfirmedRevision);
@@ -315,6 +331,7 @@ private:
     TWeakObjectPtr<AActor> PresentationViewTarget;
     TWeakObjectPtr<ATownBuilding> FocusedTownBuilding;
     TWeakObjectPtr<ATownBuilding> VisitedInn;
+    bool bTownEventsOpen = false;
     FDelegateHandle TownLevelShownHandle;
     ERunPhase PresentationPhase = ERunPhase::None;
     FName PresentedEncounterId;

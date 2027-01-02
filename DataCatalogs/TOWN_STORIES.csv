@@ -1,0 +1,7 @@
+﻿사건 ID,이야기 ID,단계,추첨 가중치,이전 선택,정체 후보,요구 정체,동행 선택
+Wheat_Alms,Alms,1,1,,King|Scholar,,
+Wheat_Escape,Escape,1,1,,Heir|Royal,,Escape_Protect
+Capital_Alms,Alms,2,0,Alms_One|Alms_Two,,King,
+School_Alms,Alms,2,0,Alms_One|Alms_Two,,Scholar,
+Orc_Escape,Escape,2,0,Escape_Protect,,Heir,
+Capital_Escape,Escape,2,0,Escape_Protect,,Royal,

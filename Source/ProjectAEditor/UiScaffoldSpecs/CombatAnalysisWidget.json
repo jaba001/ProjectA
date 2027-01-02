@@ -73,6 +73,9 @@
 		{ "name": "Rows_Healing", "type": "VerticalBox", "parent": "Section_Healing", "bind": true, "horizontalAlignment": "Fill" },
 		{ "name": "Section_Shields", "type": "VerticalBox", "parent": "DetailRight", "bind": true, "horizontalAlignment": "Fill", "padding": [0, 0, 0, 18] },
 		{ "name": "Text_SectionShields", "type": "ProjectATextBlock", "parent": "Section_Shields", "horizontalAlignment": "Left", "text": "효과별 보호막 제공량", "fontSize": 20, "padding": [0, 0, 0, 4] },
-		{ "name": "Rows_Shields", "type": "VerticalBox", "parent": "Section_Shields", "bind": true, "horizontalAlignment": "Fill" }
+		{ "name": "Rows_Shields", "type": "VerticalBox", "parent": "Section_Shields", "bind": true, "horizontalAlignment": "Fill" },
+		{ "name": "Section_Links", "type": "VerticalBox", "parent": "DetailRight", "bind": true, "horizontalAlignment": "Fill", "padding": [0, 0, 0, 18] },
+		{ "name": "Text_SectionLinks", "type": "ProjectATextBlock", "parent": "Section_Links", "horizontalAlignment": "Left", "text": "동료와의 연계", "fontSize": 20, "padding": [0, 0, 0, 4] },
+		{ "name": "Rows_Links", "type": "VerticalBox", "parent": "Section_Links", "bind": true, "horizontalAlignment": "Fill" }
 	]
 }

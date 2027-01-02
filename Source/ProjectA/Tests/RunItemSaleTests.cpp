@@ -8,6 +8,7 @@
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunItemSaleRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunPveDifficulty.h"
@@ -17,6 +18,7 @@
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunWeaponSkillRules.h"
+#include "Game/Snapshot/SnapshotLoadout.h"
 #include "Kismet/GameplayStatics.h"
 #include "Tests/RunRewardTestHelpers.h"
 #include "UObject/StrongObjectPtr.h"
@@ -508,6 +510,154 @@ bool FRunBagCompanionTest::RunTest(const FString& Parameters)
         && Notices[0].RecipientId == Sender.CharacterId
         && Notices[0].SenderId == Ally.CharacterId
         && RunItemShopCatalog::IsSameDefinition(Fixture.Run->GetPartyMembers()[0].Items.Last(), Gifts[0]));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTacticAllyTest, "ProjectA.Run.Equipment.TacticAlly", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunTacticAllyTest::RunTest(const FString& Parameters)
+{
+    FItemSaleFixture Fixture;
+    if (!TestTrue(TEXT("두 명이 마을에 도착한다"), Fixture.Initialize(true))) return false;
+    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!Save) return false;
+    const FRunItemDefinition* Helmet = Save->ItemShopState.Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.ItemId == TEXT("Armor_Head_Green_Bodyguard"); });
+    FRandomStream Random(45);
+    FRunPartyMember& Owner = Save->Party[0];
+    if (!Helmet || !RunWeaponSkillRules::Generate(*Helmet, Save->WeaponSkillRules, Random, Owner.Items.AddDefaulted_GetRef(), Fixture.Error)) return false;
+    if (!FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error) || !Fixture.Reload()) return false;
+    FRunTacticAllyCommand Command{Owner.CharacterId, Save->Party[1].CharacterId, Owner.Equipment.Revision};
+    const auto Submit = [&]() { return Fixture.Run->ChangeTacticAlly(Owner.OwnerAccountId, Command, Fixture.Error); };
+    TestFalse(TEXT("투구가 가방에만 있으면 지정할 수 없다"), Submit());
+    FRunEquipmentCommand Equip;
+    Equip.CharacterId = Owner.CharacterId;
+    Equip.ExpectedRevision = Owner.Equipment.Revision;
+    Equip.ItemIndex = Owner.Items.Num() - 1;
+    Equip.TargetSlot = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Head"));
+    if (!TestTrue(TEXT("호위병의 투구 착용"), Fixture.Run->ChangeEquipment(Owner.OwnerAccountId, Equip, Fixture.Error))) return false;
+    TestFalse(TEXT("이전 장비 버전으로 지정할 수 없다"), Submit());
+    Command.ExpectedRevision = Fixture.Run->GetPartyMembers()[0].Equipment.Revision;
+    Command.AllyId = Owner.CharacterId;
+    TestFalse(TEXT("자기 자신은 지정할 수 없다"), Submit());
+    Command.AllyId = FGuid::NewGuid();
+    TestFalse(TEXT("파티에 없는 대상 거절"), Submit());
+    Command.AllyId = Save->Party[1].CharacterId;
+    FRunAccountId Stranger = Owner.OwnerAccountId;
+    Stranger.Subject += TEXT("_other");
+    TestFalse(TEXT("다른 소유자의 전술 변경 거절"), Fixture.Run->ChangeTacticAlly(Stranger, Command, Fixture.Error));
+    const TArray<uint8> Before = Fixture.ReadBytes();
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장 실패 시 지정을 취소한다"), Submit());
+    FRunCheckpointStorage::ClearFailuresForTesting();
+    TestTrue(TEXT("실패한 대상과 버전을 공개하지 않는다"), Fixture.ReadBytes() == Before
+        && !Fixture.Run->GetPartyMembers()[0].Equipment.TacticAllyId.IsValid()
+        && Fixture.Run->GetPartyMembers()[0].Equipment.Revision == Command.ExpectedRevision);
+    if (!TestTrue(TEXT("동료 지정과 이어하기"), Submit() && Fixture.Reload())) return false;
+    TArray<FRunPartyMember> Party = Fixture.Run->GetPartyMembers();
+    TestEqual(TEXT("지정한 동료의 ID를 복원한다"), Party[0].Equipment.TacticAllyId, Command.AllyId);
+    TestEqual(TEXT("전술 대상으로 생존 동료를 자동 선택한다"), RunItemAiRules::ChooseCompanionAlly(Party[0], Party), Command.AllyId);
+    FSnapshotItemCatalog Catalog(Party);
+    FPartySnapshot Mirror;
+    for (int32 Index = 0; Index < 4; ++Index)
+    {
+        FPartySnapshotMember& Copy = Mirror.Members.AddDefaulted_GetRef();
+        Copy.FormationSlot = Index;
+        Copy.MirrorSourceSlot = Party[Index % 2].SlotIndex;
+        Copy.bPartyMirror = true;
+    }
+    TestEqual(TEXT("첫 복제 조는 같은 조의 두 번째 동료를 호위한다"), Catalog.ResolveMirrorAllySlot(Mirror, Mirror.Members[0]), 1);
+    TestEqual(TEXT("두 번째 복제 조의 호위 대상이 첫 조와 섞이지 않는다"), Catalog.ResolveMirrorAllySlot(Mirror, Mirror.Members[2]), 3);
+    Mirror.Members.Pop();
+    TestEqual(TEXT("불완전한 복제 조는 다른 조에서 대상을 빌리지 않는다"), Catalog.ResolveMirrorAllySlot(Mirror, Mirror.Members[2]), INDEX_NONE);
+    Party[1].CurrentHP = 0.f;
+    TestEqual(TEXT("지정 동료가 사망하면 기본 전술을 쓴다"), RunItemAiRules::ResolveAllySlot(Party[0], Party), INDEX_NONE);
+    Command.AllyId.Invalidate();
+    TestFalse(TEXT("오래된 장비 버전으로 해제할 수 없다"), Submit());
+    Command.ExpectedRevision = Party[0].Equipment.Revision;
+    if (!TestTrue(TEXT("지정 해제와 이어하기"), Submit() && Fixture.Reload())) return false;
+    TestFalse(TEXT("해제 상태가 유지된다"), Fixture.Run->GetPartyMembers()[0].Equipment.TacticAllyId.IsValid());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunBagPurchaseTest, "ProjectA.Run.BagItems.PurchaseAndGive", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunBagPurchaseTest::RunTest(const FString& Parameters)
+{
+    FItemSaleFixture Fixture;
+    if (!TestTrue(TEXT("첫 마을 갑옷 상점에 입장"), Fixture.Initialize(true) && Fixture.Run->SelectRunEncounter(TEXT("Shop_Item_Body")))) return false;
+    const TArray<FRunPartyMember> Before = Fixture.Run->GetPartyMembers();
+    const FRunPartyMember& Buyer = Before[0];
+    const FRunPartyMember& Ally = Before[1];
+    const FRunItemShopState Stock = Fixture.Run->GetItemShopState();
+    const FRunChoiceLog Log = Fixture.Run->GetChoiceLog();
+    const TArray<uint8> Bytes = Fixture.ReadBytes();
+
+    // Use the current stock and the same AI rules as a manual transfer to cover acceptance followed by return.
+    // 실제 진열에서 수동 전달과 같은 AI 판정으로 첫 장착 뒤 반환할 상품을 고릅니다.
+    const FRunItemShopOffer* Returned = nullptr;
+    const FRunItemShopOffer* Accepted = Stock.Offers.FindByPredicate([&](const FRunItemShopOffer& First)
+    {
+        FRunPartyMember Equipped;
+        if (!RunBagItemRules::FindUpgrade(Ally, First.Item, Equipped)) return false;
+        Returned = Stock.Offers.FindByPredicate([&](const FRunItemShopOffer& Second)
+        {
+            FRunPartyMember Trial;
+            return First.OfferId != Second.OfferId && !RunBagItemRules::FindUpgrade(Equipped, Second.Item, Trial);
+        });
+        return Returned != nullptr;
+    });
+    if (!TestNotNull(TEXT("장착할 갑옷과 그다음에 반환할 갑옷이 있다"), Accepted)) return false;
+    FRunShopPurchaseCommand Command{Buyer.CharacterId, Accepted->OfferId, Stock.Revision, Buyer.CharacterId};
+    TArray<FRunBagItemNotice> Notices;
+    const auto Submit = [&]() { return Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Command, Notices, Fixture.Error); };
+    int32 Publications = 0;
+    Fixture.Run->OnRunStateChanged.AddLambda([&Publications]() { ++Publications; });
+    TestFalse(TEXT("자기 자신을 수신자로 지정할 수 없다"), Submit());
+    Command.RecipientId = FGuid::NewGuid();
+    TestFalse(TEXT("파티 밖 수신자를 거절한다"), Submit());
+    Command.RecipientId = Ally.CharacterId;
+    Command.OfferId = FRunItemShopState::GetRerollOfferId();
+    TestFalse(TEXT("전달 요청으로 리롤할 수 없다"), Submit());
+    Command.OfferId = Accepted->OfferId;
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장이 실패하면 구매와 전달을 모두 취소한다"), Submit());
+    FRunCheckpointStorage::ClearFailuresForTesting();
+    TestTrue(TEXT("실패하면 결제·장착·진열·선택 기록·알림이 남지 않는다"), Publications == 0
+        && Notices.IsEmpty()
+        && Fixture.ReadBytes() == Bytes
+        && SameSaleParty(Before, Fixture.Run->GetPartyMembers())
+        && FRunItemShopState::StaticStruct()->CompareScriptStruct(&Stock, &Fixture.Run->GetItemShopState(), 0)
+        && FRunChoiceLog::StaticStruct()->CompareScriptStruct(&Log, &Fixture.Run->GetChoiceLog(), 0));
+    if (!TestTrue(TEXT("재시도로 결제와 전달을 한 번만 확정한다"), Submit()
+        && Publications == 1
+        && Notices.IsEmpty())) return false;
+    TestFalse(TEXT("이미 확정한 구매와 전달은 반복할 수 없다"), Submit());
+    if (!TestTrue(TEXT("장착한 상태를 다시 불러온다"), Fixture.Reload())) return false;
+    const FRunPartyMember& Equipped = Fixture.Run->GetPartyMembers()[1];
+    const int32 Index = RunEquipmentRules::FindItemIndexAtSlot(Equipped, FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Body")));
+    TestTrue(TEXT("구매한 사본 하나만 동료에게 장착한다"), Equipped.Items.IsValidIndex(Index)
+        && RunItemShopCatalog::IsSameDefinition(Equipped.Items[Index], Accepted->Item)
+        && Equipped.Items.Num() == Ally.Items.Num() + 1
+        && Fixture.Run->GetPartyMembers()[0].Items.Num() == Buyer.Items.Num());
+    const TArray<FRunChoiceRecord>& Records = Fixture.Run->GetChoiceLog().Records;
+    TestTrue(TEXT("선택 기록과 비용은 구매한 사람에게 한 번만 귀속한다"), Records.Num() == Log.Records.Num() + 1
+        && Records.Last().Kind == ERunChoiceKind::Purchase
+        && Records.Last().CharacterId == Buyer.CharacterId
+        && Records.Last().Gold == -Accepted->Item.Price
+        && Fixture.Run->GetPartyMembers()[0].Gold == Buyer.Gold - Accepted->Item.Price);
+    Command.ExpectedShopRevision = Fixture.Run->GetItemShopState().Revision;
+    Command.OfferId = Returned->OfferId;
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("반환 결과도 저장에 실패하면 결제하지 않는다"), Submit());
+    FRunCheckpointStorage::ClearFailuresForTesting();
+    TestTrue(TEXT("저장하지 못한 반환은 통지하지 않는다"), Notices.IsEmpty() && Fixture.Run->GetPartyMembers()[0].Gold == Buyer.Gold - Accepted->Item.Price);
+    if (!TestTrue(TEXT("재시도하면 반환과 구매를 함께 저장한다"), Submit() && Fixture.Reload())) return false;
+    TestTrue(TEXT("동료가 쓰지 않는 사본은 원래 구매자만 받는다"), Notices.Num() == 1
+        && Notices[0].bReturned
+        && Notices[0].RecipientId == Buyer.CharacterId
+        && Notices[0].SenderId == Ally.CharacterId
+        && Fixture.Run->GetPartyMembers()[0].Items.Num() == Buyer.Items.Num() + 1
+        && RunItemShopCatalog::IsSameDefinition(Fixture.Run->GetPartyMembers()[0].Items.Last(), Returned->Item));
     return true;
 }
 

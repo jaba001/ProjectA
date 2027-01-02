@@ -14,6 +14,7 @@ class UImage;
 class USizeBox;
 class UCharacterInventoryPanel;
 class UShopItemTooltipWidget;
+class UPartyGearMenu;
 class UScaleBox;
 class UCanvasPanel;
 class ATownBuilding;
@@ -36,10 +37,12 @@ public:
     void FocusInventory();
 #if WITH_DEV_AUTOMATION_TESTS
     int32 GetRefreshCountForTesting() const { return RefreshCount; }
+    UPartyGearMenu* CompareForTesting(int32 Row, FVector2D Position) { return OpenGearComparison(Row, Position) ? GearComparison.Get() : nullptr; }
 #endif
 
 protected:
     virtual void NativeOnInitialized() override;
+    virtual void NativeOnDeactivated() override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
     virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
     virtual void NativeOnMouseLeave(const FPointerEvent& InMouseEvent) override;
@@ -64,9 +67,16 @@ private:
     void HandleLeave(FName ActionId);
     void HandleTownDepart(FName ActionId);
     void HandleQuest(FName ActionId);
+    void HandleTownEvents(FName ActionId);
     void RefreshTownInterruption(const FGameplayViewState& View, FText& MessageText);
     int32 PendingAIOrdinal = INDEX_NONE;
     void HandlePurchase(FName OfferId);
+    bool OpenGearComparison(int32 Row, FVector2D Position);
+
+    UPROPERTY(Transient)
+    TObjectPtr<UPartyGearMenu> GearComparison;
+
+    TArray<int32> ItemOfferIndices;
     void EnsureShopCards(int32 OfferCount);
     void RefreshItemCard(int32 Index, int32 OfferIndex, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
     void RefreshSkillCard(int32 Index, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
@@ -133,6 +143,12 @@ private:
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UGameplayActionButton> Button_TownQuest;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<USizeBox> TownEventsSize;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UGameplayActionButton> Button_TownEvents;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UBorder> TownClickCatcher;

@@ -66,7 +66,7 @@ namespace
             Member.SkillPriority = Source.SkillPriority;
             Member.TownEffects = Source.TownGrowth.Effects;
             Member.TownZone = Source.TownGrowth.Zone;
-        Member.TownBond = Source.TownGrowth.Bond;
+            Member.TownBond = Source.TownGrowth.Bond;
             FPartySnapshotStats& Stats = Member.Stats;
             Stats.MaxHP = Profession.MaxHP;
             Stats.CurrentHP = Source.CurrentHP < 0.f ? Stats.MaxHP : FMath::Min(Source.CurrentHP, Stats.MaxHP);
@@ -87,6 +87,7 @@ namespace
                 Member.EquipmentIds.Add(RunChoiceLog::ItemKey(Source.Items[Slot.ItemIndex]));
             }
         }
+        for (FPartySnapshotMember& Member : Snapshot.Members) Member.TacticAllySlot = Items.ResolveMirrorAllySlot(Snapshot, Member);
         return Catalog.ValidateForEncounter(Snapshot, 4, OutError, &Items);
     }
 

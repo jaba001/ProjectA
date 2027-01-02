@@ -49,6 +49,7 @@
 #include "UI/Gameplay/CharacterInventoryPanel.h"
 #include "UI/Gameplay/EquipmentItemSlotWidget.h"
 #include "UI/Gameplay/GameplayActionButton.h"
+#include "UI/Gameplay/PartyGearMenu.h"
 #include "UI/Gameplay/GameplayRootWidget.h"
 #include "UI/Gameplay/GoldInterestTooltipWidget.h"
 #include "UI/Gameplay/InventoryWidget.h"
@@ -342,8 +343,12 @@ namespace WheatShopPIE
             const bool bMessage = Screen->GetWidgetFromName(TEXT("Text_DungeonChoiceMessage"))->GetVisibility() != ESlateVisibility::Collapsed;
             const bool bDeparture = Screen->GetWidgetFromName(TEXT("TownDepartSize"))->GetVisibility() != ESlateVisibility::Collapsed;
             const bool bQuest = Screen->GetWidgetFromName(TEXT("TownQuestSize"))->GetVisibility() != ESlateVisibility::Collapsed;
-            return Test->TestEqual(TEXT("안내나 대체 버튼이 있을 때만 하단 판을 표시한다"), RunEncounterPIE::IsWidgetVisible(Screen->GetWidgetFromName(TEXT("DungeonChoiceBar"))),
-                bMessage || bDeparture || bQuest);
+            const UWidget* Events = Screen->GetWidgetFromName(TEXT("TownEventsSize"));
+            if (!Test->TestNotNull(TEXT("마을 사건 전용 메뉴가 있다"), Events)) return false;
+            const bool bEvents = Events->GetVisibility() != ESlateVisibility::Collapsed;
+            const bool bBar = bMessage || bDeparture
+                || bQuest || bEvents;
+            return Test->TestEqual(TEXT("안내나 마을 버튼이 있을 때만 하단 판을 표시한다"), RunEncounterPIE::IsWidgetVisible(Screen->GetWidgetFromName(TEXT("DungeonChoiceBar"))), bBar);
         }
 
         bool Enter(AGameplayPlayerController* Controller, const URunStateSubsystem* Run)
@@ -451,6 +456,17 @@ namespace WheatShopPIE
                 }
                 if (!Test->TestTrue(TEXT("Stock has a weapon affordable alongside one reroll."), Selected != INDEX_NONE)) return End();
                 Purchase = Stock.Offers[Selected];
+                const FVector2D Position = Shop->GetCachedGeometry().LocalToAbsolute(FVector2D(30, 30));
+                UPartyGearMenu* Comparison = Shop->CompareForTesting(Selected, Position);
+                if (!Test->TestNotNull(TEXT("실제 상품의 교체 전후 비교창"), Comparison)) return End();
+                for (FName Field : {FName(TEXT("BeforeText")), FName(TEXT("AfterText")), FName(TEXT("Advice1")), FName(TEXT("Advice2")), FName(TEXT("Advice3"))})
+                {
+                    UTextBlock* Value = Cast<UTextBlock>(Comparison->GetWidgetFromName(Field));
+                    if (!Test->TestTrue(Field.ToString(), Value && !Value->GetText().IsEmpty()
+                        && !Value->GetText().ToString().Contains(TEXT("확인 중")) && !Value->GetText().ToString().Contains(TEXT("다시 비교")))) return End();
+                }
+                if (!Capture(World, TEXT("01_PartyGear"), Comparison->TakeWidget())) return End();
+                Comparison->Close();
                 CheckShopAvailability(Controller, Shop, View, Selected);
                 ExpectedGold = Buyer->Gold - Purchase.Item.Price;
                 ExpectedItems = Buyer->Items.Num() + 1;
@@ -1055,9 +1071,7 @@ namespace WheatShopPIE
         bool VisitEncounter(AGameplayPlayerController* Controller, URunStateSubsystem* Run)
         {
             UWorld* World = Controller->GetWorld();
-            const TArray<const RunTownEncounters::FEncounter*> Encounters = RunTownEncounters::FindInTown(EncounterTown);
-            const RunTownEncounters::FEncounter* Encounter = Encounters.IsEmpty() ? nullptr : Encounters[0];
-            if (!Encounter || FParse::Param(FCommandLine::Get(), TEXT("ProjectATownShopReview"))) return VisitTownShop(Controller, Run);
+            if (FParse::Param(FCommandLine::Get(), TEXT("ProjectATownShopReview"))) return VisitTownShop(Controller, Run);
             if (Step == EStep::EncounterBoard)
             {
                 if (!Ready(Controller, RunEncounterPIE::FindActiveScreen<URunMapWidget>(Controller))) return false;
@@ -1119,6 +1133,11 @@ namespace WheatShopPIE
             }
             if (!Test->TestTrue(TEXT("인카운터 마을 유지"), Run->GetEncounterProgress().TownTag == EncounterTown)) return End();
             const FGameplayViewState View = Controller->GetCurrentViewState();
+            const auto& Encounters = View.TownEncounters;
+            if (Encounters.IsEmpty()) return VisitTownShop(Controller, Run);
+            const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::Find(Encounters[0]);
+            if (!Test->TestNotNull(TEXT("실제 방문에 등장한 사건의 정의"), Encounter)) return End();
+            const bool bMenu = Controller->UsesTownEventMenu(EncounterTown);
             const FGuid Id = Controller->GetInventoryCharacterId(View);
             UTownEncounterWidget* Screen = RunEncounterPIE::FindActiveScreen<UTownEncounterWidget>(Controller);
             switch (EncounterPhase)
@@ -1127,15 +1146,24 @@ namespace WheatShopPIE
             {
                 if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
                 if (!Capture(World, TEXT("01_Town"))) return End();
-                Controller->SetFocusedTownBuilding(Controller->FindTownEncounterSite(EncounterTown));
-                if (!Test->TestTrue(TEXT("인카운터 장소에서 인카운터 입장"), Controller->ActivateFocusedTownBuilding() && Controller->IsVisitingTownEncounter())) return End();
+                if (bMenu)
+                {
+                    if (!Click(RunEncounterPIE::FindScreen(Controller), TEXT("Button_TownEvents"))) return End();
+                    if (!Test->TestTrue(TEXT("전용 메뉴에서 사건 입장"), Controller->IsVisitingTownEncounter())) return End();
+                }
+                else
+                {
+                    Controller->SetFocusedTownBuilding(Controller->FindTownEncounterSite(EncounterTown));
+                    if (!Test->TestTrue(TEXT("인카운터 장소에서 인카운터 입장"), Controller->ActivateFocusedTownBuilding() && Controller->IsVisitingTownEncounter())) return End();
+                }
                 BathGuest = Id;
                 break;
             }
             case 1:
             {
                 if (!Ready(Controller, Screen)) return false;
-                if (!Test->TestTrue(TEXT("대화하는 동안 담당자 카메라를 유지한다"), Controller->GetViewTarget() == Controller->FindTownEncounterSite(EncounterTown))) return End();
+                const AActor* Camera = bMenu ? World->GetSubsystem<UTownLevelSubsystem>()->FindTownOverview(EncounterTown) : Controller->FindTownEncounterSite(EncounterTown);
+                if (!Test->TestTrue(TEXT("사건 메뉴는 전경을 유지하고 전용 장소는 담당자를 비춘다"), Camera && Controller->GetViewTarget() == Camera)) return End();
                 if (!Capture(World, TEXT("02_Open"))) return End();
                 if (Encounters.Num() > 1)
                 {
@@ -1143,6 +1171,7 @@ namespace WheatShopPIE
                     if (!PickEncounterRow(Screen, 0) || !Capture(World, TEXT("02_Picked"))) return End();
                 }
                 if (!CheckSpeech(Screen, RunTownEncounters::GetDialogue(EncounterTown, RunTownEncounters::EDialogueScene::EncounterDetail, false, Encounter->Id))) return End();
+                if (Encounter->Mode == RunTownEncounters::EMode::Mirage && !Click(Screen, TEXT("Button_Use"))) return End();
                 const int32 Options = Encounter->Options.Num();
                 if (Encounter->Mode != RunTownEncounters::EMode::Draw && Options > 1 && !PickEncounterRow(Screen, Options - 1)) return End();
                 if (Encounter->bPartyTarget && !PickEncounterRow(Screen, Options)) return End();
@@ -1151,7 +1180,13 @@ namespace WheatShopPIE
                 break;
             }
             case 2:
-                if (!Ready(Controller, Screen)) return false;
+                if (Controller->IsTownServicePending() || !Ready(Controller, Screen)) return false;
+                if (Encounter->Mode == RunTownEncounters::EMode::Mirage)
+                {
+                    const auto* Stock = View.ItemShopState.MirageStocks.FindByPredicate([Id](const FRunMirageStock& Entry) { return Entry.CharacterId == Id; });
+                    if (!Test->TestTrue(TEXT("신기루 상인의 개인 진열 3종"), Stock && Stock->Offers.Num() == 3)) return End();
+                    if (!PickEncounterRow(Screen, 0)) return End();
+                }
                 if (!Capture(World, TEXT("03_Selected")) || !Click(Screen, TEXT("Button_Use"))) return End();
                 if (!Encounter->ConfirmLabel.IsEmpty())
                 {

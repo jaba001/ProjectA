@@ -253,14 +253,16 @@ void RunCombatRewards::BuildPreviews(const FRunItemShopState& Shop, TArrayView<F
     for (FRunPveDifficultyOffer& Offer : Offers)
     {
         Offer.Drops.Reset();
-        Offer.UniqueBasisPoints = GetUniqueBasisPoints(Shop, Offer.DifficultyTag);
+        Offer.UniqueBasisPoints = 0;
         for (const FName MonsterId : GetSpecies(Offer.EnemyRoster))
         {
             FRunPveDropPreview Preview;
             Preview.MonsterId = MonsterId;
             for (const int32 Index : FindMonsterDrops(Shop, MonsterId, false)) Preview.CommonItems.Add(Shop.Catalog[Index].DisplayName);
             for (const int32 Index : FindMonsterDrops(Shop, MonsterId, true)) Preview.UniqueItems.Add(Shop.Catalog[Index].DisplayName);
-            if (!Preview.CommonItems.IsEmpty()) Offer.Drops.Add(MoveTemp(Preview));
+            if (Preview.CommonItems.IsEmpty()) continue;
+            if (!Preview.UniqueItems.IsEmpty()) Offer.UniqueBasisPoints = GetUniqueBasisPoints(Shop, Offer.DifficultyTag);
+            Offer.Drops.Add(MoveTemp(Preview));
         }
     }
 }
@@ -383,6 +385,15 @@ bool RunCombatRewards::AllowsPlunder(const FRunTargetState& State, int32 CombatI
         && CombatIndex % 2 != 0
         && !State.IsLostCombat(CombatIndex)
         && State.GetPvpWins(CombatIndex + 1) < FRunTargetState::PvpWinGoal;
+}
+
+bool RunCombatRewards::GrantsFreeReroll(const FRunTargetState& State, int32 CombatIndex, const FRunItemShopState& Shop)
+{
+    if (!AllowsPlunder(State, CombatIndex)
+        || Shop.SchemaVersion != 1
+        || Shop.Catalog.IsEmpty()) return false;
+    const FPartySnapshot* Opponent = State.FindPvpOpponent(CombatIndex);
+    return Opponent && (IsMirror(*Opponent) || FindWornItems(Shop, *Opponent).IsEmpty());
 }
 
 bool RunCombatRewards::Build(FName NodeId, const FRunItemShopState& Shop, const FRunWeaponSkillRulesState& Rules, const TArray<int32>& GoldChoices,

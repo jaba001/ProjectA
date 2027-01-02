@@ -203,6 +203,36 @@ struct PROJECTA_API FCombatReportPortrait
     FGameplayTagContainer TownEffects;
 };
 
+UENUM()
+enum class ECombatLinkKind : uint8
+{
+    Absorbed,
+    SharedDamage,
+    BonusDamage,
+    TwinBoost,
+    GuardianBoost
+};
+
+// A separate projection of existing events. It never feeds damage, healing or shield totals.
+// 같은 전투 사건의 동료별 기여만 기록하며 피해·회복·보호막 합계에는 더하지 않습니다.
+USTRUCT()
+struct PROJECTA_API FCombatPartyLink
+{
+    GENERATED_BODY()
+
+    UPROPERTY(SaveGame)
+    int32 Source = INDEX_NONE;
+
+    UPROPERTY(SaveGame)
+    int32 Target = INDEX_NONE;
+
+    UPROPERTY(SaveGame)
+    ECombatLinkKind Kind = ECombatLinkKind::Absorbed;
+
+    UPROPERTY(SaveGame)
+    float Amount = 0.f;
+};
+
 USTRUCT()
 struct PROJECTA_API FCombatReport
 {
@@ -229,6 +259,11 @@ struct PROJECTA_API FCombatReport
 
     UPROPERTY(SaveGame)
     TArray<FCombatReportUse> Uses;
+
+    UPROPERTY(SaveGame)
+    TArray<FCombatPartyLink> PartyLinks;
+
+    void RecordLink(int32 Source, int32 Target, ECombatLinkKind Kind, float Amount = 1.f);
 
     // Per-unit totals kept up to date by Record, so the live meter never walks the lines.
     // Record가 갱신하는 유닛별 합계이며 실시간 미터가 집계 행을 순회하지 않게 합니다.

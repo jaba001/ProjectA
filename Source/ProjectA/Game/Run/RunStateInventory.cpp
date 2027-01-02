@@ -5,10 +5,12 @@
 #include "Game/Run/RunChoiceLog.h"
 #include "Game/Run/RunParticipationLibrary.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownShops.h"
+#include "Game/Run/RunWeaponOrders.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunPersonalScope.h"
 #include "Game/Run/RunItemSaleRules.h"
@@ -109,6 +111,16 @@ const FRunPartyMember* URunStateSubsystem::ResolveInventoryActor(const FRunAccou
 
 bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision)
 {
+    TArray<FRunBagItemNotice> Notices;
+    return PurchaseShopOffer(BuyerAccountId, {CharacterId, OfferId, ExpectedShopRevision, FGuid()}, Notices, OutError);
+}
+
+bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, const FRunShopPurchaseCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError)
+{
+    OutNotices.Reset();
+    const FGuid CharacterId = Command.CharacterId;
+    const FName OfferId = Command.OfferId;
+    const int32 ExpectedShopRevision = Command.ExpectedShopRevision;
     const FPersonalScope Personal(*this, CharacterId);
     OutError = NSLOCTEXT("RunSkillShop", "Unavailable", "현재 상점에서 구매할 수 없습니다.");
     if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
@@ -118,13 +130,20 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
         || EncounterProgress.bCompleted
         || EncounterProgress.SelectedEncounterId.IsNone()) return false;
     const bool bItemShop = EncounterProgress.IsItemShop();
+    const bool bItemReroll = bItemShop && OfferId == FRunItemShopState::GetRerollOfferId();
+    if (Command.RecipientId.IsValid()
+        && (!bItemShop || bItemReroll))
+    {
+        OutError = FText::FromString(TEXT("동료에게 전달할 장비를 선택해 주세요."));
+        return false;
+    }
     const FRunEncounterOffer* Selected = EncounterProgress.FindSelectedOffer();
     if (Selected && Selected->IsService()) return PurchaseRecoveryOffer(BuyerAccountId, CharacterId, OfferId, OutError, ExpectedShopRevision);
-    const bool bItemReroll = bItemShop && OfferId == FRunItemShopState::GetRerollOfferId();
     const bool bSkillReroll = !bItemShop && OfferId == FRunSkillShopState::GetRerollOfferId();
     const bool bRecovery = !bItemShop && OfferId == FRunSkillShopState::GetRecoveryOfferId();
     int32 Price = 0;
     int32 ItemIndex = INDEX_NONE;
+    bool bOrder = false;
     const FRunSkillShopOffer* Offer = nullptr;
     if (bItemShop)
     {
@@ -135,18 +154,32 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
         if (bItemReroll) Price = ItemShopState.RerollPrice;
         else
         {
-            ItemIndex = ItemShopState.Offers.IndexOfByPredicate([OfferId](const FRunItemShopOffer& Candidate) { return Candidate.OfferId == OfferId; });
-            if (ItemIndex == INDEX_NONE || ItemShopState.Offers[ItemIndex].bSold) return false;
-            const FRunItemDefinition& Item = ItemShopState.Offers[ItemIndex].Item;
-            const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(ItemShopState, ItemShopState.ActiveVisitTag, ItemShopState.ActiveTownTag);
-            if (!Probabilities || !RunItemRarityProbabilities::AllowsRarity(*Probabilities, Item.CatalogRarityTag)
-                || !RunItemShopCatalog::MatchesStockSource(Item, ItemShopState.GetSpecialtyTown())) return false;
+            const auto Matches = [OfferId](const FRunItemShopOffer& Candidate) { return Candidate.OfferId == OfferId; };
+            ItemIndex = ItemShopState.Offers.IndexOfByPredicate(Matches);
+            if (ItemIndex == INDEX_NONE)
+            {
+                // Other buyers keep their personal revision. Always check the party's sale on the server as well.
+                // 다른 구매자의 개인 진열 번호는 그대로이므로 서버에서 파티 주문 마감 여부도 확인합니다.
+                if (!RunWeaponOrders::IsOpen(EncounterProgress) || RunWeaponOrders::IsComplete(ItemShopState)) return false;
+                ItemIndex = ItemShopState.PartyOrders.IndexOfByPredicate(Matches);
+                if (ItemIndex == INDEX_NONE) return false;
+                bOrder = true;
+            }
+            const FRunItemShopOffer& Product = bOrder ? ItemShopState.PartyOrders[ItemIndex] : ItemShopState.Offers[ItemIndex];
+            if (Product.bSold) return false;
+            const FRunItemDefinition& Item = Product.Item;
+            if (!bOrder)
+            {
+                const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(ItemShopState, ItemShopState.ActiveVisitTag, ItemShopState.ActiveTownTag);
+                if (!Probabilities || !RunItemRarityProbabilities::AllowsRarity(*Probabilities, Item.CatalogRarityTag)
+                    || !RunItemShopCatalog::MatchesStockSource(Item, ItemShopState.GetSpecialtyTown())) return false;
+            }
             if (!URunEquipmentCatalog::Get().ResolveProfile(Item))
             {
                 OutError = NSLOCTEXT("RunItemShop", "UnsupportedPurchase", "장착할 수 없는 상품은 더 이상 판매하지 않습니다. 리롤하거나 상점을 나가세요.");
                 return false;
             }
-            Price = RunTownShops::Price(Item, ItemShopState.ActiveTownTag);
+            Price = bOrder ? RunWeaponOrders::Price : RunTownShops::Price(Item, ItemShopState.ActiveTownTag);
         }
     }
     else
@@ -177,7 +210,7 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
     const FRunPartyMember* Member = ResolveInventoryActor(BuyerAccountId, CharacterId, OutError);
     if (!Member) return false;
     float RecoveredHP = Member->CurrentHP;
-    if (bItemReroll || bSkillReroll) Price = RunTownEffects::RerollPrice(Member, Price);
+    if (bItemReroll || bSkillReroll) Price = RunTownEffects::RerollPrice(Member, Price, bItemReroll);
     if (bRecovery)
     {
         FProfessionDefinition Profession;
@@ -213,7 +246,7 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
             }
         }
     }
-    const RunTownShops::FCost Cost = RunTownShops::GetCost(bItemShop ? ItemShopState.ActiveTownTag : FGameplayTag(), Price);
+    const RunTownShops::FCost Cost = RunTownShops::GetCost(bItemShop && !bOrder ? ItemShopState.ActiveTownTag : FGameplayTag(), Price);
     if (!RunTownShops::CanPay(*Member, Cost))
     {
         OutError = FText::FromString(Cost.HP > 0 ? TEXT("체력이 부족합니다. 내고 나서 HP가 1 이상 남아야 합니다.") : TEXT("골드가 부족합니다."));
@@ -233,6 +266,7 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
     {
         const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
         if (!RunItemShopCatalog::Reroll(Save->ItemShopState, OutError, FrozenWeaponRules)) return false;
+        PurchasedMember->bFreeTownReroll = false;
         RunChoiceLog::Add(*Save, ERunChoiceKind::Reroll, ShopId, CharacterId, NAME_None, RunChoiceLog::ItemStock(Save->ItemShopState.Offers), -Price);
     }
     else if (bSkillReroll)
@@ -242,11 +276,25 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
     }
     else if (bItemShop)
     {
-        FRunItemShopOffer& PurchasedOffer = Save->ItemShopState.Offers[ItemIndex];
-        PurchasedMember->Items.Add(RunTownShops::MakePurchase(PurchasedOffer.Item, Cost));
+        FRunItemShopOffer& PurchasedOffer = bOrder ? Save->ItemShopState.PartyOrders[ItemIndex] : Save->ItemShopState.Offers[ItemIndex];
+        const int32 PurchasedIndex = PurchasedMember->Items.Add(RunTownShops::MakePurchase(PurchasedOffer.Item, Cost));
         PurchasedOffer.bSold = true;
         ++Save->ItemShopState.Revision;
-        RunChoiceLog::Add(*Save, ERunChoiceKind::Purchase, ShopId, CharacterId, RunChoiceLog::ItemKey(PurchasedOffer.Item), RunChoiceLog::ItemStock(ItemShopState.Offers), -Price);
+        const auto& Stock = bOrder ? ItemShopState.PartyOrders : ItemShopState.Offers;
+        const FName Context = bOrder ? FName(TEXT("PartyWeaponOrder")) : ShopId;
+        RunChoiceLog::Add(*Save, ERunChoiceKind::Purchase, Context, CharacterId, RunChoiceLog::ItemKey(PurchasedOffer.Item), RunChoiceLog::ItemStock(Stock), -Price);
+        if (Command.RecipientId.IsValid())
+        {
+            // Transfer only the copy just bought in this candidate. Publish the payment and delivery in a single write.
+            // 이번에 구매한 사본만 전달하고 결제와 전달을 한 번의 저장으로 확정합니다.
+            FRunBagItemCommand Gift;
+            Gift.CharacterId = CharacterId;
+            Gift.ItemInstanceId = PurchasedMember->Items[PurchasedIndex].ItemInstanceId;
+            Gift.ItemIndex = PurchasedIndex;
+            Gift.RecipientId = Command.RecipientId;
+            Gift.ExpectedRevision = PurchasedMember->Equipment.Revision;
+            return CommitBagItem(*Save, Gift, OutNotices, OutError);
+        }
     }
     else
     {
@@ -305,6 +353,27 @@ bool URunStateSubsystem::ChangeEquipment(const FRunAccountId& AccountId, const F
     return CommitSaveCandidate(Save.Get(), OutError);
 }
 
+bool URunStateSubsystem::ChangeTacticAlly(const FRunAccountId& AccountId, const FRunTacticAllyCommand& Command, FText& OutError)
+{
+    if (!CanChangeEquipment(AccountId, Command.CharacterId, OutError)) return false;
+    OutError = FText::FromString(TEXT("마을에서 현재 장비를 확인하고 전술 대상을 다시 선택해 주세요."));
+    if (!EncounterProgress.IsTownVisit()) return false;
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    FRunPartyMember* Member = Save->Party.FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.CharacterId; });
+    if (!Member
+        || Member->Equipment.Revision != Command.ExpectedRevision
+        || Member->Equipment.Revision == MAX_int32
+        || Member->Equipment.TacticAllyId == Command.AllyId) return false;
+    Member->Equipment.TacticAllyId = Command.AllyId;
+    if (Command.AllyId.IsValid() && RunItemAiRules::ResolveAllySlot(*Member, Save->Party) == INDEX_NONE)
+    {
+        OutError = FText::FromString(TEXT("동료 전술이 있는 투구를 쓰고 자신을 제외한 생존 동료를 선택해 주세요."));
+        return false;
+    }
+    ++Member->Equipment.Revision;
+    return CommitSaveCandidate(Save.Get(), OutError);
+}
+
 bool URunStateSubsystem::ChangeSkillPriority(const FRunAccountId& AccountId, const FRunSkillCommand& Command, FText& OutError)
 {
     if (!CanChangeEquipment(AccountId, Command.CharacterId, OutError)) return false;
@@ -319,16 +388,21 @@ bool URunStateSubsystem::ChangeBagItem(const FRunAccountId& AccountId, const FRu
     const FPersonalScope Personal(*this, Command.CharacterId);
     OutNotices.Reset();
     if (!CanChangeEquipment(AccountId, Command.CharacterId, OutError)) return false;
-    const TArray<FGuid> Humans = GetHumanLoadoutCharacterIds();
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    return CommitBagItem(*Save, Command, OutNotices, OutError);
+}
+
+bool URunStateSubsystem::CommitBagItem(URunSaveGame& Save, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError)
+{
+    const TArray<FGuid> Humans = GetHumanLoadoutCharacterIds();
     TArray<FRunBagItemNotice> Pending;
-    if (!RunBagItemRules::Apply(*Save, Command, Humans, Pending, OutError)) return false;
+    if (!RunBagItemRules::Apply(Save, Command, Humans, Pending, OutError)) return false;
     if (Command.RecipientId.IsValid() && !Humans.Contains(Command.RecipientId))
     {
-        FRunPartyMember* Member = Save->Party.FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.RecipientId; });
-        if (!Member || !ValidateEquipmentChange(*Save, *Member, false, OutError)) return false;
+        FRunPartyMember* Member = Save.Party.FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.RecipientId; });
+        if (!Member || !ValidateEquipmentChange(Save, *Member, false, OutError)) return false;
     }
-    if (!CommitSaveCandidate(Save.Get(), OutError)) return false;
+    if (!CommitSaveCandidate(&Save, OutError)) return false;
     OutNotices = MoveTemp(Pending);
     return true;
 }

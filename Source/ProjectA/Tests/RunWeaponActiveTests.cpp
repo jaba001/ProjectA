@@ -2,6 +2,9 @@
 
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
+#include "Combat/Round/CombatAIPlanning.h"
+#include "Combat/Round/CombatPlanValidator.h"
+#include "Combat/Round/CombatRoundProjectile.h"
 #include "Combat/Round/CombatSkillEffectActor.h"
 #include "Combat/Round/CombatSkillExecutor.h"
 #include "Combat/Round/CombatSkillVariants.h"
@@ -172,7 +175,7 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
             TestTrue(*Id, bBasic);
         }
     }
-    TestEqual(TEXT("Every weapon other than quivers grants an action"), Count, 86);
+    TestEqual(TEXT("Every weapon other than quivers grants an action"), Count, 87);
     TestEqual(TEXT("Every authored active has a valid weapon loadout"), Seen.Num(), 63);
     TestEqual(TEXT("원형 8종, 부채꼴 4종, 직사각형 2종"), AreaSkills.Num(), 14);
     return true;
@@ -211,21 +214,16 @@ bool FEquippedActivePreviewTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunWeaponActiveHitTest, "ProjectA.Run.WeaponActives.HitAndCosts", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FRunWeaponActiveHitTest::RunTest(const FString& Parameters)
+static bool SpawnWeaponActiveUnits(UWorld* World, FCombatRoundView& View, TConstArrayView<FVector> Locations)
 {
-    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
-    if (!TestNotNull(TEXT("액티브 판정 월드"), World.Get())) return false;
-    FCombatRoundView View;
-    View.Units.SetNum(2);
-    for (int32 Index = 0; Index < 2; ++Index)
+    View.Units.SetNum(Locations.Num());
+    for (int32 Index = 0; Index < Locations.Num(); ++Index)
     {
         FCombatRoundUnitView& Entry = View.Units[Index];
         Entry.UnitId = Index + 1;
         Entry.bEnemy = Index != 0;
-        Entry.Unit = World->SpawnActor<AUnitBase>(FVector(Index * 125.f, 0.f, 100.f), FRotator::ZeroRotator);
-        if (!TestNotNull(TEXT("전투 대상"), Entry.Unit.Get())) return false;
+        Entry.Unit = World->SpawnActor<AUnitBase>(Locations[Index], FRotator::ZeroRotator);
+        if (!Entry.Unit) return false;
         Entry.Unit->SetTeam(Entry.bEnemy ? ETeam::Enemy : ETeam::Player);
         Entry.Unit->UnitIndex = Entry.UnitId;
         Entry.Unit->GetCapsuleComponent()->SetCollisionObjectType(ECC_Pawn);
@@ -238,6 +236,97 @@ bool FRunWeaponActiveHitTest::RunTest(const FString& Parameters)
         Entry.Unit->GetAttributeSet()->InitMaxHP(100.f);
         Entry.Unit->GetAttributeSet()->InitHP(Entry.HP);
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunHexReturnTest, "ProjectA.Run.WeaponActives.HexReturn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunHexReturnTest::RunTest(const FString& Parameters)
+{
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("뒤바뀐 길 판정 월드"), World.Get())) return false;
+    FCombatRoundView View;
+    const FVector Locations[] = {{0, 0, 100}, {700, 0, 100}, {350, 170, 100}, {170, 270, 100}};
+    if (!TestTrue(TEXT("시전자와 적 셋 배치"), SpawnWeaponActiveUnits(World.Get(), View, Locations))) return false;
+    FCombatRoundUnitView& Caster = View.Units[0];
+    FRunEquipmentVisual Staff;
+    Staff.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
+    if (!TestTrue(TEXT("거꾸로 선 왕 태그"), RunWeaponActives::AppendTags(TEXT("Common_Staff_Jester"), Staff.ItemTags))) return false;
+    CombatPlanValidation::FState State;
+    TSet<FSoftObjectPath> Replaced;
+    FText Error;
+    if (!TestTrue(TEXT("거꾸로 선 왕 액티브"), RunWeaponActives::Append({Staff}, Caster, State.Skills, Replaced, Error))) return false;
+    const FCombatRoundSkill* Hex = CombatSkillVariants::Find(State.Skills, TEXT("Skill.Active.Hex"), Caster.UnitId);
+    if (!TestNotNull(TEXT("뒤바뀐 길"), Hex)) return false;
+    const FName BoltId(TEXT("Skill.Active.Bolt"));
+    FCombatAutoChoiceContext Context;
+    const auto Choose = [&](const FCombatRoundView& Battle, bool bAllowBolt)
+    {
+        bool bWaiting = false;
+        const auto Legal = [&](const FCombatRoundCommand& Command) { return bAllowBolt || Command.SkillId != BoltId; };
+        return CombatAIPlanning::ChooseAutoCommand(Battle, State, 0, Context, Legal, bWaiting).SkillId;
+    };
+    FCombatRoundView Duel;
+    Duel.Units = {Caster, View.Units[1]};
+    TestEqual(TEXT("다른 적이 있으면 뒤바뀐 길 유지"), Choose(View, true), Hex->SkillId);
+    TestEqual(TEXT("적 하나면 마력탄 우선"), Choose(Duel, true), BoltId);
+    TestEqual(TEXT("마력탄이 불가능하면 뒤바뀐 길 허용"), Choose(Duel, false), Hex->SkillId);
+    FRunSkillPriority Priority;
+    Priority.Mode = ERunSkillMode::Priority;
+    Priority.Order = {Hex->SkillId, BoltId};
+    Context.SkillPriority = &Priority;
+    TestEqual(TEXT("직접 지정한 뒤바뀐 길 우선순위 유지"), Choose(Duel, true), Hex->SkillId);
+
+    CombatSkillExecution::FReleaseContext Release;
+    Release.Owner = Caster.Unit;
+    Release.Source = Caster.Unit;
+    Release.Target = View.Units[1].Unit;
+    TArray<int32> Hits;
+    ACombatRoundProjectile* Outgoing = nullptr;
+    ACombatRoundProjectile* Returning = nullptr;
+    const auto Track = [&](AUnitBase*, AUnitBase* Target, float)
+    {
+        TestEqual(TEXT("두 번째 적중만 귀환 판정"), ACombatRoundProjectile::IsReportingReturnHit(), Hits.Num() == 1);
+        Hits.Add(Target->UnitIndex);
+    };
+    const auto Register = [&](ACombatRoundProjectile* Shot)
+    {
+        Outgoing = Shot;
+        Shot->OnImpact.AddLambda(Track);
+        Shot->OnBranch.AddLambda([&](ACombatRoundProjectile* Child)
+        {
+            TestNull(TEXT("시전당 귀환 한 번"), Returning);
+            Returning = Child;
+            Child->OnImpact.AddLambda(Track);
+        });
+    };
+    Release.AimLocation = FVector(0, -700, 100);
+    if (!TestTrue(TEXT("빗나가는 발사"), CombatSkillExecution::Release(Release, View.Units, *Hex, [](AUnitBase*) {}, Register).bSucceeded)) return false;
+    Outgoing->AdvanceProjectile(5.f);
+    TestTrue(TEXT("빗나가면 적중과 귀환 없음"), Hits.IsEmpty() && !Returning);
+    Release.AimLocation = Release.Target->GetActorLocation();
+    if (!TestTrue(TEXT("뒤바뀐 길 발사"), CombatSkillExecution::Release(Release, View.Units, *Hex, [](AUnitBase*) {}, Register).bSucceeded)) return false;
+    // Move the caster after launch, then put the first victim ahead of both other enemies on the new return path.
+    // 발사 뒤 시전자를 이동하고 바뀐 귀환 경로의 두 적보다 앞에 첫 피격자를 다시 놓습니다.
+    Caster.Unit->SetActorLocation(FVector(0, 360, 100));
+    Outgoing->AdvanceProjectile(5.f);
+    TestTrue(TEXT("나갈 때 첫 적 하나만 적중"), Hits == TArray<int32>{2});
+    if (!TestNotNull(TEXT("첫 적중에서 귀환 시작"), Returning)) return false;
+    Release.Target->SetActorLocation(FVector(500, 80, 100));
+    Returning->AdvanceProjectile(5.f);
+    TestTrue(TEXT("첫 적은 건너뛰고 귀환 경로의 다른 적 한 명만 추가 적중"), Hits == TArray<int32>{2, 3});
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunWeaponActiveHitTest, "ProjectA.Run.WeaponActives.HitAndCosts", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunWeaponActiveHitTest::RunTest(const FString& Parameters)
+{
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("액티브 판정 월드"), World.Get())) return false;
+    FCombatRoundView View;
+    const FVector Locations[] = {{0, 0, 100}, {125, 0, 100}};
+    if (!TestTrue(TEXT("전투 대상"), SpawnWeaponActiveUnits(World.Get(), View, Locations))) return false;
     FCombatRoundUnitView& Caster = View.Units[0];
     FCombatRoundUnitView& Target = View.Units[1];
     FRunEquipmentVisual Weapon;

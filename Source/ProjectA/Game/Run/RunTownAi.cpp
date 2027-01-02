@@ -8,6 +8,7 @@
 #include "Game/Run/RunCombatRewards.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunItemSaleRules.h"
 #include "Game/Run/RunPersonalRules.h"
 #include "Game/Run/RunPveDifficulty.h"
@@ -299,10 +300,12 @@ private:
             {
                 // Party encounters are left to people, who may still pick a companion as the target. Companions never gamble.
                 // 파티가 함께 쓰는 사건은 인간에게 맡기며 인간이 동료를 대상으로 고를 수는 있습니다. 동료는 내기를 하지 않습니다.
-                if (Encounter->bPartyTarget || Encounter->bPairTarget || Encounter->Mode == EMode::Wager || Failed.Contains(Encounter->Id)
+                if (Encounter->bPartyTarget || Encounter->bPairTarget
+                    || Encounter->Mode == EMode::Wager || Encounter->Mode == EMode::Mirage
+                    || Failed.Contains(Encounter->Id)
                     || GetRemaining(Save.TargetRun.TownEncounter, *Encounter, Member().CharacterId, Visit) < 1
                     || !MeetsTiming(*Encounter, Situation)
-                    || !IsOffered(*Encounter, Situation, Save.Party)
+                    || !Encounter->StoryId.IsNone() || !IsOffered(*Encounter, Situation, Save.Party, Save.TargetRun.TownEncounter, Visit)
                     || !CanTarget(*Encounter, Member())) continue;
                 const FOption* Option = nullptr;
                 const float Value = Score(*Encounter, Option, SkillCount);
@@ -628,6 +631,20 @@ void URunStateSubsystem::ActTownCompanions(URunSaveGame& Save, TArray<FRunCompan
         const FString Name = Save.Party[Index].CharacterName.ToString();
         Report.Text = FText::FromString(FString::Printf(TEXT("%s - %s"), *Name, *Turn.Summary()));
         UE_LOG(LogProjectA, Log, TEXT("[TownAi] %s - %s"), *Name, *FString::Join(Turn.Actions, TEXT(" · ")));
+    }
+    // Pick after every companion finishes shopping so the final helmets and HP decide the assignment.
+    // 모든 동료가 장보기를 마친 뒤 최종 투구와 HP를 기준으로 대상을 선택합니다.
+    for (FRunPartyMember& Member : Save.Party)
+    {
+        if (!Member.bCreated
+            || Humans.Contains(Member.CharacterId)
+            || !Member.bHasSkillLoadout
+            || Member.CurrentHP <= 0.f
+            || Member.Equipment.Revision == MAX_int32) continue;
+        const FGuid Ally = RunItemAiRules::ChooseCompanionAlly(Member, Save.Party);
+        if (Ally == Member.Equipment.TacticAllyId) continue;
+        Member.Equipment.TacticAllyId = Ally;
+        ++Member.Equipment.Revision;
     }
     Save.ItemShopState = SharedShop;
     Save.EncounterProgress = SharedProgress;

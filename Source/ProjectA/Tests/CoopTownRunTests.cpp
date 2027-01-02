@@ -11,10 +11,12 @@
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownEffects.h"
+#include "Game/Run/RunWeaponOrders.h"
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Tests/RunRewardTestHelpers.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace
@@ -160,6 +162,144 @@ bool FCoopTownShopTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A is still inside with its stock"), Resumed->FindPersonalState(A)->OpenEncounterId == Shop && FGameplayPersonalView::FromRun(Resumed, A).ItemShopState.Offers[0].Item.ItemInstanceId == FirstItem);
     TestTrue(TEXT("B left but its stock is kept"), Resumed->FindPersonalState(B)->OpenEncounterId.IsNone() && !Resumed->FindPersonalState(B)->Stocks.IsEmpty());
     TestFalse(TEXT("The owner cannot take back an AI character"), Resumed->EnterTownBuilding(Fixture.Account(1), B, Shop, Fixture.Error));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoopShopGiftTest, "ProjectA.Run.Coop.PurchaseAndGive", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FCoopShopGiftTest::RunTest(const FString& Parameters)
+{
+    FCoopTownFixture Fixture(2);
+    URunStateSubsystem* Run = Fixture.StartTown();
+    if (!TestNotNull(TEXT("두 참가자가 협동 마을을 시작한다"), Run)) return false;
+    const FGuid Host = Fixture.Character(0);
+    const FGuid Guest = Fixture.Character(1);
+    const FName Shop = FCoopTownFixture::FindShop(Run);
+    const bool bOpened = Run->EnterTownBuilding(Fixture.Account(0), Host, Shop, Fixture.Error) && Run->EnterTownBuilding(Fixture.Account(1), Guest, Shop, Fixture.Error);
+    if (!TestTrue(TEXT("두 참가자가 같은 장비 상점을 연다"), bOpened)) return false;
+    const FGameplayPersonalView HostView = FGameplayPersonalView::FromRun(Run, Host);
+    const FGameplayPersonalView GuestView = FGameplayPersonalView::FromRun(Run, Guest);
+    if (!TestFalse(TEXT("손님 진열에 상품이 있다"), GuestView.ItemShopState.Offers.IsEmpty())) return false;
+    const FRunItemShopOffer& Offer = GuestView.ItemShopState.Offers[0];
+    const TArray<FRunPartyMember> Before = Run->GetPartyMembers();
+    const TArray<uint8> Bytes = Fixture.FileBytes();
+    FRunShopPurchaseCommand Command{Guest, Offer.OfferId, GuestView.ItemShopState.Revision, Host};
+    TArray<FRunBagItemNotice> Notices;
+    const auto Submit = [&]() { return Run->PurchaseShopOffer(Fixture.Account(1), Command, Notices, Fixture.Error); };
+    TestFalse(TEXT("호스트도 다른 참가자의 돈으로 자신에게 전달할 수 없다"), Run->PurchaseShopOffer(Fixture.Account(0), Command, Notices, Fixture.Error));
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("협동 저장 실패 시 구매와 전달을 모두 거절한다"), Submit());
+    FRunCheckpointStorage::ClearFailuresForTesting();
+    TestTrue(TEXT("실패하면 개인 진열·가방·잔액·알림과 저장 파일을 유지한다"), Notices.IsEmpty()
+        && Run->FindPersonalState(Guest)->ShopRevision == Command.ExpectedShopRevision
+        && Run->GetPartyMembers()[0].Items.Num() == Before[0].Items.Num()
+        && Run->GetPartyMembers()[1].Gold == Before[1].Gold
+        && Fixture.FileBytes() == Bytes);
+    if (!TestTrue(TEXT("손님이 자기 진열에서 사서 호스트에게 전달한다"), Submit())) return false;
+    TestTrue(TEXT("실제 수신자에게만 전달 알림을 만든다"), Notices.Num() == 1
+        && Notices[0].RecipientId == Host
+        && Notices[0].SenderId == Guest
+        && !Notices[0].bReturned);
+    TestFalse(TEXT("이전 진열 버전으로 중복 구매할 수 없다"), Submit());
+    Command.ExpectedShopRevision = Run->FindPersonalState(Guest)->ShopRevision;
+    TestFalse(TEXT("현재 버전으로도 동일한 사본을 다시 전달할 수 없다"), Submit());
+    TestTrue(TEXT("중복 요청에는 알림이 없다"), Notices.IsEmpty());
+    const FRunAuthorityStamp Stamp = Run->GetManagedStamp();
+    Run->CloseManagedRun();
+    Run = Fixture.NewSession(0);
+    if (!TestTrue(TEXT("두 사람이 같은 Run을 재개한다"), Run
+        && Run->ResumeManagedRun(Stamp, {Fixture.Account(0), Fixture.Account(1)}, Fixture.Error)
+        && Run->ConfirmManagedResumeStarted(Fixture.Error))) return false;
+    const FGameplayPersonalView HostAfter = FGameplayPersonalView::FromRun(Run, Host);
+    const FGameplayPersonalView GuestAfter = FGameplayPersonalView::FromRun(Run, Guest);
+    const TArray<FRunPartyMember>& After = Run->GetPartyMembers();
+    TestTrue(TEXT("구매자가 한 번만 지불하고 자기 진열만 품절된다"), GuestAfter.ItemShopState.Offers.IsValidIndex(0)
+        && GuestAfter.ItemShopState.Offers[0].bSold
+        && After[1].Gold == Before[1].Gold - Offer.Item.Price
+        && After[1].Items.Num() == Before[1].Items.Num());
+    TestTrue(TEXT("수신자의 진열과 골드는 유지하고 구매한 사본 하나만 가방에 넣는다"), HostAfter.ItemShopState.Revision == HostView.ItemShopState.Revision
+        && HostAfter.ItemShopState.Offers.IsValidIndex(0)
+        && !HostAfter.ItemShopState.Offers[0].bSold
+        && After[0].Gold == Before[0].Gold
+        && After[0].Items.Num() == Before[0].Items.Num() + 1
+        && After[0].Items.Last().ItemInstanceId == Offer.Item.ItemInstanceId);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoopWeaponOrderTest, "ProjectA.Run.Coop.WeaponOrder", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FCoopWeaponOrderTest::RunTest(const FString& Parameters)
+{
+    FCoopTownFixture Fixture(2);
+    URunStateSubsystem* Run = Fixture.StartTown();
+    if (!TestNotNull(TEXT("두 명이 함께 출발한다"), Run)) return false;
+    const FGuid Host = Fixture.Character(0);
+    const FGuid Guest = Fixture.Character(1);
+    const FGameplayTag Skip = RunPveDifficulty::GetSkippedTag();
+    for (int32 Visit = 1; Visit < 9; ++Visit)
+    {
+        const bool bDepart = Run->VoteQuest(Fixture.Account(0), Skip, Fixture.Error)
+            && Run->VoteQuest(Fixture.Account(1), Skip, Fixture.Error)
+            && Run->ApplyQuestDecision();
+        if (!TestTrue(TEXT("두 참가자가 함께 퀘스트를 건너뛴다"), bDepart)) return false;
+        const FName Node = Run->GetNodes()[Visit * 2 - 1].NodeId;
+        const bool bWon = Run->BeginEncounter(Node)
+            && Run->MarkCombatStarted()
+            && Run->CompleteEncounter(ECombatResult::Victory);
+        if (!TestTrue(TEXT("다음 구간으로 가는 전투에 승리한다"), bWon)) return false;
+        for (int32 Index = 0; Index < 2; ++Index)
+        {
+            const FGuid Id = Fixture.Character(Index);
+            if (Run->FindPersonalState(Id)->Reward.SchemaVersion == 0) continue;
+            if (!TestTrue(TEXT("개인 보상을 정산한다"), Run->SelectGoldReward(Fixture.Account(Index), Id, Node, 0, Fixture.Error))) return false;
+        }
+        if (!TestTrue(TEXT("함께 다음 마을을 정한다"), RunRewardTests::ContinueWithFirstTown(*Run))) return false;
+    }
+    const FRunEncounterOffer* WeaponShop = Run->GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer)
+    {
+        return Offer.GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag();
+    });
+    if (!TestNotNull(TEXT("9구간 무기 상점"), WeaponShop)) return false;
+    const FName ShopId = WeaponShop->EncounterId;
+    if (!TestTrue(TEXT("방장이 먼저 상점을 연다"), Run->EnterTownBuilding(Fixture.Account(0), Host, ShopId, Fixture.Error))) return false;
+    const FGameplayViewState Shared = FGameplayViewState::FromRun(Run, FText::GetEmpty());
+    TestTrue(TEXT("공개 화면은 진열과 주문을 포함하지 않는다"), Shared.ItemShopState.Offers.IsEmpty() && Shared.ItemShopState.PartyOrders.IsEmpty());
+    TestTrue(TEXT("밖에 있는 손님에게도 주문을 보내지 않는다"), FGameplayPersonalView::FromRun(Run, Guest).ItemShopState.Offers.IsEmpty());
+    if (!TestTrue(TEXT("손님도 같은 무기 상점을 연다"), Run->EnterTownBuilding(Fixture.Account(1), Guest, ShopId, Fixture.Error))) return false;
+    const FGameplayPersonalView HostView = FGameplayPersonalView::FromRun(Run, Host);
+    FGameplayViewState GuestView = FGameplayViewState::FromRun(Run, FText::GetEmpty());
+    FGameplayPersonalView::FromRun(Run, Guest).ApplyTo(GuestView);
+    const auto& HostCards = HostView.ItemShopState.Offers;
+    const auto& GuestCards = GuestView.ItemShopState.Offers;
+    if (!TestTrue(TEXT("각 개인 화면에 일반 5종과 주문 3종을 표시한다"), HostCards.Num() == 8 && GuestCards.Num() == 8)) return false;
+    TestTrue(TEXT("일반 진열은 개인별로 다르다"), HostCards[0].OfferId != GuestCards[0].OfferId);
+    for (int32 Index = 5; Index < 8; ++Index)
+    {
+        TestTrue(TEXT("주문 번호와 실제 사본은 두 화면에서 일치한다"), HostCards[Index].bPartyOrder && GuestCards[Index].bPartyOrder
+            && HostCards[Index].OfferId == GuestCards[Index].OfferId
+            && HostCards[Index].Item.ItemInstanceId == GuestCards[Index].Item.ItemInstanceId);
+    }
+    const FRunShopPurchaseCommand Order{Guest, GuestCards[5].OfferId, GuestView.ItemShopState.Revision, Host};
+    TArray<FRunBagItemNotice> Notices;
+    const auto Submit = [&]() { return Run->PurchaseShopOffer(Fixture.Account(1), Order, Notices, Fixture.Error); };
+    const int32 Gold = Run->GetPartyMembers()[1].Gold;
+    const TArray<uint8> Before = Fixture.FileBytes();
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("주문과 전달 저장 실패"), Submit());
+    FRunCheckpointStorage::ClearFailuresForTesting();
+    TestTrue(TEXT("파티 주문권과 지갑을 복원하고 전달 알림을 보류한다"), !RunWeaponOrders::IsComplete(Run->GetItemShopState())
+        && Run->GetPartyMembers()[1].Gold == Gold
+        && Notices.IsEmpty() && Fixture.FileBytes() == Before);
+    if (!TestTrue(TEXT("손님이 자기 돈으로 주문해 방장에게 준다"), Submit())) return false;
+    TestTrue(TEXT("손님은 23G를 내고 방장은 주문 사본을 받는다"), Run->GetPartyMembers()[1].Gold == Gold - 23
+        && Run->GetPartyMembers()[0].Items.Last().ItemInstanceId == GuestCards[5].Item.ItemInstanceId
+        && Notices.Num() == 1 && Notices[0].RecipientId == Host);
+    const auto Buy = [&](int32 Index) { return Run->PurchaseShopOffer(Fixture.Account(0), Host, HostCards[Index].OfferId, Fixture.Error, HostView.ItemShopState.Revision); };
+    TestFalse(TEXT("동시에 다른 주문을 보낸 방장도 중복 구매할 수 없다"), Buy(6));
+    const FGameplayPersonalView Updated = FGameplayPersonalView::FromRun(Run, Host);
+    TestTrue(TEXT("방장에게도 주문 3종이 모두 마감된다"), Updated.ItemShopState.Offers.Num() == 8
+        && Updated.ItemShopState.Offers[5].bSold && Updated.ItemShopState.Offers[6].bSold && Updated.ItemShopState.Offers[7].bSold);
+    TestTrue(TEXT("방장의 개인 상품은 기존 번호로 구매 가능하다"), Buy(0));
     return true;
 }
 

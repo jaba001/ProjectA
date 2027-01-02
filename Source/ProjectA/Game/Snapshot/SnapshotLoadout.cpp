@@ -1,4 +1,5 @@
 #include "Game/Snapshot/SnapshotLoadout.h"
+#include "Game/Run/RunItemAiRules.h"
 
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunEquipmentCatalog.h"
@@ -90,6 +91,32 @@ TConstArrayView<FRunPartyMember> FSnapshotItemCatalog::GetMirrorParty() const
         && !SimulationParty.IsEmpty()) return SimulationParty;
 #endif
     return MirrorParty;
+}
+
+int32 FSnapshotItemCatalog::ResolveMirrorAllySlot(const FPartySnapshot& Snapshot, const FPartySnapshotMember& Member) const
+{
+    const TConstArrayView<FRunPartyMember> Party = GetMirrorParty();
+    const FRunPartyMember* Source = Party.FindByPredicate([&Member](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.SlotIndex == Member.GetMirrorSourceSlot(); });
+    if (!Source) return INDEX_NONE;
+    const int32 AllySlot = RunItemAiRules::ResolveAllySlot(*Source, Party);
+    if (AllySlot == INDEX_NONE) return INDEX_NONE;
+    // The nth copy of a source may only use the nth copy of its ally. An incomplete last group falls back to normal tactics.
+    // 원본의 n번째 사본은 동료의 n번째 사본만 지정하며 마지막 조에 짝이 없으면 기본 전술로 돌아갑니다.
+    const auto CopyIndex = [&Snapshot](const FPartySnapshotMember& Copy)
+    {
+        int32 Index = 0;
+        for (const FPartySnapshotMember& Other : Snapshot.Members)
+        {
+            if (Other.GetMirrorSourceSlot() == Copy.GetMirrorSourceSlot() && Other.FormationSlot < Copy.FormationSlot) ++Index;
+        }
+        return Index;
+    };
+    const int32 Group = CopyIndex(Member);
+    for (const FPartySnapshotMember& Other : Snapshot.Members)
+    {
+        if (Other.GetMirrorSourceSlot() == AllySlot && CopyIndex(Other) == Group) return Other.FormationSlot;
+    }
+    return INDEX_NONE;
 }
 
 bool FSnapshotItemCatalog::ResolveMirror(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError, bool bLoadMeshes) const

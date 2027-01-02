@@ -419,8 +419,10 @@ int32 RunTownEffects::RewardGold(const FRunPartyMember* Member, int32 Amount)
     return Member ? ScaleGold(Amount, Combine(Member->TownGrowth.Effects).RewardGoldScale) : Amount;
 }
 
-int32 RunTownEffects::RerollPrice(const FRunPartyMember* Member, int32 Price)
+int32 RunTownEffects::RerollPrice(const FRunPartyMember* Member, int32 Price, bool bItemShop)
 {
+    if (bItemShop && Member
+        && Member->bFreeTownReroll && Price > 0) return 0;
     return Member ? ScaleGold(Price, Combine(Member->TownGrowth.Effects).RerollScale) : Price;
 }
 

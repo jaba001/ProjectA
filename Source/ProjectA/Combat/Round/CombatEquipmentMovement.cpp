@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Round/CombatAIPlanning.h"
 #include "Combat/Library/CombatCollisionPolicy.h"
 #include "Combat/Round/CombatRoundProjectile.h"
 #include "Combat/Round/CombatSkillEffectActor.h"
@@ -260,6 +261,13 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
         if (!Nearest || FVector::DistSquared2D(Start, Location(&Other)) < FVector::DistSquared2D(Start, Location(Nearest))) Nearest = &Other;
     }
     if (!Enemy) return false;
+    const FCombatRoundUnitView* NearestAlly = Ally;
+    if (State.Tags.HasTag(RunItemAiTags::MoveStayNearAlly)
+        || (State.Has("Intercept") && State.Tags.HasTag(RunItemAiTags::FilterGuardedAllyAttacker)))
+    {
+        const int32 Assigned = CombatAIPlanning::FindTacticAlly(View, Index);
+        if (Assigned != INDEX_NONE) Ally = &View.Units[Assigned];
+    }
     const FVector Toward = ((Target ? Location(Target) : Location(Enemy)) - Start).GetSafeNormal2D();
     const FVector Side = FVector::CrossProduct(FVector::UpVector, Toward);
     const double Distance = Target ? FVector::Dist2D(Start, Location(Target)) : 0.0;
@@ -356,23 +364,31 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
                 || Other.ActionPhase != ECombatRoundActionPhase::Casting
                 || !Actions.IsValidIndex(OtherIndex)
                 || Actions[OtherIndex].bReleased) continue;
-            const FCombatRoundSkill* Attack = FindSkill(Other.Command.SkillId, Other.UnitId);
+            const FActionRuntime& CastAction = Actions[OtherIndex];
+            const FCombatRoundSkill* Attack = CastAction.PreparedVariant.IsSet() ? &*CastAction.PreparedVariant : FindSkill(Other.Command.SkillId, Other.UnitId);
             if (!Attack || Attack->Kind != ECombatRoundSkillKind::Melee
+                || !CastAction.bMontageStarted || !Attack->bUseEffectCollision
                 || !CombatSkillVariants::LocksDirection(*Attack)
-                || Attack->Variant.AngleDegrees <= 0.f) continue;
-            // Predict the hit with the attacker's time-scaled windup, the same time its release uses.
-            // 공격자의 발동과 같은 시각을 보도록 시간 배율이 반영된 선딜로 피격 시각을 예측합니다.
-            HitTime = Actions[OtherIndex].PhaseStarted + Attack->WindupSeconds * Other.ActionTimeScale - SimulationTime;
+                || !Attack->EffectTags.HasTag(ProjectACombatTags::Skill_Shape_Slash)
+                || !CombatSkillExecution::IsValidEffectTarget(Other.Unit, Unit, *Attack)) continue;
+            // Use the locked slash footprint and the release clock, including a straight slash with zero angle.
+            // 각도가 0도인 직선 참격도 방향이 고정된 실제 타격 범위와 시전 시계를 사용해 예측합니다.
+            HitTime = (Attack->WindupSeconds - GetCastElapsed(OtherIndex)) * Other.ActionTimeScale + Attack->EffectHitDelaySeconds;
             if (HitTime < 0.f || HitTime > 0.4f) continue;
             const FVector Away = Start - Location(&Other);
             const FQuat Facing = Other.Unit->GetActorQuat();
             const UCapsuleComponent* Capsule = Unit->GetCapsuleComponent();
-            const auto InFan = [&](const FVector& Offset)
+            const auto InSlash = [&](const FVector& Offset)
             {
                 return CombatSkillVariants::Intersects(Attack->Variant, Facing.UnrotateVector(Offset), Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
             };
             const FVector Step = Away.GetSafeNormal2D() * Range;
-            if (!InFan(Away) || InFan(Away + Step)) continue;
+            const float Fraction = Duration > KINDA_SMALL_NUMBER ? FMath::Min(1.f, HitTime / Duration) : 1.f;
+            if (!InSlash(Away) || InSlash(Away + Step * Fraction)) continue;
+            FVector Contact;
+            if (Capsule->GetClosestPointOnCollision(Location(&Other), Contact) < 0.f) continue;
+            const FCollisionQueryParams Params = CombatCollisionPolicy::WorldQuery(GetWorld(), Other.Unit);
+            if (GetWorld()->LineTraceTestByChannel(Location(&Other), Contact, ECC_WorldDynamic, Params, CombatCollisionPolicy::WorldResponses())) continue;
             Destinations.Add(Start + Step);
             Caster = Other.Unit;
             Threat = Caster;
@@ -455,17 +471,22 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
     }
     else if (Has("Intercept") && Ally)
     {
-        const int32 AllyIndex = static_cast<int32>(Ally - View.Units.GetData());
-        for (const FCombatRoundUnitView& Other : View.Units)
+        const auto Intercept = [&](const FCombatRoundUnitView* Protected)
         {
-            if (Other.bEnemy == Entry.bEnemy
-                || !IsValid(Other.Unit)
-                || !Other.Unit->IsUnitAlive()) continue;
-            const bool bAttacked = LastAttackerUnitId.IsValidIndex(AllyIndex) && LastAttackerUnitId[AllyIndex] == Other.UnitId;
-            if (!bAttacked && Other.Command.TargetUnitId != Ally->UnitId) continue;
-            const FVector Midpoint = (Location(&Other) + Location(Ally)) * 0.5;
-            if (FVector::Dist2D(Start, Midpoint) <= Range) Destinations.Add(Midpoint);
-        }
+            const int32 AllyIndex = static_cast<int32>(Protected - View.Units.GetData());
+            for (const FCombatRoundUnitView& Other : View.Units)
+            {
+                if (Other.bEnemy == Entry.bEnemy
+                    || !IsValid(Other.Unit)
+                    || !Other.Unit->IsUnitAlive()) continue;
+                const bool bAttacked = LastAttackerUnitId.IsValidIndex(AllyIndex) && LastAttackerUnitId[AllyIndex] == Other.UnitId;
+                if (!bAttacked && Other.Command.TargetUnitId != Protected->UnitId) continue;
+                const FVector Midpoint = (Location(&Other) + Location(Protected)) * 0.5;
+                if (FVector::Dist2D(Start, Midpoint) <= Range) Destinations.Add(Midpoint);
+            }
+        };
+        Intercept(Ally);
+        if (NearestAlly && NearestAlly != Ally) Intercept(NearestAlly);
     }
     else if (Proposed
         && Target
@@ -476,6 +497,9 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
             && State.LastTarget == INDEX_NONE)
         {
             if (FVector::Dist2D(Start, Location(Ally)) > 200.f) TowardPoint(Location(Ally), 100.f);
+            if (NearestAlly
+                && NearestAlly != Ally
+                && FVector::Dist2D(Start, Location(NearestAlly)) > 200.f) TowardPoint(Location(NearestAlly), 100.f);
         }
         else if (bMelee
             && ((Has("Stride")
@@ -561,6 +585,16 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
     if (State.Tags.HasTag(RunItemAiTags::MoveHoldPosition)
         && !bCrisis
         && !Threat) return false;
+    // A voluntary reposition must preserve an already reachable target chosen by the helmet.
+    // 투구가 고른 대상이 이미 사거리 안이라면 자발적인 위치 조정으로 사거리를 벗어나지 않습니다.
+    if (Target && Skill
+        && !bCrisis && !Threat
+        && Skill->Approach == ECombatRoundApproach::None
+        && Distance <= Skill->HitRange)
+    {
+        const FVector Aim = Location(Target);
+        Destinations.RemoveAll([&](const FVector& Goal) { return FVector::DistSquared2D(Goal, Aim) > FMath::Square(Skill->HitRange); });
+    }
     if (Target && State.Tags.HasTag(RunItemAiTags::MoveClearLine))
     {
         Destinations.RemoveAll([&](const FVector& Goal) { return Blocked(Goal, Location(Target), Target); });
@@ -569,7 +603,9 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
     {
         Destinations.Sort([&](const FVector& A, const FVector& B) { return FVector::DistSquared2D(A, Location(Target)) < FVector::DistSquared2D(B, Location(Target)); });
     }
-    else if (Ally && State.Tags.HasTag(RunItemAiTags::MoveStayNearAlly))
+    else if (Ally
+        && State.Tags.HasTag(RunItemAiTags::MoveStayNearAlly)
+        && !(NearestAlly != Ally && Has("Intercept")))
     {
         Destinations.Sort([&](const FVector& A, const FVector& B) { return FVector::DistSquared2D(A, Location(Ally)) < FVector::DistSquared2D(B, Location(Ally)); });
     }
@@ -640,6 +676,13 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
         {
             Unit->SetActorLocation(Goal, false, nullptr, ETeleportType::TeleportPhysics);
             Unit->SetRoundMovementVelocity(FVector::ZeroVector);
+            if (!bCrisis
+                && State.Motion == RunItemPassives::Effect("Blink")
+                && !Start.Equals(Unit->GetActorLocation()))
+            {
+                const FVector Feet = FVector::UpVector * Capsule->GetScaledCapsuleHalfHeight();
+                MulticastEquipmentBlink(Start - Feet, Unit->GetActorLocation() - Feet);
+            }
         }
         else
         {
@@ -650,6 +693,9 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
             State.MoveEnd = SimulationTime + Duration;
             State.bRetreating = bCrisis;
             State.bMoving = true;
+            if (!bCrisis
+                && (State.Motion == RunItemPassives::Effect("Roll")
+                    || State.Motion == RunItemPassives::Effect("MoonRoll"))) MulticastEquipmentRoll(Unit, Duration);
         }
         return true;
     }

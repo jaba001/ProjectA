@@ -9,6 +9,8 @@
 #include "Game/Run/RunCombatRewards.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunWeaponOrders.h"
+#include "Game/Run/RunTownServices.h"
 #include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownThemeDataAsset.h"
 #include "Net/UnrealNetwork.h"
@@ -56,8 +58,10 @@ namespace
         return View;
     }
 
-    FRunItemShopState BuildShopView(const FRunItemShopState& Source)
+    FRunItemShopState BuildShopView(const URunStateSubsystem& Run, FGuid Owner = FGuid())
     {
+        const FRunItemShopState& Source = Run.GetItemShopState();
+        const FRunEncounterProgress& Progress = Run.GetEncounterProgress();
         FRunItemShopState View;
         View.SchemaVersion = Source.SchemaVersion;
         View.Offers = Source.Offers;
@@ -72,6 +76,15 @@ namespace
         View.ActiveTownTag = Source.ActiveTownTag;
         View.ActiveItemQuery = Source.ActiveItemQuery;
         View.ActiveStockPolicyVersion = Source.ActiveStockPolicyVersion;
+        RunWeaponOrders::AppendCards(Source, Progress, View.Offers);
+        if (!Run.UsesPersonalTown() || Owner.IsValid())
+        {
+            const int32 Visit = RunTownServices::VisitNumber(Progress.AfterCompletedNodeCount);
+            for (const FRunMirageStock& Stock : Source.MirageStocks)
+            {
+                if (Stock.Visit == Visit && (!Owner.IsValid() || Stock.CharacterId == Owner)) View.MirageStocks.Add(Stock);
+            }
+        }
         return View;
     }
 
@@ -94,7 +107,7 @@ FGameplayPersonalView FGameplayPersonalView::FromRun(URunStateSubsystem* Run, FG
     Run->ReadPersonal(CharacterId, [&View, Run]()
     {
         if (Run->GetPhase() == ERunPhase::Shop) View.OpenEncounterId = Run->GetEncounterProgress().SelectedEncounterId;
-        View.ItemShopState = BuildShopView(Run->GetItemShopState());
+        View.ItemShopState = BuildShopView(*Run, View.CharacterId);
         View.bCanRerollItemShop = Run->CanShowItemShopReroll();
         View.ServiceRevision = Run->GetRecoveryState().Revision;
         View.Reward = Run->GetGoldRewardState();
@@ -168,7 +181,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.PresentedTownTag = View.EncounterProgress.TownTag;
         View.PresentedTownName = View.EncounterProgress.TownName;
         View.SkillShopState = BuildShopView(Run->GetSkillShopState());
-        View.ItemShopState = BuildShopView(Run->GetItemShopState());
+        View.ItemShopState = BuildShopView(*Run);
         View.bCanRerollItemShop = Run->CanShowItemShopReroll();
         View.ItemRarities = Run->GetWeaponSkillRules().Rarities;
         View.RecoveryState = Run->GetRecoveryState();

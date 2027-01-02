@@ -253,6 +253,19 @@ void ACombatRoundCoordinator::HandleShieldAbsorbed(float Absorbed, int32 Index)
         || !Passives.IsValidIndex(Index)) return;
     CombatItemPassives::FState& State = Passives[Index];
     if (const CombatItemPassives::FRule* Robe = State.FindEquippedRule("StoreMagic")) State.StoredMagic = FMath::Min(Robe->Amount, State.StoredMagic + Absorbed * Robe->Extra);
+    if (!View.Units.IsValidIndex(Index) || !IsValid(View.Units[Index].Unit)) return;
+    CombatItemPassives::FShieldLinks& Links = State.ShieldLinks;
+    Links.Reconcile(View.Units[Index].Unit->GetAttributeSet()->GetShield() + Absorbed);
+    Links.Spend(Absorbed, [&](int32 SourceId, float Amount, bool bDepleted)
+    {
+        if (SourceId == INDEX_NONE) return;
+        const int32 Source = FindUnitIndex(SourceId);
+        if (!Passives.IsValidIndex(Source)) return;
+        CombatReport.RecordLink(Source, Index, ECombatLinkKind::Absorbed, Amount);
+        if (!bDepleted || Links.bSharingDamage) return;
+        CombatItemPassives::FState& Giver = Passives[Source];
+        if (Giver.ShieldLinks.PendingRecipient == INDEX_NONE && Giver.Ready(RunItemPassives::Effect("GuardianGloves"), SimulationTime)) Giver.ShieldLinks.PendingRecipient = View.Units[Index].UnitId;
+    });
 }
 
 void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceIndex, FCombatRoundSkill& HitSkill, float Health, float Shield, bool bDirectDamage)

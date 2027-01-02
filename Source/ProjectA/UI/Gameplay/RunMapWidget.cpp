@@ -62,7 +62,6 @@ namespace
         if (Offer.Drops.IsEmpty()) return FText::GetEmpty();
         const FText Comma = FText::FromString(TEXT(", "));
         TArray<FText> Lines;
-        bool bUnique = false;
         for (const FRunPveDropPreview& Drop : Offer.Drops)
         {
             const FRunMonsterDefinition* Monster = Offer.EnemyRoster.FindByPredicate([&Drop](const FRunMonsterDefinition& Entry) { return Entry.MonsterId == Drop.MonsterId; });
@@ -70,13 +69,11 @@ namespace
             FText Line = FText::Format(FText::FromString(TEXT("{0}: {1}")), Name, FText::Join(Comma, Drop.CommonItems));
             if (!Drop.UniqueItems.IsEmpty() && Offer.UniqueBasisPoints > 0)
             {
-                bUnique = true;
                 Line = FText::Format(FText::FromString(TEXT("{0}\n  고유: {1}")), Line, FText::Join(Comma, Drop.UniqueItems));
             }
             Lines.Add(Line);
         }
-        FText Title = FText::FromString(TEXT("전리품 후보 · 1개 획득"));
-        if (bUnique) Title = FText::Format(FText::FromString(TEXT("전리품 후보 · 1개 획득 + 고유 {0}%")), FText::AsNumber(Offer.UniqueBasisPoints / 100.f));
+        const FText Title = FText::Format(FText::FromString(TEXT("전리품 후보 · 1개 획득 + 고유 {0}%")), FText::AsNumber(Offer.UniqueBasisPoints / 100.f));
         return FText::Format(FText::FromString(TEXT("{0}\n{1}")), Title, FText::Join(FText::FromString(TEXT("\n")), Lines));
     }
 }

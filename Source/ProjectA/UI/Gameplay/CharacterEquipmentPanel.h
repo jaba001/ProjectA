@@ -8,6 +8,7 @@
 class UTextBlock;
 class UEquipmentDragDropOperation;
 class UEquipmentItemSlotWidget;
+class UInventoryItemMenu;
 class UUniformGridPanel;
 class UVerticalBox;
 struct FGameplayViewState;
@@ -28,6 +29,11 @@ private:
     void AddEquipmentSlot(FGameplayTag SlotTag, FName SlotId, const FText& Label, int32 Row, int32 Column);
     bool CanAcceptDrop(const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot) const;
     bool HandleDrop(const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot);
+    void OpenTacticMenu(int32 ItemIndex, FVector2D Position);
+    void SubmitTactic(FGuid AllyId);
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInventoryItemMenu> TacticMenu;
 
     UPROPERTY(Transient)
     FRunPartyMember DisplayedMember;

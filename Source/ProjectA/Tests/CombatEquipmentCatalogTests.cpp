@@ -18,6 +18,7 @@
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
@@ -572,10 +573,10 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
         TestFalse(Id + TEXT(" 다음 장비 검사에 이전 착용자가 남지 않음"), IsValid(Wearer));
         Items.Add(Base.ItemId);
     }
-    TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 405);
-    TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 86);
+    TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 407);
+    TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 87);
     TestEqual(TEXT("쌍수 전용을 포함해 적중한 무기 액티브"), Actives.Num(), 63);
-    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 237);
+    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 240);
     if (bAudit)
     {
         const FString Path = FPaths::ProjectSavedDir() / TEXT("BalanceProbes") / TEXT("EquipmentAudit.csv");
@@ -1276,8 +1277,8 @@ bool FEquipmentStatusPowerHitTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("조정자와 전투 유닛"), Round && Hero && Foe)) return false;
     if (!TestTrue(TEXT("보병 장검과 누비 갑옷 장착"), Fixture.Wear(Hero, {TEXT("Weapon_Sword_White"), TEXT("Armor_Chest_White")}))) return false;
 
-    // The shipped rows carry no status amounts yet, so author them on the worn copies: burn 50 on the sword, burn 10 and physical 4 on the armor.
-    // 실제 표에는 아직 상태 수치가 없으므로 착용 사본에 직접 넣습니다. 검에 화상 50, 갑옷에 화상 10과 물리 4입니다.
+    // Use larger numbers on worn copies to check scaling and rounding independently from balance changes.
+    // 밸런스 변경과 별개로 배율과 반올림을 검증하기 위해 장착한 사본의 수치를 높입니다.
     TArray<FRunEquipmentVisual> Gear = Hero->CharacterEquipment->GetEquipment();
     FGameplayTag Hand;
     float Sword = 0.f;
@@ -1342,6 +1343,164 @@ bool FEquipmentStatusPowerHitTest::RunTest(const FString& Parameters)
     CombatItemPassives::BeginCast(Round->Passives[0], Round->View.Units[0], Hit, Round->SimulationTime);
     Round->ApplyHit(Hero, Foe, Hit);
     TestEqual(TEXT("화상 0% 스킬은 고정 수치만 부여"), CombatStatusRules::GetValue(Round->View.Units[1].Statuses, Status_Burning), 5);
+    Round->CleanupUnits();
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEquipmentCatalogChannelsTest, "ProjectA.Combat.Equipment.CatalogChannels", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEquipmentCatalogChannelsTest::RunTest(const FString& Parameters)
+{
+    using namespace ProjectACombatTags;
+    EquippedCombatTests::FFixture Fixture;
+    if (!Fixture.Initialize(*this)) return false;
+    AUnitBase* Hero = Fixture.Spawn();
+    if (!TestNotNull(TEXT("장비 수치 검사 착용자"), Hero)) return false;
+    const auto Check = [&](std::initializer_list<FName> Items, FGameplayTag Channel, float Total, FName Active = NAME_None, int32 Expected = 0)
+    {
+        if (!TestTrue(Items.begin()->ToString() + TEXT(" 조합 장착"), Fixture.Wear(Hero, Items))) return;
+        const TArray<FRunEquipmentVisual>& Gear = Hero->CharacterEquipment->GetEquipment();
+        TestEqual(Items.begin()->ToString() + TEXT(" 장비 수치 합계"), EquipmentCombatRules::ChannelPower(Gear, FGameplayTag(), Channel), Total);
+        if (Active.IsNone()) return;
+        TArray<FCombatRoundSkill> Skills;
+        FCombatRoundUnitView Unit;
+        Unit.UnitId = Hero->UnitIndex;
+        TSet<FSoftObjectPath> Replaced;
+        if (!TestTrue(Active.ToString() + TEXT(" 액티브 구성"), RunWeaponActives::Append(Gear, Unit, Skills, Replaced, Fixture.Error))) return;
+        FCombatRoundSkill* Hit = Skills.FindByPredicate([Active](const FCombatRoundSkill& Skill) { return Skill.SkillId == Active; });
+        if (!TestNotNull(Active.ToString(), Hit)) return;
+        EquipmentCombatRules::AddStatusPower(Gear, *Hit);
+        const FCombatStatusApplication* Applied = Hit->StatusApplications.FindByPredicate([Channel](const FCombatStatusApplication& Entry) { return Entry.Status == Channel; });
+        TestEqual(Active.ToString() + TEXT(" 고정 수치와 장비 배율 합산"), Applied ? Applied->Value : 0, Expected);
+    };
+
+    // Each real loadout supplies one tenth of the reference amount for its channel.
+    // 실제로 함께 입을 수 있는 조합별로 각 수치의 기준량 10분의 1을 맞춥니다.
+    Check({"Armor_Head_Blue_Hunter", "Armor_Chest_Blue_Str", "Armor_Hands_Blue_StrAgi", "Armor_Feet_Blue_HPStr", "Accessory_Blue_Warrior"}, Skill_Element_Physical, 15.f);
+    Check({"Armor_Head_Blue_Sage", "Armor_Chest_Blue_Int", "Armor_Hands_Blue_IntHP", "Armor_Feet_Blue_AgiInt", "Accessory_Blue_Wisdom"}, Skill_Attack_Magic, 10.f);
+    Check({"Weapon_Staff_Blue_Fire", "Common_Body_Crucible", "Accessory_Blue_EmberCape"}, Status_Burning, 5.f, "Skill.Active.Fire", 10);
+    Check({"Weapon_Staff_Blue_Chaos", "Accessory_Purple_VenomRing"}, Status_Poisoned, 1.f, "Skill.Active.Toxin", 4);
+    Check({"Weapon_Sword_Orange", "Common_Body_Blood", "Common_Acc_Blood"}, Status_Bleeding, 3.f, "Skill.Active.BloodEdge", 7);
+    Check({"Weapon_Staff_Blue_Lightning", "Common_Body_Arc", "Accessory_Purple_Capacitor"}, Status_Shocked, 5.f, "Skill.Active.Spark", 12);
+
+    // A consumer cannot refill the spent channel. Conditional on-hit rules remain separate from equipment power.
+    // 소모기는 소모한 상태를 다시 채우지 않으며 조건부 적중 효과는 장비 수치에 중복 합산하지 않습니다.
+    Check({"Common_Sword_Cinder", "Common_Body_Crucible"}, Status_Burning, 3.f, "Skill.Active.Bank", 0);
+    Check({"Common_Sword_Wound", "Common_Acc_Blood"}, Status_Bleeding, 2.f, "Skill.Active.Rend", 0);
+    Check({"Common_Dagger_Open", "Accessory_Purple_VenomRing"}, Status_Poisoned, 1.f, "Skill.Active.Extract", 0);
+    Check({"Common_Staff_VenomBloom", "Accessory_Purple_VenomRing"}, Status_Poisoned, 1.f, "Skill.Active.Drain", 0);
+    Check({"Common_Sword_Wound", "Common_Body_Crucible"}, Status_Burning, 3.f, "Skill.Active.Rend", 3);
+    Check({"Quiver_Purple_Fire", "Armor_Hands_Purple_Fire"}, Status_Burning, 0.f);
+    Check({"Quiver_Purple_Chaos", "Armor_Hands_Purple_Chaos"}, Status_Poisoned, 0.f);
+    Check({"Common_Sword_Wound", "Armor_Hands_Purple_Bleed"}, Status_Bleeding, 0.f);
+    Check({"Quiver_Purple_Lightning", "Armor_Hands_Purple_Lightning"}, Status_Shocked, 0.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatShieldLinksTest, "ProjectA.Combat.Equipment.ShieldLinks", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatShieldLinksTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatItemPassives;
+    EquippedCombatTests::FFixture Fixture;
+    if (!Fixture.Initialize(*this)) return false;
+    ACombatRoundCoordinator* Round = Fixture.World->SpawnActor<ACombatRoundCoordinator>();
+    AUnitBase* Rogue = Fixture.Spawn();
+    AUnitBase* Guardian = Fixture.Spawn();
+    AUnitBase* Enemy = Fixture.Spawn(true);
+    if (!Round || !Rogue
+        || !Guardian || !Enemy) return false;
+    Guardian->UnitIndex = 17;
+    if (!TestTrue(TEXT("축복받은 단검 두 자루 장착"), Fixture.Wear(Rogue, {"Common_Dagger_Blessed", "Common_Dagger_Blessed"}))) return false;
+    if (!TestTrue(TEXT("수호자의 장갑과 보호막 지팡이 장착"), Fixture.Wear(Guardian, {"Common_Hands_Guardian", "Common_Staff_Ward"}))) return false;
+    Round->bAutoBattle = true;
+    Round->View.Phase = ECombatRoundPhase::Resolving;
+    for (AUnitBase* Unit : {Rogue, Guardian, Enemy})
+    {
+        FCombatRoundUnitView& Entry = Round->View.Units.AddDefaulted_GetRef();
+        Entry.Unit = Unit;
+        Entry.UnitId = Unit->UnitIndex;
+        Entry.bEnemy = Unit == Enemy;
+        Entry.HP = Unit->GetAttributeSet()->GetHP();
+        Round->Actions.AddDefaulted_GetRef().OriginalLocation = Unit->GetActorLocation();
+        Round->RegisterReportUnit(Round->View.Units.Num() - 1);
+        if (Unit != Enemy && !Round->AppendUnitSkills(Unit, nullptr, FSoftObjectPath(), 3.f, Entry, Fixture.Error)) return false;
+    }
+    Round->ResetAutoBattleRuntime();
+    const FCombatRoundSkill* Twin = Round->FindSkill("Skill.Active.Twin", Rogue->UnitIndex);
+    const FCombatRoundSkill* Bolt = Round->FindSkill("Skill.Active.Bolt", Guardian->UnitIndex);
+    const FCombatRoundSkill* Ward = Round->FindSkill("Skill.Active.Ward", Guardian->UnitIndex);
+    if (!Twin || !Bolt
+        || !Ward || Twin->MeleeStrikes.Num() != 2) return false;
+    const auto Cast = [&](int32 Source, int32 Target, const FCombatRoundSkill& Skill, int32 Hits = 1)
+    {
+        FCombatRoundUnitView& Caster = Round->View.Units[Source];
+        FCombatRoundUnitView& Recipient = Round->View.Units[Target];
+        const float Before = Recipient.Unit->GetAttributeSet()->GetHP();
+        Caster.Command.SkillId = Skill.SkillId;
+        Caster.Command.TargetUnitId = Recipient.UnitId;
+        BeginCast(Round->Passives[Source], Caster, Skill, Round->SimulationTime);
+        Round->BeginShieldLinkCast(Source, Skill);
+        for (int32 Index = 0; Index < Hits; ++Index)
+        {
+            FCombatRoundSkill Contact = Skill;
+            if (Skill.MeleeStrikes.IsValidIndex(Index)) Contact.DamageWeaponSlot = Skill.MeleeStrikes[Index].WeaponSlot;
+            Round->ApplyHit(Caster.Unit, Recipient.Unit, Contact);
+        }
+        return Before - Recipient.Unit->GetAttributeSet()->GetHP();
+    };
+    const auto Damage = [&](float Amount)
+    {
+        const FGameplayTagContainer Tags(ProjectACombatTags::Skill_Effect_Damage);
+        return UCombatEffectLibrary::ApplyTaggedEffectToUnit(Enemy, Rogue, UGE_Damage::StaticClass(), Amount, Tags);
+    };
+    const auto Credit = [&](ECombatLinkKind Kind)
+    {
+        for (const FCombatPartyLink& Link : Round->CombatReport.PartyLinks)
+        {
+            if (Link.Source == 1 && Link.Target == 0
+                && Link.Kind == Kind) return Link.Amount;
+        }
+        return 0.f;
+    };
+    const float NormalTwin = Cast(0, 2, *Twin, 2);
+    const float NormalBolt = Cast(1, 2, *Bolt);
+    if (!TestTrue(TEXT("이중타격과 마력탄 직접 피해"), NormalTwin > 0.f && NormalBolt > 0.f)) return false;
+    FShieldLinks& Receiver = Round->Passives[0].ShieldLinks;
+    FShieldLinks& Sender = Round->Passives[1].ShieldLinks;
+    Grant(Round->View.Units[0], 3.f);
+    TestEqual(TEXT("자신의 보호막은 단검 강화 제외"), Receiver.PendingGiver, INDEX_NONE);
+    Grant(Round->View.Units[0], 8.f, false, Guardian);
+    Grant(Round->View.Units[0], 5.f, false, Guardian);
+    TestEqual(TEXT("동료 부여자 추적"), Receiver.PendingGiver, Guardian->UnitIndex);
+    if (!Damage(7.f)) return false;
+    TestEqual(TEXT("자기 보호막을 제외한 동료의 흡수량"), Credit(ECombatLinkKind::Absorbed), 4.f);
+    TestEqual(TEXT("부분 흡수로는 장갑 강화 없음"), Sender.PendingRecipient, INDEX_NONE);
+    if (!Damage(4.f)) return false;
+    TestEqual(TEXT("뒤에 받은 보호막이 남아도 첫 부여분이 소진되면 장갑 강화"), Sender.PendingRecipient, Rogue->UnitIndex);
+    TestEqual(TEXT("두 단검과 두 번의 부여에도 한 타만 강화"), Cast(0, 2, *Twin, 2), NormalTwin + 6.f, 0.01f);
+    TestEqual(TEXT("다음 이중타격은 일반 피해"), Cast(0, 2, *Twin, 2), NormalTwin, 0.01f);
+    Cast(1, 1, *Ward);
+    TestEqual(TEXT("지원 스킬은 장갑 강화를 보존"), Sender.PendingRecipient, Rogue->UnitIndex);
+    TestEqual(TEXT("부여자의 첫 공격 강화"), Cast(1, 2, *Bolt), NormalBolt + 6.f, 0.01f);
+    TestEqual(TEXT("장갑 강화 재진입 없음"), Cast(1, 2, *Bolt), NormalBolt, 0.01f);
+    TestEqual(TEXT("둘의 실제 추가 피해 합계"), Credit(ECombatLinkKind::BonusDamage), 12.f, 0.01f);
+    TestEqual(TEXT("단검 강화 한 번"), Credit(ECombatLinkKind::TwinBoost), 1.f);
+    TestEqual(TEXT("장갑 강화 한 번"), Credit(ECombatLinkKind::GuardianBoost), 1.f);
+    if (!UCombatEffectLibrary::ClearRoundShield(Rogue) || !Damage(1.f)) return false;
+    TestEqual(TEXT("해제는 장갑 강화 제외"), Sender.PendingRecipient, INDEX_NONE);
+    TestEqual(TEXT("해제는 흡수 집계 제외"), Credit(ECombatLinkKind::Absorbed), 8.f);
+    Cast(1, 0, *Ward);
+    if (!TestEqual(TEXT("실제 보호막 스킬도 연계"), Receiver.PendingGiver, Guardian->UnitIndex)) return false;
+    if (!Damage(Rogue->GetAttributeSet()->GetShield())) return false;
+    Cast(0, 2, *Twin, 0);
+    Cast(1, 2, *Bolt, 0);
+    TestEqual(TEXT("빗나간 강화가 다음 타격으로 넘어가지 않음"), Cast(0, 2, *Twin, 2), NormalTwin, 0.01f);
+    TestEqual(TEXT("빗나간 적중은 추가 피해 없음"), Credit(ECombatLinkKind::BonusDamage), 12.f, 0.01f);
+    Grant(Round->View.Units[0], 2.f, false, Guardian);
+    if (!Damage(2.f)) return false;
+    TestEqual(TEXT("단검 전투당 두 번"), Receiver.PendingGiver, INDEX_NONE);
+    TestEqual(TEXT("장갑 전투당 두 번"), Sender.PendingRecipient, INDEX_NONE);
     Round->CleanupUnits();
     return true;
 }

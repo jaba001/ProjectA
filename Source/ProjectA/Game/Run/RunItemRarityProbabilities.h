@@ -13,13 +13,19 @@ namespace RunItemShopCatalog
 
 namespace RunItemRarityProbabilities
 {
+    enum class EStockSource : uint8
+    {
+        Regular,
+        OutsideTown
+    };
+
     // Filter once to determine capacity and draw from the same ordered candidates.
     // 진열 수량 판정과 실제 추첨에 같은 순서의 후보를 쓰도록 한 번만 선별합니다.
     class FSelectionPool
     {
     public:
         bool Prepare(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
-            FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment, FGameplayTag TownTag = FGameplayTag());
+            FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment, FGameplayTag TownTag = FGameplayTag(), EStockSource Source = EStockSource::Regular);
         int32 Num() const { return EligibleCount; }
         bool Draw(int32 Count, bool bAllowDuplicates, FRandomStream& Random, TArray<int32>& OutIndices, FText& OutError) &&;
 

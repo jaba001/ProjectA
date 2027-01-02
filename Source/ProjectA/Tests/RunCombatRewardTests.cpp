@@ -175,8 +175,20 @@ bool FRunItemOriginTest::RunTest(const FString& Parameters)
     for (const auto& Pair : MonsterCounts) TestEqual(Pair.Key.ToString(), Pair.Value, 2);
     TArray<int32> Common;
     if (!RunItemRarityProbabilities::GetEligibleIndices(Shop.Catalog, Shop.RarityProbabilities, FGameplayTagQuery(), Common, Error, &Fixture.Rules, true)) return false;
-    TestEqual(TEXT("보류 장비를 제외한 공통 풀의 장착 가능 후보"), Common.Num(), 321);
-    for (int32 Index : Common) TestTrue(TEXT("특산품·유니크 제외"), Shop.Catalog[Index].Tags.HasTag(RunItemCatalog::GetCommonTag()));
+    int32 SuspendedCommon = 0;
+    for (int32 Index = 0; Index < Shop.Catalog.Num(); ++Index)
+    {
+        const FRunItemDefinition& Item = Shop.Catalog[Index];
+        const bool bCommon = Item.Tags.HasTag(RunItemCatalog::GetCommonTag());
+        const bool bSuspended = Item.Tags.HasTagExact(RunItemCatalog::GetDrawSuspendedTag());
+        if (bCommon && bSuspended) ++SuspendedCommon;
+        TestEqual(Item.ItemId.ToString() + TEXT(" 공통 추첨 자격"), Common.Contains(Index), bCommon && !bSuspended);
+    }
+    TestEqual(TEXT("공통 장비는 추첨 후보 또는 보류로 분류"), Common.Num() + SuspendedCommon, Shop.Catalog.Num() - Specialties - Uniques);
+    for (FName Cloak : {FName(TEXT("Common_Acc_Dream")), FName(TEXT("Accessory_Orange_FrostLord"))})
+    {
+        TestTrue(Cloak.ToString() + TEXT(" 신규 추첨 가능"), Common.ContainsByPredicate([&](int32 Index) { return Shop.Catalog[Index].ItemId == Cloak; }));
+    }
 
     // A small shop retains sold slots from its saved stock, then leaves suspended items out on reroll.
     // 후보가 적은 상점도 저장된 판매 완료 칸을 유지하고 리롤부터 보류 상품을 제외합니다.
@@ -267,6 +279,9 @@ bool FRunMonsterLootTest::RunTest(const FString& Parameters)
     FText Error;
     if (!TestTrue(TEXT("장비 카탈로그 읽기"), RunItemShopCatalog::Load(Shop.Catalog, Error))) return false;
     if (!TestTrue(TEXT("게임용 드롭 표 읽기 ") + Error.ToString(), RunCombatRewards::LoadDropRules(Shop, Error))) return false;
+    TestEqual(TEXT("하 난이도 고유 장비 확률 5%"), RunCombatRewards::GetUniqueBasisPoints(Shop, RunPveDifficulty::GetLowTag()), 500);
+    TestEqual(TEXT("중 난이도 고유 장비 확률 15%"), RunCombatRewards::GetUniqueBasisPoints(Shop, RunPveDifficulty::GetMediumTag()), 1500);
+    TestEqual(TEXT("상 난이도 고유 장비 확률 35%"), RunCombatRewards::GetUniqueBasisPoints(Shop, RunPveDifficulty::GetHighTag()), 3500);
     TestEqual(TEXT("출전 후보 전 종에 드롭 규칙이 있다"), Shop.DropRules.Num(), 235);
     int32 UniqueSpecies = 0;
     for (const FRunMonsterDropRule& Rule : Shop.DropRules)
@@ -340,6 +355,13 @@ bool FRunMonsterLootTest::RunTest(const FString& Parameters)
     Offers[0].DifficultyTag = RunPveDifficulty::GetHighTag();
     RunCombatRewards::BuildPreviews(Shop, Offers);
     TestTrue(TEXT("게시판은 종마다 후보를 한 번씩 보여준다"), Offers[0].Drops.Num() == 2 && Offers[0].Drops[0].CommonItems.Num() == 1 && Offers[0].Drops[1].UniqueItems.Num() == 2 && Offers[0].UniqueBasisPoints == 10000);
+    Offers[0].EnemyRoster.Pop();
+    RunCombatRewards::BuildPreviews(Shop, Offers);
+    TestTrue(TEXT("고유 장비가 없는 편성은 설정 확률이 100%라도 0%로 표시한다"), Offers[0].Drops.Num() == 1 && Offers[0].UniqueBasisPoints == 0);
+    FRunGoldRewardState CommonOnly;
+    const RunCombatRewards::FLootEncounter NoUnique{Offers[0].EnemyRoster, RunPveDifficulty::GetHighTag()};
+    if (!TestTrue(TEXT("고유 후보가 없는 상 난이도 전리품 생성"), RunCombatRewards::BuildLoot(TEXT("Combat_01"), Shop, Fixture.Rules, Gold, NoUnique, Random, CommonOnly, Error))) return false;
+    TestEqual(TEXT("미리보기와 같이 일반만 지급"), CommonOnly.ItemChoices.Num(), 1);
     return true;
 }
 
@@ -351,6 +373,11 @@ bool FRunPlunderTest::RunTest(const FString& Parameters)
     FRunItemShopState& Shop = Fixture.Shop;
     FText Error;
     if (!TestTrue(TEXT("장비 카탈로그 읽기"), RunItemShopCatalog::Load(Shop.Catalog, Error))) return false;
+    // Suspend a test item explicitly so the plunder restriction remains covered after the cloaks return to the pool.
+    // 망토의 추첨이 재개된 뒤에도 보류품 약탈 제한을 검사하도록 시험 카탈로그에서 직접 보류합니다.
+    FRunItemDefinition* Suspended = Shop.Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.ItemId == TEXT("Accessory_Orange_FrostLord"); });
+    if (!TestNotNull(TEXT("약탈 보류 시험용 망토"), Suspended)) return false;
+    Suspended->Tags.AddTag(RunItemCatalog::GetDrawSuspendedTag());
     FPartySnapshot Opponent;
     FPartySnapshotMember& First = Opponent.Members.AddDefaulted_GetRef();
     First.ClassId = TEXT("Warrior");
@@ -390,10 +417,25 @@ bool FRunPlunderTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("복제 상대의 약탈 저장 거절"), RunCombatRewards::ValidatePlunder(Reward, Shop, Fixture.Rules, Opponent, Error));
 
     FRunTargetState State;
+    State.PvpMatch.SchemaVersion = 1;
+    TestFalse(TEXT("상대 미배정은 무료 리롤 없음"), RunCombatRewards::GrantsFreeReroll(State, 1, Shop));
+    State.PvpMatch.Rounds.SetNum(10);
+    State.PvpMatch.Rounds[0].Snapshot = Changed;
+    TestFalse(TEXT("약탈 후보가 한 개라도 있으면 무료 리롤 없음"), RunCombatRewards::GrantsFreeReroll(State, 1, Shop));
+    State.PvpMatch.Rounds[0].Snapshot.Members[0].EquipmentIds.Reset();
+    TestTrue(TEXT("실제 상대의 착용 장비가 없으면 무료 리롤"), RunCombatRewards::GrantsFreeReroll(State, 1, Shop));
+    State.PvpMatch.Rounds[0].Snapshot.Members[0].EquipmentIds = {TEXT("Accessory_Orange_FrostLord")};
+    TestTrue(TEXT("추첨 보류 장비뿐인 상대도 무료 리롤"), RunCombatRewards::GrantsFreeReroll(State, 1, Shop));
+    State.PvpMatch.Rounds[0].Snapshot = Opponent;
+    State.PvpMatch.Rounds.Last().Snapshot = Opponent;
+    TestTrue(TEXT("파티 복제전은 무료 리롤"), RunCombatRewards::GrantsFreeReroll(State, 1, Shop));
+    TestFalse(TEXT("목표 승수를 채운 복제전은 무료 리롤 없음"), RunCombatRewards::GrantsFreeReroll(State, 19, Shop));
     TestTrue(TEXT("9승째까지 약탈 허용"), RunCombatRewards::AllowsPlunder(State, 1) && RunCombatRewards::AllowsPlunder(State, 17));
     TestFalse(TEXT("10승째는 약탈 없음"), RunCombatRewards::AllowsPlunder(State, 19));
     TestFalse(TEXT("PvE는 약탈 없음"), RunCombatRewards::AllowsPlunder(State, 2));
     State.LostCombats = {1};
+    TestFalse(TEXT("복제전에서 패배하면 무료 리롤 없음"), RunCombatRewards::GrantsFreeReroll(State, 1, Shop));
+    TestTrue(TEXT("패배로 최종 승리가 밀리면 10번째 전투가 9승째이므로 무료 리롤"), RunCombatRewards::GrantsFreeReroll(State, 19, Shop));
     TestTrue(TEXT("진 PvP는 약탈이 없고 최종 승리가 한 구간 밀린다"), !RunCombatRewards::AllowsPlunder(State, 1) && RunCombatRewards::AllowsPlunder(State, 19) && !RunCombatRewards::AllowsPlunder(State, 21));
     return true;
 }

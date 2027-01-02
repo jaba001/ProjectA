@@ -84,6 +84,7 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
     // 이번 적중이 소모한 냉각을 먼저 정리해 새로 거는 냉각마다 자기 만료 시각을 갖게 합니다.
     UpdateChill(Index);
     if (Skill.StatusApplications.IsEmpty()) return;
+    const int32 PreviousChills = bAutoBattle && ChillStacks.IsValidIndex(Index) ? ChillStacks[Index].Num() : 0;
     FCombatRoundUnitView& Entry = View.Units[Index];
     for (const FCombatStatusApplication& Application : Skill.StatusApplications)
     {
@@ -137,6 +138,15 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
     }
     CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
     UpdateChill(Index);
+    // Only a new stack on an already chilled target spends the wearer's per-target charge.
+    // 이미 냉각된 대상에게 새 냉각이 실제로 쌓여야 착용자의 대상별 기회를 씁니다.
+    if (PreviousChills > 0
+        && ChillStacks[Index].Num() > PreviousChills
+        && Passives.IsValidIndex(SourceIndex)
+        && Passives[SourceIndex].UseOnTarget("ChillExtension", Entry.UnitId, SimulationTime))
+    {
+        ChillStacks[Index].Last().ExpireTime += Passives[SourceIndex].Amount("ChillExtension");
+    }
 }
 
 void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action, TArray<int32>* DeferredDeaths, ECombatReportOrigin Origin, TConstArrayView<FCombatStatusShare> Credits)

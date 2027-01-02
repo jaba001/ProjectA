@@ -491,9 +491,13 @@ void AGameplayPlayerController::DispatchRunRequest(TFunctionRef<void()> Execute,
     RefreshGameplayFlow();
 }
 
-void AGameplayPlayerController::RequestPurchaseShopOffer(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision)
+void AGameplayPlayerController::RequestPurchaseShopOffer(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision, FGuid RecipientId)
 {
-    if (!IsLocalController() || IsShopPurchasePending() || bEncounterPresentationTransition || !CharacterId.IsValid() || OfferId.IsNone()) return;
+    if (!IsLocalController()
+        || IsShopPurchasePending()
+        || bEncounterPresentationTransition
+        || !CharacterId.IsValid()
+        || OfferId.IsNone()) return;
     ShopPurchaseMessage = FText::GetEmpty();
     ItemSaleMessage = FText::GetEmpty();
     bShopPurchasePending = true;
@@ -503,12 +507,13 @@ void AGameplayPlayerController::RequestPurchaseShopOffer(FGuid CharacterId, FNam
     const FRunEncounterOffer* Selected = Progress.FindSelectedOffer();
     bPendingService = Selected && Selected->IsService();
     PendingShopRevision = INDEX_NONE;
-    DispatchRunRequest([&]() { ExecuteShopPurchase(CharacterId, OfferId, ExpectedShopRevision); }, [&]() { ServerPurchaseShopOffer(CharacterId, OfferId, ExpectedShopRevision); });
+    const FRunShopPurchaseCommand Command{CharacterId, OfferId, ExpectedShopRevision, RecipientId};
+    DispatchRunRequest([&]() { ExecuteShopPurchase(Command); }, [&]() { ServerPurchaseShopOffer(Command); });
 }
 
-void AGameplayPlayerController::ServerPurchaseShopOffer_Implementation(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision)
+void AGameplayPlayerController::ServerPurchaseShopOffer_Implementation(const FRunShopPurchaseCommand& Command)
 {
-    ExecuteShopPurchase(CharacterId, OfferId, ExpectedShopRevision);
+    ExecuteShopPurchase(Command);
 }
 
 // The server checks the live lobby before every development request.
@@ -520,7 +525,7 @@ bool AGameplayPlayerController::IsDevelopmentLobbyBlockingRunCommands() const
     return Lobby && !Lobby->IsRunPlayable();
 }
 
-void AGameplayPlayerController::ExecuteShopPurchase(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision)
+void AGameplayPlayerController::ExecuteShopPurchase(const FRunShopPurchaseCommand& Command)
 {
     if (!HasAuthority()) return;
     if (IsDevelopmentLobbyBlockingRunCommands())
@@ -528,6 +533,9 @@ void AGameplayPlayerController::ExecuteShopPurchase(FGuid CharacterId, FName Off
         ClientReceiveShopPurchaseResult(false, NSLOCTEXT("RunSkillShop", "DisconnectedBuyer", "협동 참가자의 연결 상태를 확인해 주세요."), INDEX_NONE);
         return;
     }
+    const FGuid CharacterId = Command.CharacterId;
+    const FName OfferId = Command.OfferId;
+    TArray<FRunBagItemNotice> Notices;
     FText Error = NSLOCTEXT("RunSkillShop", "UnboundBuyer", "현재 연결에 배정된 직접 조작 캐릭터만 구매할 수 있습니다.");
     const AGameplayGameModeBase* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AGameplayGameModeBase>() : nullptr;
     URunStateSubsystem* CurrentRun = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
@@ -543,7 +551,7 @@ void AGameplayPlayerController::ExecuteShopPurchase(FGuid CharacterId, FName Off
     if (Mode && Mode->ResolveRunParticipant(this, BuyerAccountId))
     {
         AEncounterManager* Manager = Mode->GetEncounterManager();
-        if (Manager) bSucceeded = Manager->PurchaseShopOffer(BuyerAccountId, CharacterId, OfferId, Error, ExpectedShopRevision);
+        if (Manager) bSucceeded = Manager->PurchaseShopOffer(BuyerAccountId, Command, Notices, Error);
     }
     if (bSucceeded)
     {
@@ -561,6 +569,11 @@ void AGameplayPlayerController::ExecuteShopPurchase(FGuid CharacterId, FName Off
             {
                 Error = NSLOCTEXT("RunRecovery", "Purchased", "회복 서비스를 구매하고 진행을 저장했습니다.");
             }
+        }
+        else if (Command.RecipientId.IsValid())
+        {
+            const bool bReturned = Notices.ContainsByPredicate([](const FRunBagItemNotice& Notice) { return Notice.bReturned; });
+            Error = FText::FromString(bReturned ? TEXT("동료가 돌려준 장비를 내 가방에 넣었습니다.") : TEXT("구매한 장비를 동료에게 전달했습니다."));
         }
         else if (bItemShop)
         {
@@ -586,6 +599,7 @@ void AGameplayPlayerController::ExecuteShopPurchase(FGuid CharacterId, FName Off
         ? (bService ? CurrentRun->GetRecoveryState().Revision : bItemShop ? CurrentRun->GetItemShopState().Revision : CurrentRun->GetSkillShopState().Revision)
         : INDEX_NONE;
     ClientReceiveShopPurchaseResult(bSucceeded, Error, ConfirmedShopRevision);
+    if (bSucceeded && CurrentRun) RouteBagNotices(Notices, *CurrentRun);
 }
 
 void AGameplayPlayerController::ClientReceiveShopPurchaseResult_Implementation(bool bSucceeded, const FText& Message, int32 ConfirmedShopRevision)
@@ -643,6 +657,26 @@ void AGameplayPlayerController::RequestChangeEquipment(const FRunEquipmentComman
 void AGameplayPlayerController::RequestSkillPriority(const FRunSkillCommand& Command)
 {
     RequestLoadoutChange(Command.CharacterId, [&]() { ExecuteSkillPriority(Command); }, [&]() { ServerSkillPriority(Command); });
+}
+
+void AGameplayPlayerController::RequestTacticAlly(const FRunTacticAllyCommand& Command)
+{
+    const FRunTacticAllyCommand Request = Command;
+    RequestLoadoutChange(Request.CharacterId, [&]() { ExecuteTacticAlly(Request); }, [&]() { ServerTacticAlly(Request); });
+}
+
+void AGameplayPlayerController::ServerTacticAlly_Implementation(const FRunTacticAllyCommand& Command)
+{
+    ExecuteTacticAlly(Command);
+}
+
+void AGameplayPlayerController::ExecuteTacticAlly(const FRunTacticAllyCommand& Command)
+{
+    const FText Success = FText::FromString(Command.AllyId.IsValid() ? TEXT("전술 대상을 지정했습니다.") : TEXT("전술 대상 지정을 해제했습니다."));
+    ExecuteLoadoutChange(Command.CharacterId, Success, [&Command](AEncounterManager& Manager, const FRunAccountId& Account, FText& Error)
+    {
+        return Manager.ChangeTacticAlly(Account, Command, Error);
+    });
 }
 
 void AGameplayPlayerController::ServerChangeEquipment_Implementation(const FRunEquipmentCommand& Command)
@@ -905,6 +939,7 @@ void AGameplayPlayerController::ResetEncounterPresentation()
     ++PresentationGeneration;
     PresentationViewTarget.Reset();
     VisitedInn.Reset();
+    bTownEventsOpen = false;
     bWorldEncounterPresentation = false;
     bEncounterPresentationTransition = false;
 }
@@ -966,7 +1001,12 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
     // 여관은 결제 갱신을 포함해 한 번의 방문 동안만 유지하는 로컬 화면입니다.
     if (View.bTownPaused
         || View.Phase != ERunPhase::EncounterChoice || Progress.VisitIndex != PresentedVisitIndex
-        || (VisitedInn.IsValid() && !VisitedInn->BelongsToTown(Progress.TownTag))) VisitedInn.Reset();
+        || (VisitedInn.IsValid() && !VisitedInn->BelongsToTown(Progress.TownTag)))
+    {
+        VisitedInn.Reset();
+        bTownEventsOpen = false;
+    }
+    if (bTownEventsOpen && (View.TownEncounters.IsEmpty() || !UsesTownEventMenu(Progress.TownTag))) bTownEventsOpen = false;
     if (View.Phase != ERunPhase::EncounterChoice && View.Phase != ERunPhase::Shop && View.Phase != ERunPhase::Map)
     {
         // Combat owns the camera through the arena; the town level hides and the next town visit blends in again.
@@ -1053,9 +1093,39 @@ bool AGameplayPlayerController::CanInteractInTown(const FGameplayViewState& View
         && !bEncounterPresentationTransition;
 }
 
+bool AGameplayPlayerController::UsesTownEventMenu(FGameplayTag TownTag) const
+{
+    // Only these towns offer events from the overview. A dedicated site always takes precedence.
+    // 이 마을들만 전경에서 사건 메뉴를 제공하며 전용 장소가 있으면 그 장소가 우선입니다.
+    static const FGameplayTagContainer MenuTowns = []()
+    {
+        FGameplayTagContainer Tags;
+        for (const TCHAR* Name : {TEXT("Town.Theme.Basic"), TEXT("Town.Theme.DesertOasis"), TEXT("Town.Theme.MagicSchool"), TEXT("Town.Theme.OrcTribe"), TEXT("Town.Theme.Capital")})
+        {
+            Tags.AddTag(FGameplayTag::RequestGameplayTag(FName(Name)));
+        }
+        return Tags;
+    }();
+    return MenuTowns.HasTagExact(TownTag) && !FindTownEncounterSite(TownTag);
+}
+
+bool AGameplayPlayerController::OpenTownEvents()
+{
+    const FGameplayViewState View = GetCurrentViewState();
+    if (!IsLocalController() || !GameplayRootWidget
+        || GameplayRootWidget->IsUtilityMenuOpen() || IsVisitingTownInn()
+        || !CanInteractInTown(View) || View.bTownPaused
+        || View.TownEncounters.IsEmpty() || !UsesTownEventMenu(View.EncounterProgress.TownTag)
+        || !CanChangeEquipment(View, GetInventoryCharacterId(View))) return false;
+    SetFocusedTownBuilding(nullptr);
+    bTownEventsOpen = true;
+    RefreshGameplayFlow();
+    return bTownEventsOpen;
+}
+
 bool AGameplayPlayerController::IsVisitingTownEncounter() const
 {
-    return VisitedInn.IsValid() && !VisitedInn->IsInn();
+    return bTownEventsOpen || (VisitedInn.IsValid() && !VisitedInn->IsInn());
 }
 
 bool AGameplayPlayerController::IsVisitingVillageChief() const
@@ -1165,8 +1235,9 @@ bool AGameplayPlayerController::ActivateFocusedTownBuilding()
 
 void AGameplayPlayerController::CloseTownInn()
 {
-    if (!VisitedInn.IsValid()) return;
+    if (!IsVisitingTownInn()) return;
     VisitedInn.Reset();
+    bTownEventsOpen = false;
     RefreshGameplayFlow();
 }
 

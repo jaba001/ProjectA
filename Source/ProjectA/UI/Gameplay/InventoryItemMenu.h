@@ -31,6 +31,7 @@ public:
     void Open(UWidget& Owner, FVector2D Position, const FRunItemDefinition& Item, const FRunWeaponRarityRule* Rarity,
         bool bAllowEquip, bool bAllowSale, bool bAllowTransfer, const TArray<FInventoryRecipient>& Targets);
     void Close();
+    void ShowTacticTargets();
 
     FSimpleDelegate OnEquip;
     FSimpleDelegate OnSaleConfirmed;

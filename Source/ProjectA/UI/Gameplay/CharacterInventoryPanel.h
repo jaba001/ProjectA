@@ -19,6 +19,7 @@ class UTextBlock;
 class UVerticalBox;
 struct FGameplayViewState;
 struct FRunItemDefinition;
+struct FPartyGearPreview;
 
 DECLARE_DELEGATE_OneParam(FInventoryCategorySelectedDelegate, int32);
 
@@ -77,6 +78,8 @@ private:
     FText GetInventoryStatus() const;
     void RebuildList();
     void RefreshSelectedItem();
+    void ShowPartyAdvice(FGuid RequestId, const TArray<FPartyGearPreview>& Results);
+    FGuid AdviceRequest;
     void RefreshSaleControls();
     void HandleSaleAction(FName ActionId);
     bool CanAcceptDrop(const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot) const;

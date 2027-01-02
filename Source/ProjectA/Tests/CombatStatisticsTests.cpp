@@ -180,6 +180,20 @@ bool FCombatStatisticsAggregationTest::RunTest(const FString& Parameters)
     Shared.RecordShared(TConstArrayView<FCombatReportCredit>(), 2, TEXT("중독"), ECombatReportKind::Damage, Hit(2.f), ECombatReportOrigin::Status, TEXT("Status.Poisoned"));
     TestEqual(TEXT("몫이 없으면 받은 피해에만 넣는다"), Shared.Totals()[2].Taken, 20.f);
     TestTrue(TEXT("나눈 기록도 누적 합계와 집계 행이 일치한다"), SameTotals(Shared.Totals(), Shared.RebuildTotals()));
+    const TArray<FCombatReportTotals> TotalsBeforeLinks = Shared.Totals();
+    Shared.RecordLink(0, 1, ECombatLinkKind::Absorbed, 4.f);
+    Shared.RecordLink(0, 1, ECombatLinkKind::Absorbed, 3.f);
+    Shared.RecordLink(1, 0, ECombatLinkKind::SharedDamage, 1.f);
+    Shared.RecordLink(0, 1, ECombatLinkKind::BonusDamage, 5.f);
+    Shared.RecordLink(0, 1, ECombatLinkKind::TwinBoost);
+    Shared.RecordLink(0, 1, ECombatLinkKind::GuardianBoost);
+    Shared.RecordLink(0, 2, ECombatLinkKind::TwinBoost);
+    Shared.RecordLink(0, 0, ECombatLinkKind::TwinBoost);
+    Shared.RecordLink(INDEX_NONE, 1, ECombatLinkKind::TwinBoost);
+    Shared.RecordLink(0, 1, ECombatLinkKind::Absorbed, -1.f);
+    TestEqual(TEXT("동료 관계만 종류별로 합산"), Shared.PartyLinks.Num(), 5);
+    if (!Shared.PartyLinks.IsEmpty()) TestEqual(TEXT("같은 동료의 보호막 흡수량"), Shared.PartyLinks[0].Amount, 7.f);
+    TestTrue(TEXT("연계 기록은 총량에 다시 더하지 않음"), SameTotals(TotalsBeforeLinks, Shared.Totals()) && SameTotals(TotalsBeforeLinks, Shared.RebuildTotals()));
 
     // An empty side must not divide by zero.
     // 기록이 없는 진영에서도 0으로 나누지 않습니다.

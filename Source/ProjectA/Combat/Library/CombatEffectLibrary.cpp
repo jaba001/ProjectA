@@ -90,7 +90,9 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
         && Attributes
         && Attributes->OnHealingResolved.IsBound();
     const float BeforeHP = bRecord || bObserveHealing ? Attributes->GetHP() : 0.f;
-    const float BeforeShield = bRecord ? Attributes->GetShield() : 0.f;
+    const bool bObserveShield = bShield && Attributes
+        && Attributes->OnShieldGranted.IsBound();
+    const float BeforeShield = bRecord || bObserveShield ? Attributes->GetShield() : 0.f;
     const FActiveGameplayEffectHandle AppliedHandle = SourceASC->ApplyGameplayEffectSpecToTarget(*SpecHandle.Data.Get(), TargetASC);
 
     // Instant effects have no active handle; the application result still records rejection by GAS filters.
@@ -126,6 +128,7 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
         const int32 SourceId = bUnattributed ? INDEX_NONE : SourceUnit->UnitIndex;
         Attributes->OnCombatEffectResolved.ExecuteIfBound(SourceId, Action, Kind, Event, Origin);
     }
+    if (bObserveShield && Attributes->GetShield() > BeforeShield) Attributes->OnShieldGranted.ExecuteIfBound(SourceUnit->UnitIndex, Attributes->GetShield() - BeforeShield);
     if (bObserveHealing)
     {
         const FName SkillId = Report.Origin == ECombatReportOrigin::Skill ? Report.Id : NAME_None;

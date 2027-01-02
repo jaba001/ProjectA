@@ -58,6 +58,8 @@ void UCombatAnalysisWidget::NativeOnInitialized()
     Theme.StylePanel(AnalysisPanel);
     Theme.StyleText(Text_AnalysisTitle, true);
     Theme.StyleText(Text_DetailName, true);
+    if (UTextBlock* Heading = Cast<UTextBlock>(GetWidgetFromName(TEXT("Text_SectionLinks")))) Theme.StyleText(Heading, true);
+    if (!Section_Links || !Rows_Links) UE_LOG(LogProjectA, Warning, TEXT("전투 분석의 동료 연계 목록이 없습니다."));
     for (const TCHAR* Title : {TEXT("Text_AllyTitle"), TEXT("Text_EnemyTitle"), TEXT("Text_SectionOrigins"), TEXT("Text_SectionDamage"), TEXT("Text_SectionTargets"), TEXT("Text_SectionHealing"), TEXT("Text_SectionShields")})
     {
         Theme.StyleText(Cast<UTextBlock>(GetWidgetFromName(Title)), true);
@@ -340,6 +342,43 @@ int32 UCombatAnalysisWidget::PresentEffects(UWidget* Section, UPanelWidget* Host
     return Count;
 }
 
+int32 UCombatAnalysisWidget::PresentLinks()
+{
+    if (!Section_Links || !Rows_Links) return 0;
+    const UCombatPortraitSubsystem* Portraits = GetGameInstance()->GetSubsystem<UCombatPortraitSubsystem>();
+    int32 Count = 0;
+    for (const FCombatPartyLink& Link : Report.PartyLinks)
+    {
+        if ((Link.Source != DetailUnit && Link.Target != DetailUnit)
+            || !Report.Units.IsValidIndex(Link.Source) || !Report.Units.IsValidIndex(Link.Target)) continue;
+        const TCHAR* Label;
+        switch (Link.Kind)
+        {
+        case ECombatLinkKind::Absorbed: Label = TEXT("보호막 흡수"); break;
+        case ECombatLinkKind::SharedDamage: Label = TEXT("피해 분담"); break;
+        case ECombatLinkKind::BonusDamage: Label = TEXT("협공 추가 피해"); break;
+        case ECombatLinkKind::TwinBoost: Label = TEXT("축복받은 단검 발동"); break;
+        case ECombatLinkKind::GuardianBoost: Label = TEXT("수호자의 장갑 발동"); break;
+        default: continue;
+        }
+        UCombatStatRowWidget* Row = RowAt(Rows_Links, LinkPool, DetailRowClass, Count);
+        if (!Row) break;
+        ++Count;
+        Row->Key = INDEX_NONE;
+        Row->SetVisibility(ESlateVisibility::HitTestInvisible);
+        const int32 Ally = Link.Source == DetailUnit ? Link.Target : Link.Source;
+        const FString Pair = CombatStats::UnitName(Report.Units, Link.Source) + TEXT(" → ") + CombatStats::UnitName(Report.Units, Link.Target);
+        const bool bCount = Link.Kind == ECombatLinkKind::TwinBoost || Link.Kind == ECombatLinkKind::GuardianBoost;
+        const FText Value = bCount ? FText::FromString(Times(FMath::RoundToInt(Link.Amount))) : CombatStats::Number(Link.Amount);
+        Row->SetTexts(FText::FromString(Label), Value, FText::GetEmpty(), FText::FromString(Pair));
+        Row->SetBar(0.f, GoldInk, true);
+        if (UImage* Icon = Row->GetIcon()) Portraits->Apply(Icon, Report.Units[Ally], Ally, Icon->GetBrush().GetImageSize().X);
+    }
+    for (int32 Index = Count; Index < LinkPool.Num(); ++Index) LinkPool[Index]->SetVisibility(ESlateVisibility::Collapsed);
+    Section_Links->SetVisibility(Count > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+    return Count;
+}
+
 void UCombatAnalysisWidget::PresentDetail()
 {
     if (!Report.Units.IsValidIndex(DetailUnit)) return;
@@ -367,6 +406,7 @@ void UCombatAnalysisWidget::PresentDetail()
     ShownEffects += PresentEffects(Section_Targets, Rows_Targets, TargetPool, Breakdown.Targets, Breakdown.Dealt, ECombatStatMetric::Dealt, true);
     ShownEffects += PresentEffects(Section_Healing, Rows_Healing, HealingPool, Breakdown.Healing, Breakdown.Healed, ECombatStatMetric::Healing, false);
     ShownEffects += PresentEffects(Section_Shields, Rows_Shields, ShieldPool, Breakdown.Shields, Breakdown.Shielded, ECombatStatMetric::Shield, false);
+    ShownEffects += PresentLinks();
     if (Text_DetailEmpty) Text_DetailEmpty->SetVisibility(ShownEffects > 0 ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
     bMoving = true;
 }

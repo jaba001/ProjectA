@@ -28,7 +28,8 @@ namespace
     bool GatherEligible(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
         FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment,
         TFunctionRef<void(int32, int32, FGameplayTagWeightedCandidate&&)> Add, FGameplayTag TownTag,
-        RunItemShopCatalog::FCatalogIndex* OutIndex = nullptr, TConstArrayView<FRunItemShopOffer> SavedOffers = {})
+        RunItemShopCatalog::FCatalogIndex* OutIndex = nullptr, TConstArrayView<FRunItemShopOffer> SavedOffers = {},
+        RunItemRarityProbabilities::EStockSource Source = RunItemRarityProbabilities::EStockSource::Regular)
     {
         if (!RunItemRarityProbabilities::Validate(State, OutError) || (WeaponSkillRules && !RunWeaponSkillRules::Validate(*WeaponSkillRules, OutError))) return false;
         OutError = NSLOCTEXT("ItemRarityProbabilities", "InvalidCatalog", "등급별 추첨에는 유효한 원본 아이템 카탈로그와 양수 선택 개수가 필요합니다.");
@@ -42,7 +43,7 @@ namespace
             const int32 Grade = State.Entries.IndexOfByPredicate([&Item](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; });
             if (State.SchemaVersion == 1 && Grade == INDEX_NONE) return false;
             if (Grade != INDEX_NONE && State.Entries[Grade].ProbabilityBasisPoints == 0) continue;
-            if (!RunItemShopCatalog::MatchesStockSource(Item, TownTag)) continue;
+            if (RunItemShopCatalog::MatchesStockSource(Item, TownTag) != (Source == RunItemRarityProbabilities::EStockSource::Regular)) continue;
             // Only an existing offer can count a suspended item towards the saved shop's size.
             // 추첨 보류 장비는 판매 여부와 무관하게 저장된 진열에 있을 때만 해당 상점의 수량에 포함합니다.
             if (Item.Tags.HasTagExact(RunItemCatalog::GetDrawSuspendedTag())
@@ -266,7 +267,7 @@ bool RunItemRarityProbabilities::GetEligibleIndices(const TArray<FRunItemDefinit
 }
 
 bool RunItemRarityProbabilities::FSelectionPool::Prepare(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
-    FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment, FGameplayTag TownTag)
+    FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment, FGameplayTag TownTag, EStockSource Source)
 {
     EligibleCount = 0;
     Rarities.Reset();
@@ -279,7 +280,7 @@ bool RunItemRarityProbabilities::FSelectionPool::Prepare(const TArray<FRunItemDe
         Group.Items.Add(MoveTemp(Candidate));
         ++EligibleCount;
     };
-    if (!GatherEligible(Catalog, State, Query, OutError, WeaponSkillRules, bRequireEquipment, Add, TownTag))
+    if (!GatherEligible(Catalog, State, Query, OutError, WeaponSkillRules, bRequireEquipment, Add, TownTag, nullptr, {}, Source))
     {
         EligibleCount = 0;
         return false;

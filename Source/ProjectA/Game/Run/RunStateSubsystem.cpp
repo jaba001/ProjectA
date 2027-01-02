@@ -19,6 +19,7 @@
 #include "Game/Run/RunPvpDummies.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunWeaponSkillRules.h"
+#include "Game/Run/RunWeaponOrders.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownEncounters.h"
@@ -345,6 +346,7 @@ bool URunStateSubsystem::WriteSaveData(URunSaveGame* Save, FText& OutError, ESav
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(ProjectA_RunSave);
     const double Started = FPlatformTime::Seconds();
+    if (Save) RunTownEncounters::PrepareDraw(*Save);
     if (!ValidateSave(Save, OutError)) return false;
     const double Validated = FPlatformTime::Seconds();
     // Keep full checkpoint validation while the measurement commandlet publishes only in memory.
@@ -806,6 +808,7 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
         }
         Member.CurrentHP = -1.0f;
         Member.PaidHP = 0;
+        Member.bFreeTownReroll = false;
         Member.Gold = 0;
         Member.bHasSkillLoadout = Member.bCreated;
         Member.Skills.Reset();
@@ -1722,7 +1725,12 @@ bool URunStateSubsystem::PrepareVisit(URunSaveGame* Save)
     {
         // Returning from a won quest extends the same stay in this save; only the next town starts a new one.
         // 퀘스트에서 이기고 돌아오면 같은 저장에서 남은 시간을 늘리고 다음 마을에서만 새로 시작합니다.
-        if (Save->CompletedNodes.Num() % 2 == 0)
+        const bool bNewTown = Save->CompletedNodes.Num() % 2 == 0;
+        const bool bFreeReroll = bNewTown
+            && UsesWeaponSkills()
+            && UsesPersonalSpoils()
+            && RunCombatRewards::GrantsFreeReroll(Save->TargetRun, Save->CompletedNodes.Num() - 1, Save->ItemShopState);
+        if (bNewTown)
         {
             Save->TownSecondsLeft = -1.f;
             for (FRunPersonalState& State : Save->PersonalStates) State.Stocks.Reset();
@@ -1740,7 +1748,11 @@ bool URunStateSubsystem::PrepareVisit(URunSaveGame* Save)
             // Refill on every arrival, including a return to the same town after a quest. Only a new town pays interest.
             // 퀘스트 후 같은 마을에 돌아올 때도 모든 화살통을 보충하고, 이자는 다음 마을에서만 지급합니다.
             RunEquipmentRules::RefillQuivers(Member);
-            if (Save->CompletedNodes.Num() % 2 == 0) Member.Gold += RunTownEffects::GoldInterest(Member);
+            if (bNewTown)
+            {
+                Member.Gold += RunTownEffects::GoldInterest(Member);
+                Member.bFreeTownReroll = bFreeReroll;
+            }
             if (!Member.TownGrowth.Effects.IsEmpty()) Member.TownGrowth.Zone = RunTownServices::VisitNumber(Save->CompletedNodes.Num());
             // Every arrival restores the whole party, including the fallen and classes that otherwise cannot heal.
             // 마을에 도착할 때마다 쓰러진 파티원과 평소 회복할 수 없는 직업까지 전원을 완전히 회복시킵니다.
@@ -1783,6 +1795,8 @@ bool URunStateSubsystem::SelectRunEncounter(FName EncounterId)
     {
         bNewItemStock = !Save->EncounterProgress.FindTownStock(Offer->EncounterId);
         if (!OpenTownShopStock(*Save, *Offer, SaveError)) return false;
+        if (RunWeaponOrders::IsOpen(Save->EncounterProgress)
+            && !RunWeaponOrders::Generate(Save->ItemShopState, Save->WeaponSkillRules, GetTypeHash(Save->Identity.RunId), SaveError)) return false;
     }
     else if (Offer->IsItemShop() && Save->ItemShopState.SchemaVersion == 1)
     {
@@ -1796,6 +1810,10 @@ bool URunStateSubsystem::SelectRunEncounter(FName EncounterId)
     for (const FRunEncounterOffer& Candidate : EncounterProgress.Offers) Doors.Add(Candidate.EncounterId);
     RunChoiceLog::Add(*Save, ERunChoiceKind::Building, EncounterProgress.TownId, ActivePersonalId, EncounterId, MoveTemp(Doors));
     if (bNewItemStock) RunChoiceLog::Add(*Save, ERunChoiceKind::Stock, EncounterId, ActivePersonalId, NAME_None, RunChoiceLog::ItemStock(Save->ItemShopState.Offers));
+    if (ItemShopState.PartyOrders.IsEmpty() && !Save->ItemShopState.PartyOrders.IsEmpty())
+    {
+        RunChoiceLog::Add(*Save, ERunChoiceKind::Stock, TEXT("PartyWeaponOrder"), ActivePersonalId, NAME_None, RunChoiceLog::ItemStock(Save->ItemShopState.PartyOrders));
+    }
     if (bSkillStock) RunChoiceLog::Add(*Save, ERunChoiceKind::Stock, EncounterId, FGuid(), NAME_None, RunChoiceLog::SkillStock(Save->SkillShopState.Offers));
     return CommitSaveCandidate(Save.Get(), SaveError);
 }
@@ -1830,6 +1848,12 @@ bool URunStateSubsystem::LeaveRunEncounter()
 bool URunStateSubsystem::AssignPvpOpponent(URunSaveGame& Save, FText& OutError) const
 {
     const int32 CombatIndex = Save.CompletedNodes.Num();
+    // Both quest skips and normal departures reach this point. Only leaving for PvP expires unused rerolls.
+    // 퀘스트 건너뛰기와 일반 출발 모두 이곳을 거칩니다. PvP로 출발할 때만 남은 무료 리롤을 없앱니다.
+    if (CombatIndex % 2 != 0)
+    {
+        for (FRunPartyMember& Member : Save.Party) Member.bFreeTownReroll = false;
+    }
     TArray<FPartySnapshotCandidate> Candidates = LocalSnapshotCandidates;
     const bool bDummies = bPvpDummies || RatingSlot == PlayerRatingProfile::DefaultSlot;
     const bool bNewRound = CombatIndex % 2 != 0 && Save.TargetRun.PvpMatch.SchemaVersion == 1 && Save.TargetRun.PvpMatch.Rounds.Num() <= CombatIndex / 2;

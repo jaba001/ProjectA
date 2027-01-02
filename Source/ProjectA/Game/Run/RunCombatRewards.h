@@ -44,6 +44,7 @@ namespace RunCombatRewards
     // The battle whose victory reaches the PvP win goal ends the Run, so it leaves nothing to take.
     // 목표 승수에 도달한 PvP는 Run을 끝내므로 약탈할 것이 없습니다.
     PROJECTA_API bool AllowsPlunder(const FRunTargetState& State, int32 CombatIndex);
+    PROJECTA_API bool GrantsFreeReroll(const FRunTargetState& State, int32 CombatIndex, const FRunItemShopState& Shop);
 
     PROJECTA_API bool Build(FName NodeId, const FRunItemShopState& Shop, const FRunWeaponSkillRulesState& Rules, const TArray<int32>& GoldChoices,
         FRandomStream& Random, FRunGoldRewardState& OutState, FText& OutError);

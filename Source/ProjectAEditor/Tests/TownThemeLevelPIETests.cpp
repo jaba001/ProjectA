@@ -214,13 +214,14 @@ private:
         int32 Inns = 0;
         int32 Chiefs = 0;
         int32 Sites = 0;
-        // The closed slot's lot holds the mercenary guild, which counts as the quest giver. A town with encounters stands its host in the plaza.
-        // 닫힌 슬롯의 터에는 퀘스트를 맡기는 용병 길드가 있으며 인카운터가 있는 마을은 광장에 담당자를 둡니다.
+        // The mercenary guild occupies the closed shop slot. Only towns with a dedicated menu can omit the event site.
+        // 닫힌 상점 자리에는 용병 길드가 있으며 사건 메뉴가 있는 마을만 별도 사건 장소를 생략할 수 있습니다.
         constexpr int32 ExpectedShops = RunTownLayout::SlotCount - 1;
-        const int32 ExpectedSites = RunTownEncounters::FindInTown(Theme.TownTag).IsEmpty() ? 0 : 1;
         const int32 ExpectedChiefs = Theme.TownTag == RunTownLayout::GetBasicTownTag() ? 1 : 0;
         AGameplayPlayerController* Gameplay = Cast<AGameplayPlayerController>(Controller);
         Check(Gameplay != nullptr, Name + TEXT(" 마을 컨트롤러를 사용한다."));
+        const bool bEventMenu = Gameplay && Gameplay->UsesTownEventMenu(Theme.TownTag);
+        const int32 ExpectedSites = RunTownEncounters::FindInTown(Theme.TownTag).IsEmpty() || bEventMenu ? 0 : 1;
         const FArrayProperty* HighlightProperty = FindFProperty<FArrayProperty>(ATownBuilding::StaticClass(), TEXT("HighlightActors"));
         TArray<TPair<FString, FVector2D>> Labels;
         for (ATownBuilding* Building : Buildings)
@@ -320,6 +321,13 @@ private:
         }
         Screen->RefreshEncounter(View, true, true);
         Screen->ForceLayoutPrepass();
+        const UWidget* MenuSlot = Screen->GetWidgetFromName(TEXT("TownEventsSize"));
+        const UWidget* MenuButton = Screen->GetWidgetFromName(TEXT("Button_TownEvents"));
+        const UWidget* Bar = Screen->GetWidgetFromName(TEXT("DungeonChoiceBar"));
+        if (!Check(MenuSlot && MenuButton && Bar, Name + TEXT(" 전용 사건 메뉴가 연결된다."))) return;
+        const bool bMenu = !View.TownEncounters.IsEmpty() && Controller->UsesTownEventMenu(TownTag);
+        Test->TestEqual(Name + TEXT(" 담당자가 없는 메뉴 지정 마을만 사건 버튼을 표시한다."), MenuSlot->IsVisible(), bMenu);
+        if (bMenu) Check(Bar->IsVisible() && MenuButton->IsVisible(), Name + TEXT(" 사건 버튼과 하단 패널이 함께 보인다."));
         const FVector2D ViewSize = UWidgetLayoutLibrary::GetViewportSize(Controller) / UWidgetLayoutLibrary::GetViewportScale(Controller);
         const UCanvasPanel* Canvas = Cast<UCanvasPanel>(Screen->GetWidgetFromName(TEXT("TownLabelCanvas")));
         if (!Check(Canvas && Canvas->IsVisible(), Name + TEXT(" 마을 이름표를 표시한다."))) return;
@@ -360,6 +368,12 @@ private:
         Test->TestEqual(Name + TEXT(" 화면에 표시된 이름표 수"), Visible, BuildingCount);
         Test->TestEqual(Name + TEXT(" ") + ServiceName + TEXT(" 이름표 수"), Inns, 1);
         Test->TestEqual(Name + TEXT(" 촌장 이름표 수"), Chiefs, ExpectedChiefs);
+        if (bMenu)
+        {
+            View.TownEncounters.Reset();
+            Screen->RefreshEncounter(View, true, true);
+            Check(!MenuSlot->IsVisible(), Name + TEXT(" 이용할 사건이 없으면 사건 메뉴를 숨긴다."));
+        }
     }
 
     void ReviewArena(UWorld* World, const UTownThemeDataAsset& Theme, bool bShown)

@@ -19,9 +19,11 @@ namespace RunItemShopCatalog
     PROJECTA_API bool Load(TArray<FRunItemDefinition>& OutCatalog, FText& OutError);
     PROJECTA_API bool LoadFromString(FString CsvText, TArray<FRunItemDefinition>& OutCatalog, FText& OutError);
     PROJECTA_API bool Roll(FRunItemShopState& State, bool bAllowDuplicates, const FGameplayTagQuery& Query, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr);
+    // Replaying a shop comparison supplies the seed stream. Ordinary visits draw a fresh seed per display.
+    // 상점 비교를 재현할 때는 시드 스트림을 전달하며 일반 방문은 진열마다 새 시드를 뽑습니다.
     PROJECTA_API bool BeginVisit(FRunItemShopState& State, FName EncounterId, const FGameplayTagQuery& Query, int32 StockPolicyVersion, FText& OutError,
-        const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, FGameplayTag TownTag = FGameplayTag(), FGameplayTag VisitTag = FGameplayTag());
-    PROJECTA_API bool Reroll(FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr);
+        const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, FGameplayTag TownTag = FGameplayTag(), FGameplayTag VisitTag = FGameplayTag(), FRandomStream* Seeds = nullptr);
+    PROJECTA_API bool Reroll(FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, FRandomStream* Seeds = nullptr);
     PROJECTA_API bool CanReroll(const FRunItemShopState& State, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr);
     PROJECTA_API bool Validate(const FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr,
         TArray<FGameplayTagContainer>* OutEligibleTags = nullptr, FCatalogIndex* OutIndex = nullptr);

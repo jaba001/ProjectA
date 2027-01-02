@@ -146,6 +146,7 @@ bool RunBagItemRules::FindUpgrade(const FRunPartyMember& Member, const FRunItemD
         FGameplayTagContainer Equipped;
         for (const FRunEquipmentSlot& Entry : Trial.Equipment.Slots) Equipped.AppendTags(Trial.Items[Entry.ItemIndex].Tags);
         if (Equipped.HasTag(EquipmentCombatRules::CommonBowTag) != Equipped.HasTag(EquipmentCombatRules::QuiverTag)) continue;
+        if (!RunSkillDependencies::EvaluateEquipped(Trial, Equip.ItemIndex).bCompatible) continue;
         int32 ReplacedGrade = INDEX_NONE;
         bool bImproves = true;
         for (const FRunEquipmentSlot& Entry : Member.Equipment.Slots)
@@ -155,7 +156,8 @@ bool RunBagItemRules::FindUpgrade(const FRunPartyMember& Member, const FRunItemD
             ReplacedGrade = FMath::Max(ReplacedGrade, GetGrade(Old));
             if (!FitsWeapon(Old, Gift)
                 || GetGrade(Gift) < GetGrade(Old)
-                || (GetGrade(Gift) == GetGrade(Old) && !ImprovesStats(Gift, Old, bMagic)))
+                || (GetGrade(Gift) == GetGrade(Old) && !ImprovesStats(Gift, Old, bMagic)
+                    && RunSkillDependencies::EvaluateEquipped(Member, Entry.ItemIndex).bCompatible))
             {
                 bImproves = false;
                 break;

@@ -9,8 +9,11 @@
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Game/Encounter/CombatArena.h"
+#include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunEquipmentTypes.h"
 #include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Grid/Combat/CombatGridManager.h"
 #include "Unit/UnitBase.h"
 
@@ -277,19 +280,31 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
         State.LastAttackTarget = 2;
         Enemy->SetActorLocation(Origin + FVector(300.f, 0.f, 0.f));
         Coordinator->ActionBlockedUntil.Init(0.0, Coordinator->View.Units.Num());
-        return Cloak->Tags.HasTagExact(RunItemCatalog::GetDrawSuspendedTag());
+        return State.Has("Sleepwalk");
     };
     const auto Stun = [&]()
     {
         Coordinator->ActionBlockedUntil[0] = Coordinator->SimulationTime + 0.05;
         Advance(10);
     };
-    if (!TestTrue(TEXT("몽유병자의 망토는 추첨 보류를 유지"), Doze())) return false;
+    if (!TestTrue(TEXT("몽유병자의 망토 패시브 장착"), Doze())) return false;
     TestTrue(TEXT("망토는 신발의 동작을 대신하지 않음"), State.Motion == RunItemPassives::Effect("Roll"));
     TestFalse(TEXT("스턴이 없으면 이동하지 않음"), Coordinator->TrySleepwalk(0));
-    Stun();
-    TestTrue(TEXT("첫 스턴이 끝나면 이동 시작"), Coordinator->TrySleepwalk(0) && State.bMoving);
-    Advance(37);
+    FCombatRoundSkill StunHit;
+    FCombatStatusApplication& StunStatus = StunHit.StatusApplications.AddDefaulted_GetRef();
+    StunStatus.Status = ProjectACombatTags::Status_Stunned;
+    StunStatus.Value = 1;
+    PlayerView.ActionPhase = ECombatRoundActionPhase::Complete;
+    Coordinator->ApplyStatusesFromHit(0, StunHit, 1);
+    Advance(FMath::RoundToInt(Coordinator->StunSeconds * 100.f) - 1);
+    Coordinator->TryStartAutoAction(0);
+    TestTrue(TEXT("맞은 스턴이 풀리기 전까지 이동 대기"), !State.bMoving && Hero->GetActorLocation().Equals(Origin));
+    Advance(2);
+    Coordinator->TryStartAutoAction(0);
+    TestTrue(TEXT("첫 스턴이 끝나면 자동 행동이 망토 이동 시작"), State.bMoving && FMath::IsNearlyEqual(State.MoveEnd - Coordinator->SimulationTime, 0.35, 0.00001));
+    Advance(34);
+    TestTrue(TEXT("0.34초 시점에는 이동 중"), State.bMoving);
+    Advance(2);
     TestTrue(TEXT("직전 공격 대상의 반대 방향 2.5m에 정지"), !State.bMoving && Hero->GetActorLocation().Equals(Origin - FVector(250.f, 0.f, 0.f), 2.f));
     TestTrue(TEXT("회피 점수를 쓰지 않고 회피 보상도 없음"), State.EvadePoints == 2 && State.EvadedCasterId == INDEX_NONE && State.PendingEvades.IsEmpty());
     TestEqual(TEXT("망토 이동은 도보 거리에서 제외"), State.Walked, 0.f);
@@ -304,6 +319,14 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
     Stun();
     TestFalse(TEXT("첫 스턴에 쓴 기회는 돌아오지 않음"), Coordinator->TrySleepwalk(0));
 
+    if (!TestTrue(TEXT("자리 고수 검사의 망토"), Doze())) return false;
+    State.Tags.AddTag(RunItemAiTags::MoveHoldPosition);
+    Stun();
+    TestFalse(TEXT("자리 고수 전술이면 이동하지 않음"), Coordinator->TrySleepwalk(0) || State.bMoving);
+    State.Tags.RemoveTag(RunItemAiTags::MoveHoldPosition);
+    Stun();
+    TestFalse(TEXT("자리 고수를 풀어도 첫 스턴 기회는 소진"), Coordinator->TrySleepwalk(0));
+
     if (!TestTrue(TEXT("고치 검사의 망토"), Doze())) return false;
     Coordinator->TownStates.SetNum(Coordinator->View.Units.Num());
     Coordinator->TownStates[0].SealUntil = Coordinator->SimulationTime + 0.05;
@@ -311,6 +334,59 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("고치에서 나온 것은 스턴 종료가 아님"), Coordinator->TrySleepwalk(0) || State.bMoving);
     Coordinator->TownStates.Reset();
     Coordinator->ActionBlockedUntil.Reset();
+    Enemy->SetActorLocation(EnemyHome);
+
+    if (!TestTrue(TEXT("제비꼬리 장화 실데이터"), Equip(TEXT("Common_Feet_Riposte")))) return false;
+    FRunEquipmentVisual Sword;
+    Sword.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
+    TSet<FSoftObjectPath> Replaced;
+    if (!RunWeaponActives::AppendTags(TEXT("Common_Sword_Point"), Sword.ItemTags)
+        || !RunWeaponActives::Append({Sword}, EnemyView, Coordinator->Skills, Replaced, Error)) return TestTrue(Error.ToString(), false);
+    const FCombatRoundSkill* Needle = Coordinator->FindSkill(TEXT("Skill.Active.Needle"), EnemyView.UnitId);
+    if (!TestNotNull(TEXT("꿰뚫는 찌르기"), Needle)) return false;
+    Enemy->SetActorLocation(Origin + FVector(240.f, 0.f, 0.f));
+    Enemy->SetActorRotation(FRotator(0.f, 180.f, 0.f));
+    EnemyView.Command.SkillId = Needle->SkillId;
+    EnemyView.ActionPhase = ECombatRoundActionPhase::Casting;
+    EnemyView.ActionTimeScale = 2.f;
+    auto& CastAction = Coordinator->Actions[1];
+    CastAction.bMontageStarted = true;
+    CastAction.PreparedVariant = *Needle;
+    const auto Predict = [&](float Remaining)
+    {
+        const double Elapsed = Needle->WindupSeconds * EnemyView.ActionTimeScale - Remaining;
+        CastAction.PhaseStarted = Coordinator->SimulationTime - Elapsed;
+        CastAction.MontageStartedAt = Coordinator->MontageClock - Elapsed;
+        return Coordinator->TryEquipmentMove(0, nullptr);
+    };
+    const auto Slash = [&]() -> int32
+    {
+        ACombatSkillEffectActor* SlashEffect = World->SpawnActor<ACombatSkillEffectActor>();
+        if (!SlashEffect) return INDEX_NONE;
+        int32 Hits = 0;
+        SlashEffect->OnImpact.AddLambda([&](AUnitBase*, AUnitBase* Unit, float) { if (Unit == Hero) ++Hits; });
+        for (const auto& Step : CastAction.Backsteps) Coordinator->WatchAreaEvade(SlashEffect, Step.Key, EnemyView.UnitId, Step.Value);
+        CastAction.Backsteps.Reset();
+        SlashEffect->InitializeEffect(Enemy, Hero, Origin, *Needle, Coordinator->View.Units);
+        return Hits;
+    };
+    TestEqual(TEXT("이동 전 직선 참격 실제 적중"), Slash(), 1);
+    TestFalse(TEXT("0.4초 밖의 직선 참격은 대기"), Predict(0.5f));
+    TestFalse(TEXT("남은 시간에 벗어날 수 없는 참격은 회피하지 않음"), Predict(0.05f));
+    CastAction.PreparedVariant.GetValue().Variant.Shape = FGameplayTag::RequestGameplayTag(TEXT("Skill.Shape.Slash.Fan"));
+    CastAction.PreparedVariant.GetValue().Variant.AngleDegrees = 100.f;
+    TestFalse(TEXT("시전 중 방향을 추적하는 부채꼴은 제외"), Predict(0.3f));
+    CastAction.PreparedVariant = *Needle;
+    TestTrue(TEXT("방향이 고정된 직선 참격에서만 회피 1점 사용"), Predict(0.3f) && State.EvadePoints == 1);
+    Advance(30);
+    TestTrue(TEXT("제비꼬리 장화로 1.6m 후퇴"), Hero->GetActorLocation().Equals(Origin - FVector(160.f, 0.f, 0.f), 2.f));
+    TestEqual(TEXT("이동 후 같은 직선 참격 실제 적중 없음"), Slash(), 0);
+    TestEqual(TEXT("원래 위치에서 맞을 참격을 피하면 반격 기회 획득"), State.EvadedCasterId, EnemyView.UnitId);
+    EnemyView.ActionPhase = ECombatRoundActionPhase::Complete;
+    EnemyView.Command = CombatRoundRules::MakeIdleCommand(EnemyView);
+    EnemyView.ActionTimeScale = 1.f;
+    CastAction.PreparedVariant.Reset();
+    CastAction.bMontageStarted = false;
     Enemy->SetActorLocation(EnemyHome);
 
     if (!TestTrue(TEXT("왕진 구두 로드"), Equip(TEXT("Common_Feet_Salve")))) return false;
@@ -345,6 +421,43 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("왕진으로 시전 사거리가 늘어나지 않음"), Support.HitRange, 800.f);
     Patient->SetActorLocation(Origin + FVector(0.f, 1000.f, 0.f));
     TestFalse(TEXT("부상자가 다시 멀어지면 지원 불가"), Coordinator->IsValidUnitTarget(1, Support.SkillId, 3));
+    const FRunItemDefinition* Tether = Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.ItemId == TEXT("Common_Feet_Tether"); });
+    if (!TestNotNull(TEXT("동행 이동기 실데이터"), Tether)) return false;
+    AUnitBase* Near = Spawn(Origin + FVector(-350.f, 0.f, 0.f), false);
+    Near->SetTacticSlots(1, INDEX_NONE);
+    Patient->SetTacticSlots(2, INDEX_NONE);
+    Hero->SetTacticSlots(0, 2);
+    Hero->SetActorLocation(Origin);
+    Enemy->SetActorLocation(Origin + FVector(500.f, 0.f, 0.f));
+    FCombatRoundCommand Proposed;
+    Proposed.SkillId = Support.SkillId;
+    Proposed.TargetUnitId = 3;
+    CombatItemPassives::FState& Follower = Coordinator->Passives[0];
+    const auto Follow = [&]()
+    {
+        Follower = CombatItemPassives::FState();
+        Follower.Equip(Tether->Tags);
+        Follower.Tags.AddTag(RunItemAiTags::MoveStayNearAlly);
+        return Coordinator->TryEquipmentMove(0, &Proposed);
+    };
+    TestTrue(TEXT("가까운 동료 대신 지정 동료 쪽으로 신발 이동"), Follow() && Follower.Destination.Y > Origin.Y);
+    Enemy->SetActorLocation(Origin + FVector(0.f, 150.f, 0.f));
+    TestTrue(TEXT("지정 동료까지 경로가 막히면 가까운 동료 쪽으로 이동"), Follow() && Follower.Destination.X < Origin.X);
+    FCombatRoundSkill& Bolt = Coordinator->Skills.AddDefaulted_GetRef();
+    Bolt.SkillId = TEXT("Skill.Active.Bolt");
+    Bolt.Kind = ECombatRoundSkillKind::Projectile;
+    Bolt.TargetRule = ESkillTargetRule::EnemyUnit;
+    Bolt.Approach = ECombatRoundApproach::None;
+    Bolt.HitRange = 800.f;
+    Bolt.EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Damage);
+    Bolt.EffectTags.AddTag(ProjectACombatTags::Skill_Shape_Projectile);
+    Proposed.SkillId = Bolt.SkillId;
+    Proposed.TargetUnitId = 2;
+    Enemy->SetActorLocation(Origin + FVector(795.f, 0.f, 0.f));
+    TestFalse(TEXT("동료 합류로 선택한 적이 사거리를 벗어나면 이동 생략"), Follow());
+    TestTrue(TEXT("생략한 합류는 이동 횟수를 소비하지 않음"), Follower.Ready(Follower.Motion, Coordinator->SimulationTime) && !Follower.bMoved);
+    Near->SetActorLocation(Origin + FVector(300.f, -300.f, 0.f));
+    TestTrue(TEXT("표적을 놓치지 않는 차선 동료가 있으면 그쪽으로 합류"), Follow() && Follower.Destination.Y < Origin.Y);
     return true;
 }
 

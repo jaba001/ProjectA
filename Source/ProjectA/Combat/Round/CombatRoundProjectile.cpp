@@ -407,11 +407,12 @@ void ACombatRoundProjectile::RecordHit(AUnitBase* Unit)
     // A unit the outgoing leg already hit does not count as hit only on the return.
     // 나가는 구간에서 이미 맞은 유닛은 귀환 중에만 맞은 것으로 보지 않습니다.
     const bool bReturnOnly = bReturning && SharedCast && !SharedCast->Hits.Contains(Unit);
+    const bool bFirstHit = SharedCast && SharedCast->Hits.IsEmpty();
     if (SharedCast)
     {
         const FGameplayTagContainer& Gear = Definition.Variant.Modifiers;
         const double Distance = FVector::Dist2D(CollisionLaunchPosition, Unit->GetActorLocation());
-        if (SharedCast->Hits.IsEmpty())
+        if (bFirstHit)
         {
             Scale *= Definition.Variant.FirstHitScale;
             if (Gear.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Variant.Hunter"))))
@@ -426,6 +427,11 @@ void ACombatRoundProjectile::RecordHit(AUnitBase* Unit)
     }
     const TGuardValue<bool> ReturnHit(bReportingReturnHit, bReturnOnly);
     OnImpact.Broadcast(SourceUnit.Get(), Unit, DamageAmount * Scale);
+    // Only the first contact of the cast sends Hex back, even when equipment adds shots or piercing.
+    // 장비로 투사체나 관통이 늘어나도 뒤바뀐 길은 한 시전의 첫 적중 지점에서 한 번만 돌아옵니다.
+    if (bFirstHit
+        && !Definition.Variant.bReturnOnly
+        && Definition.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Hex")))) BeginReturn();
 }
 
 void ACombatRoundProjectile::SpawnBranch(FVector Aim, float Scale, bool bTerminal, bool bReturn)
@@ -444,7 +450,7 @@ void ACombatRoundProjectile::SpawnBranch(FVector Aim, float Scale, bool bTermina
     Child->ConfigurePresentation(Definition);
     Child->bTerminalBranch = bTerminal;
     Child->bReturning = bReturn;
-    Child->RemainingPierces = bReturn ? (bNativeReturn ? CombatRoundRules::MaxCombatUnits : 2) : 0;
+    Child->RemainingPierces = bReturn && Definition.Variant.bReturnOnly ? (bNativeReturn ? CombatRoundRules::MaxCombatUnits : 2) : 0;
     Child->AllowedTargets = AllowedTargets;
     Child->bRestrictTargets = bRestrictTargets;
     Child->SetTargetTagConditions(TargetTagQuery, TargetRequiredTags, TargetBlockedTags);

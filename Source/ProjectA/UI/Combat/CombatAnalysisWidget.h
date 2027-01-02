@@ -155,6 +155,17 @@ private:
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UVerticalBox> Rows_Shields;
 
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UWidget> Section_Links;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UVerticalBox> Rows_Links;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UCombatStatRowWidget>> LinkPool;
+
+    int32 PresentLinks();
+
     UPROPERTY(Transient)
     TSubclassOf<UCombatStatRowWidget> AllyRowClass;
 

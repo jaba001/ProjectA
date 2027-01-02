@@ -7,6 +7,8 @@
 #include "Game/Run/RunProgressRules.h"
 #include "Game/Run/RunSaveFormat.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunWeaponOrders.h"
+#include "Game/Run/RunMirageShop.h"
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunCombatRewards.h"
@@ -228,7 +230,10 @@ namespace
     {
         FText ShopError;
         TArray<FGameplayTagContainer> EligibleTags;
-        if (!RunItemShopCatalog::Validate(Save->ItemShopState, ShopError, &Save->WeaponSkillRules, &EligibleTags, &OutIndex) || !RunCombatRewards::ValidateDropRules(Save->ItemShopState, ShopError))
+        if (!RunItemShopCatalog::Validate(Save->ItemShopState, ShopError, &Save->WeaponSkillRules, &EligibleTags, &OutIndex)
+            || !RunWeaponOrders::Validate(Save->ItemShopState, Save->WeaponSkillRules, OutIndex, Save->CompletedNodes.Num(), ShopError)
+            || !RunMirageShop::Validate(*Save, OutIndex, ShopError)
+            || !RunCombatRewards::ValidateDropRules(Save->ItemShopState, ShopError))
         {
             OutError = ShopError;
             return false;
@@ -317,6 +322,15 @@ namespace
         int32& OutCreated, int32& OutLiving, FText& OutError)
     {
         const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
+        if (Save->Party.ContainsByPredicate([](const FRunPartyMember& Member) { return Member.bFreeTownReroll; }))
+        {
+            // Both sides of the town quest refer to the same previous PvP.
+            // 같은 마을의 퀘스트 전후에는 직전 PvP가 같습니다.
+            const int32 PreviousPvp = Save->CompletedNodes.Num() / 2 * 2 - 1;
+            if (!FrozenWeaponRules
+                || !Save->TargetRun.IsTownRun()
+                || !RunCombatRewards::GrantsFreeReroll(Save->TargetRun, PreviousPvp, Save->ItemShopState)) return false;
+        }
         bool OccupiedSlots[4] = {};
         TSet<FGuid> OwnedItemIds;
         for (const FRunPartyMember& Member : Save->Party)
@@ -332,6 +346,13 @@ namespace
                 return false;
             }
             OccupiedSlots[Member.SlotIndex] = true;
+            // Keep a dead ally's identity for revival, but reject self references and foreign characters.
+            // 사망한 동료는 부활에 대비해 유지하고 자기 자신과 파티 밖 캐릭터는 거절합니다.
+            const FGuid AllyId = Member.Equipment.TacticAllyId;
+            if (AllyId.IsValid()
+                && (!Member.bCreated
+                    || AllyId == Member.CharacterId
+                    || !Save->Party.ContainsByPredicate([AllyId](const FRunPartyMember& Other) { return Other.bCreated && Other.CharacterId == AllyId; }))) return false;
             // HP is paid only in towns, and every saved combat boundary has cleared the healing limit it leaves.
             // HP는 마을에서만 내며 전투 중이거나 전투가 끝난 저장에는 그로 인한 회복 상한이 남지 않습니다.
             if (Member.PaidHP < 0 || Member.PaidHP > UnitDataRules::MaxStatValue) return false;
@@ -341,7 +362,8 @@ namespace
                     || Save->Phase == ERunPhase::Combat
                     || Save->Phase == ERunPhase::Result
                     || Save->Phase == ERunPhase::Defeat)) return false;
-            if (!Member.bCreated && !Member.Appearance.IsEmpty()) return false;
+            if (!Member.bCreated
+                && (!Member.Appearance.IsEmpty() || Member.bFreeTownReroll)) return false;
             if ((!Member.bCreated
                     || !Member.bHasSkillLoadout)
                 && (Member.Gold != 0

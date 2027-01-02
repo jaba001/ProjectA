@@ -143,6 +143,7 @@ namespace CombatSkillVariants
     PROJECTA_API void BeforeHit(TMap<int32, FState>& States, FCombatRoundView& View, int32 SourceId, int32 TargetIndex, FCombatRoundSkill& Skill, double Now);
     PROJECTA_API bool FocusShock(const FCombatRoundSkill& Skill);
     PROJECTA_API bool FocusArea(const FCombatRoundSkill& Skill);
+    PROJECTA_API bool CanModify(FGameplayTag Modifier, const FCombatRoundSkill& Skill, FString& Requirement);
     PROJECTA_API void ApplyModifiers(FCombatRoundSkill& Skill, const TArray<FRunEquipmentVisual>& Equipment, int32 UnitId);
     PROJECTA_API bool Resolve(FCombatRoundSkill& Skill, const FSoftObjectPath& Asset, const TArray<FRunEquipmentVisual>& Equipment, int32 UnitId);
     PROJECTA_API const FCombatRoundSkill* Find(const TArray<FCombatRoundSkill>& Skills, FName SkillId, int32 UnitId);

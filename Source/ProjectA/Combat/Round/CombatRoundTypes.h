@@ -640,6 +640,12 @@ struct PROJECTA_API FCombatRoundUnitView
     UPROPERTY(BlueprintReadOnly)
     TArray<FCombatStatusEntry> Statuses;
 
+#if WITH_DEV_AUTOMATION_TESTS
+    // Count explicit spends on this target independently of decay, cleansing and death.
+    // 자연 감소·정화·사망과 분리해 이 대상에게서 실제 소모한 상태 수치만 집계합니다.
+    TMap<FGameplayTag, int32> ConsumedStatuses;
+#endif
+
     // Remaining auto battle cooldown per entry of SkillIds, in seconds.
     // SkillIds 항목별 남은 자동 전투 쿨타임(초)입니다.
     UPROPERTY(BlueprintReadOnly)

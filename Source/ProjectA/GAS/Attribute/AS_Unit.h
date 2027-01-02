@@ -35,6 +35,11 @@ public:
     DECLARE_DELEGATE_FourParams(FOnHealingResolved, int32, FName, float, float);
     FOnHealingResolved OnHealingResolved;
 
+    // The recipient tracks only the shield actually granted by GAS, using the caster's combat ID.
+    // 보호막을 받은 쪽에서 시전자의 전투 ID로 GAS가 실제 부여한 양만 추적합니다.
+    DECLARE_DELEGATE_TwoParams(FOnShieldGranted, int32, float);
+    FOnShieldGranted OnShieldGranted;
+
     // Report the damage a shield actually absorbed.
     // 보호막이 실제로 흡수한 피해를 알립니다.
     DECLARE_DELEGATE_OneParam(FOnShieldAbsorbed, float);

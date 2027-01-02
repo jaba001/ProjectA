@@ -87,12 +87,60 @@ struct PROJECTA_API FRunTownEncounterRecord
 };
 
 USTRUCT()
+struct PROJECTA_API FRunTownStoryDraw
+{
+    GENERATED_BODY()
+
+    UPROPERTY(SaveGame)
+    int32 Visit = 0;
+
+    UPROPERTY(SaveGame)
+    FGameplayTag TownTag;
+
+    UPROPERTY(SaveGame)
+    FName EncounterId;
+};
+
+USTRUCT()
+struct PROJECTA_API FRunTownStory
+{
+    GENERATED_BODY()
+
+    UPROPERTY(SaveGame)
+    FGuid CharacterId;
+
+    UPROPERTY(SaveGame)
+    FName StoryId;
+
+    UPROPERTY(SaveGame)
+    int32 Stage = 0;
+
+    UPROPERTY(SaveGame)
+    FName LastChoice;
+
+    UPROPERTY(SaveGame)
+    FName Identity;
+
+    UPROPERTY(SaveGame)
+    FName Companion;
+
+    UPROPERTY(SaveGame)
+    int32 Visit = 0;
+};
+
+USTRUCT()
 struct PROJECTA_API FRunTownEncounterState
 {
     GENERATED_BODY()
 
     UPROPERTY(SaveGame)
     TArray<FRunTownEncounterRecord> Records;
+
+    UPROPERTY(SaveGame)
+    TArray<FRunTownStoryDraw> Draws;
+
+    UPROPERTY(SaveGame)
+    TArray<FRunTownStory> Stories;
     // Co-op gives every character its own uses, even of encounters a single-player party shares.
     // 협동은 싱글플레이 파티가 공유하는 인카운터도 캐릭터마다 횟수를 따로 셉니다.
     UPROPERTY(SaveGame)
@@ -144,7 +192,8 @@ namespace RunTownEncounters
     {
         Choose,
         Draw,
-        Wager
+        Wager,
+        Mirage
     };
 
     struct FOption
@@ -172,6 +221,13 @@ namespace RunTownEncounters
         // Fixed, general, wandering or linked. Only fixed ones count toward a town's own encounters.
         // 고정·일반·유랑·연계 중 하나이며 고정만 마을 고유 사건으로 셉니다.
         FGameplayTag Kind;
+        FName StoryId;
+        int32 Stage = 0;
+        float DrawWeight = 0.f;
+        TArray<FName> PreviousChoices;
+        TArray<FName> Identities;
+        FName RequireIdentity;
+        TArray<FName> CompanionChoices;
         FGameplayTagContainer TownTags;
         // Town, visit zone and the difficulty of the quest just fought, matched against MakeSituation.
         // 마을·등장 구간·방금 치른 퀘스트의 난이도를 MakeSituation의 태그와 비교합니다.
@@ -251,7 +307,8 @@ namespace RunTownEncounters
     PROJECTA_API bool MeetsTiming(const FEncounter& Encounter, const FGameplayTagContainer& Situation);
     // Everything but the timing: the kind, the situation and the party. The list, the server and companions share it.
     // 시점을 뺀 종류·상황·파티 조건입니다. 목록과 서버 판정, 동료 행동이 함께 씁니다.
-    PROJECTA_API bool IsOffered(const FEncounter& Encounter, const FGameplayTagContainer& Situation, const TArray<FRunPartyMember>& Party);
+    PROJECTA_API void PrepareDraw(URunSaveGame& Save);
+    PROJECTA_API bool IsOffered(const FEncounter& Encounter, const FGameplayTagContainer& Situation, const TArray<FRunPartyMember>& Party, const FRunTownEncounterState& State, int32 Visit);
     // Uses already spent, counted for the whole party when the encounter targets the party. Visit zero counts the whole Run.
     // 이미 쓴 횟수이며 파티가 대상이면 파티 전체로 셉니다. 방문 번호가 0이면 Run 전체를 셉니다.
     PROJECTA_API int32 GetUses(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit);

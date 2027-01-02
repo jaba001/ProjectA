@@ -180,6 +180,16 @@ public:
     const FRunSkillPriority& GetSkillPriority() const { return SkillPriority; }
     void SetSkillPriority(const FRunSkillPriority& Priority) { SkillPriority = Priority; }
 
+    // Server-local formation slots keep party identities out of combat targeting and separate repeated opponents.
+    // 서버에서 편성 슬롯으로 대상을 찾아 전투에 파티 고유 ID를 노출하지 않고 복제 조를 구분합니다.
+    void SetTacticSlots(int32 Slot, int32 AllySlot)
+    {
+        TacticSlot = Slot;
+        TacticAllySlot = AllySlot;
+    }
+    int32 GetTacticSlot() const { return TacticSlot; }
+    int32 GetTacticAllySlot() const { return TacticAllySlot; }
+
     // Apply town effects and their body size on the server; the combat coordinator reads the tags for its rules.
     // 서버에서 마을 효과와 몸 크기를 적용하며 전투 조정자가 태그로 전투 규칙을 읽습니다.
     void SetTownEffects(const FGameplayTagContainer& Effects, int32 Bond = 0);
@@ -217,6 +227,9 @@ protected:
 
     UPROPERTY(Transient)
     FRunSkillPriority SkillPriority;
+
+    int32 TacticSlot = INDEX_NONE;
+    int32 TacticAllySlot = INDEX_NONE;
 
     UPROPERTY(ReplicatedUsing = OnRep_TownEffects)
     FGameplayTagContainer TownEffects;

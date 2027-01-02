@@ -7,9 +7,13 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Game/GameState/GameplayViewTypes.h"
+#include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunMirageShop.h"
+#include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownEncounters.h"
 #include "ProjectA.h"
 #include "UI/Gameplay/GoldInterestTooltipWidget.h"
+#include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Gameplay/TownEncounterOption.h"
 #include "UI/Theme/DemonicUITheme.h"
 
@@ -124,6 +128,11 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     UsesText->SetText(FText::Format(FText::FromString(TEXT("남은 횟수  {0} / {1}")), State->Remaining, Encounter->Uses));
 
     if (!Encounter->bPartyTarget) SelectedTarget = Id;
+    if (Encounter->Mode == EMode::Mirage)
+    {
+        ShowMirage(View, *Guest, *State, bCanUse, bWaiting);
+        return;
+    }
     const FRunPartyMember* Target = View.FindCreatedMember(SelectedTarget);
     const FOption* Option = Encounter->FindOption(SelectedOption);
     const auto Owns = [](const FRunPartyMember& Member, const FOption& Entry) { return Entry.Effect.IsValid() && Member.TownGrowth.Effects.HasTagExact(Entry.Effect); };
@@ -198,6 +207,66 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     EncounterStatus->SetText(Status);
     UseLabel->SetText(bConfirming ? FText::FromString(TEXT("확인")) : Encounter->ActionLabel);
     Button_Use->SetIsEnabled(bReady);
+}
+
+void UTownEncounterWidget::ShowMirage(const FGameplayViewState& View, const FRunPartyMember& Guest, const FRunTownEncounterView& State, bool bCanUse, bool bWaiting)
+{
+    WagerPanel->SetVisibility(ESlateVisibility::Collapsed);
+    DicePanel->SetVisibility(ESlateVisibility::Collapsed);
+    const int32 Visit = RunTownServices::VisitNumber(View.CompletedNodes.Num());
+    const FRunMirageStock* Stock = RunMirageShop::FindStock(View.ItemShopState, Guest.CharacterId, State.EncounterId, Visit);
+    const bool bReroll = Stock && Stock->RerollId() == SelectedOption;
+    const bool bReady = bCanUse && !bWaiting;
+    const bool bBought = State.Uses > 0;
+    int32 Rows = 0;
+    int32 Price = bReroll ? RunMirageShop::RerollPrice : 0;
+    FText Detail;
+    if (Stock)
+    {
+        for (const FRunItemShopOffer& Product : Stock->Offers)
+        {
+            UTownEncounterOption* Row = GetRow(Rows++);
+            if (!Row) return;
+            const auto* Entry = RunItemCatalog::FindEntry(Product.Item.ItemId);
+            const bool bUnique = Product.Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag());
+            const FText Source = FText::FromString(FString(bUnique ? TEXT("몬스터 유니크 · ") : TEXT("특산품 · ")) + (Entry ? Entry->Acquisition : TEXT("출처 미상")));
+            const int32 Gold = RunMirageShop::Price(Product.Item);
+            const FText Note = Product.bSold ? FText::FromString(TEXT("구매 완료")) : FText::Format(FText::FromString(TEXT("{0}G")), Gold);
+            const bool bSelected = Product.OfferId == SelectedOption;
+            Row->Show(RunItemPresentation::Name(Product.Item, View.ItemRarities), Source, Note, bSelected, bReady);
+            Row->SetToolTipText(RunItemPresentation::Tooltip(Product.Item, View.ItemRarities));
+            Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickOption, Product.OfferId);
+            if (bSelected)
+            {
+                Price = Gold;
+                Detail = RunItemPresentation::EquipmentDescription(Product.Item);
+            }
+        }
+        if (!bBought)
+        {
+            UTownEncounterOption* Row = GetRow(Rows++);
+            if (!Row) return;
+            const FText Draws = FText::Format(FText::FromString(TEXT("전체 상품 교체 · 지금까지 {0}회")), Stock->Rerolls);
+            Row->Show(FText::FromString(TEXT("리롤")), Draws, FText::Format(FText::FromString(TEXT("{0}G")), RunMirageShop::RerollPrice), bReroll, bReady);
+            Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickOption, Stock->RerollId());
+        }
+    }
+    if (Price == 0) SelectedOption = NAME_None;
+    for (int32 Index = Rows; Index < OptionList->GetChildrenCount(); ++Index) OptionList->GetChildAt(Index)->SetVisibility(ESlateVisibility::Collapsed);
+    RefreshStats(View, Guest, nullptr, Detail);
+    const auto& Last = State.Last;
+    EncounterResult->SetText(bBought ? FText::Format(FText::FromString(TEXT("{0} 구매 · {1}G 지불")), Last.Item, -Last.Gold) : FText::GetEmpty());
+    FText Status;
+    if (bWaiting) Status = FText::FromString(TEXT("진행 중입니다."));
+    else if (bBought) Status = FText::FromString(TEXT("이번 방문에는 이미 한 점을 구매했습니다."));
+    else if (!bCanUse) Status = FText::FromString(TEXT("지금은 이용할 수 없습니다."));
+    else if (!Stock) Status = FText::FromString(TEXT("첫 진열은 무료입니다."));
+    else if (Price == 0) Status = FText::FromString(TEXT("상품이나 리롤을 선택하세요."));
+    else if (Guest.Gold < Price) Status = FText::FromString(TEXT("골드가 부족합니다."));
+    else if (!bReroll) Status = FText::FromString(TEXT("상품에 마우스를 올리면 장비 효과와 스킬을 볼 수 있습니다."));
+    EncounterStatus->SetText(Status);
+    UseLabel->SetText(FText::FromString(!Stock ? TEXT("진열 보기") : bReroll ? TEXT("리롤") : TEXT("구매")));
+    Button_Use->SetIsEnabled(bReady && (!Stock || (Price > 0 && Guest.Gold >= Price)));
 }
 
 void UTownEncounterWidget::ShowEncounterList(const FGameplayViewState& View, const FRunShopBuyerView& Resources, const FRunPartyMember& Guest)
@@ -277,6 +346,7 @@ UTownEncounterOption* UTownEncounterWidget::GetRow(int32 Index)
     if (Index < OptionList->GetChildrenCount())
     {
         OptionList->GetChildAt(Index)->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        OptionList->GetChildAt(Index)->SetToolTipText(FText::GetEmpty());
         return CastChecked<UTownEncounterOption>(OptionList->GetChildAt(Index));
     }
     UClass* Class = OptionClass.LoadSynchronous();

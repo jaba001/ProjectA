@@ -190,6 +190,8 @@ void ACombatRoundCoordinator::ShareEquipmentDamage(int32 Index, AUnitBase* Sourc
         if (Taken <= 0.f) continue;
         Damage -= Taken;
         State.Extra.Shared += Taken;
+        CombatReport.RecordLink(Other, Index, ECombatLinkKind::SharedDamage, Taken);
+        TGuardValue<bool> Sharing(State.ShieldLinks.bSharingDamage, true);
         ApplyStatusDamage(Other, Source, ProjectACombatTags::Skill_Element_Physical, Taken, TEXT("피해 분담"));
     }
 }

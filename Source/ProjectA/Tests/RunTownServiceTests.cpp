@@ -14,6 +14,7 @@
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunSkillPriority.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunWeaponSkillRules.h"
@@ -580,6 +581,48 @@ bool FRunTownRerollPriceTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("PvP 후 다음 마을로 이동"), Run.LeaveRunEncounter() && Fixture.WinNextCombat())) return false;
     if (!TestTrue(TEXT("다음 마을의 무기 상점 입장"), Run.SelectRunEncounter(Weapons))) return false;
     TestEqual(TEXT("새 마을의 첫 리롤은 1G"), Run.GetItemShopState().RerollPrice, 1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownFreeRerollTest, "ProjectA.Run.TownServices.FreeReroll", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunTownFreeRerollTest::RunTest(const FString& Parameters)
+{
+    FTownServiceFixture Fixture;
+    if (!TestTrue(TEXT("첫 마을에서 시작"), Fixture.Initialize())) return false;
+    URunStateSubsystem& Run = *Fixture.Run.Get();
+    TestFalse(TEXT("출발 마을은 무료 리롤 없음"), Run.GetPartyMembers()[0].bFreeTownReroll);
+    if (!TestTrue(TEXT("첫 퀘스트 승리"), Fixture.WinNextCombat())) return false;
+    TestFalse(TEXT("퀘스트 보상과 무료 리롤은 별개"), Run.GetPartyMembers()[0].bFreeTownReroll);
+    if (!TestTrue(TEXT("첫 복제전 승리 후 다음 마을로 이동"), Fixture.WinNextCombat() && Fixture.PrepareGuests(1.f, 0.f, 0))) return false;
+    if (!TestTrue(TEXT("무료 리롤을 각자 보유한 채 이어하기"), Run.GetPartyMembers()[0].bFreeTownReroll && Run.GetPartyMembers()[1].bFreeTownReroll)) return false;
+    const FRunPartyMember Buyer = Run.GetPartyMembers()[0];
+    TestEqual(TEXT("스킬 상점 리롤은 유료"), RunTownEffects::RerollPrice(&Buyer, 1, false), 1);
+    if (!TestTrue(TEXT("무기 상점 입장"), Run.SelectRunEncounter(TEXT("Shop_Item_Basic")))) return false;
+    const int32 Revision = Run.GetItemShopState().Revision;
+    const int32 BasePrice = Run.GetItemShopState().RerollPrice;
+    const auto Reroll = [&](int32 ExpectedRevision)
+    {
+        return Run.PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, ExpectedRevision);
+    };
+    TestEqual(TEXT("장비 상점은 첫 리롤 무료"), RunTownEffects::RerollPrice(&Buyer, BasePrice), 0);
+    const TArray<uint8> Before = Fixture.Bytes();
+    TestFalse(TEXT("이전 진열 요청 거절"), Reroll(Revision - 1));
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장 실패 시 리롤 취소"), Reroll(Revision));
+    TestTrue(TEXT("실패하면 무료 횟수와 저장을 유지"), Run.GetPartyMembers()[0].bFreeTownReroll && Before == Fixture.Bytes());
+    if (!TestTrue(TEXT("0G와 HP 1로 무료 리롤 후 이어하기"), Reroll(Revision) && Run.LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    const FRunPartyMember& After = Run.GetPartyMembers()[0];
+    TestTrue(TEXT("골드와 HP를 쓰지 않는다"), After.Gold == 0 && After.CurrentHP == 1.f);
+    TestTrue(TEXT("본인만 무료 횟수 차감"), !After.bFreeTownReroll && Run.GetPartyMembers()[1].bFreeTownReroll);
+    TestEqual(TEXT("다음 리롤은 인상된 정상 비용"), RunTownEffects::RerollPrice(&After, Run.GetItemShopState().RerollPrice), BasePrice + 1);
+    TestFalse(TEXT("잔액이 부족하면 두 번째 리롤 거절"), Reroll(Run.GetItemShopState().Revision));
+    if (!TestTrue(TEXT("다른 장비 상점으로 이동"), Run.LeaveRunEncounter() && Run.SelectRunEncounter(TEXT("Shop_Item_Head")))) return false;
+    TestFalse(TEXT("상점을 바꿔도 무료 횟수는 되살아나지 않는다"), Reroll(Run.GetItemShopState().Revision));
+    if (!TestTrue(TEXT("같은 마을의 퀘스트에서 돌아옴"), Run.LeaveRunEncounter() && Fixture.WinNextCombat())) return false;
+    TestTrue(TEXT("퀘스트 전의 개인별 무료 횟수 유지"), !Run.GetPartyMembers()[0].bFreeTownReroll && Run.GetPartyMembers()[1].bFreeTownReroll);
+    if (!TestTrue(TEXT("다음 PvP로 출발"), Run.LeaveRunEncounter())) return false;
+    TestFalse(TEXT("쓰지 않은 무료 리롤은 출발할 때 만료"), Run.GetPartyMembers()[1].bFreeTownReroll);
     return true;
 }
 

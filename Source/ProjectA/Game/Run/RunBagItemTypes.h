@@ -4,6 +4,38 @@
 #include "RunBagItemTypes.generated.h"
 
 USTRUCT()
+struct PROJECTA_API FPartyGearPreview
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FGuid CharacterId;
+
+    UPROPERTY()
+    FString Summary;
+};
+
+USTRUCT()
+struct PROJECTA_API FRunShopPurchaseCommand
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FGuid CharacterId;
+
+    UPROPERTY()
+    FName OfferId;
+
+    UPROPERTY()
+    int32 ExpectedShopRevision = INDEX_NONE;
+
+    // Only an equipment purchase can name a recipient. An empty ID keeps the purchase with the buyer.
+    // 장비를 구매할 때만 수신자를 지정할 수 있고 비워 두면 구매자가 받습니다.
+    UPROPERTY()
+    FGuid RecipientId;
+};
+
+USTRUCT()
 struct PROJECTA_API FRunBagItemCommand
 {
     GENERATED_BODY()

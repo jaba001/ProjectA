@@ -29,6 +29,8 @@
 		{ "name": "Button_TownDepart", "type": "GameplayActionButton", "parent": "TownDepartSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
 		{ "name": "TownQuestSize", "type": "SizeBox", "parent": "DungeonContent", "widthOverride": 240, "heightOverride": 80, "bind": true },
 		{ "name": "Button_TownQuest", "type": "GameplayActionButton", "parent": "TownQuestSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
+		{ "name": "TownEventsSize", "type": "SizeBox", "parent": "DungeonContent", "widthOverride": 360, "heightOverride": 64, "horizontalAlignment": "Center", "collapsed": true, "bind": true },
+		{ "name": "Button_TownEvents", "type": "GameplayActionButton", "parent": "TownEventsSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
 		{ "name": "Text_DungeonChoiceMessage", "type": "ProjectATextBlock", "parent": "DungeonContent", "horizontalAlignment": "Fill", "fontSize": 16, "autoWrapText": true, "bind": true },
 		{ "name": "ContentFit", "type": "ScaleBox", "parent": "EncounterRoot", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "padding": [32, 112, 32, 24] },
 		{ "name": "ShopColumns", "type": "HorizontalBox", "parent": "ContentFit" },

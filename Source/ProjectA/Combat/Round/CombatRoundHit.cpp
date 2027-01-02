@@ -83,6 +83,8 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     const bool bPhysical = CombatSkillExecution::IsPhysical(Skill.EffectTags);
     const float HealthBefore = Entry.HP;
     const float ShieldBefore = Target->GetAttributeSet() ? Target->GetAttributeSet()->GetShield() : 0.f;
+    TArray<CombatItemPassives::FShieldBoost, TInlineAllocator<2>> Boosts;
+    float Bonus = 0.f;
     if (bEquipment)
     {
         CombatItemPassives::FState& A = Passives[SourceIndex];
@@ -108,6 +110,14 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             }
             ModifyEquipmentHit(SourceIndex, Index, HitSkill, bPhysical);
             CombatItemPassives::AdjustHit(A, D, View.Units[SourceIndex], Entry, HitSkill, SimulationTime, bPhysical);
+            // Spend the cast's bonus on one direct contact. No second damage effect is created.
+            // 이 시전의 첫 직접 적중에만 강화를 소모하며 별도 피해 효과를 만들지 않습니다.
+            if (!A.ShieldLinks.Boosts.IsEmpty() && A.ShieldLinks.Cast == Skill.SkillId)
+            {
+                Boosts = MoveTemp(A.ShieldLinks.Boosts);
+                if (HitSkill.Power > 0.f) for (const auto& Boost : Boosts) Bonus += Boost.Power;
+                HitSkill.Power += Bonus;
+            }
         }
         else
         {
@@ -115,8 +125,13 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             HitSkill.Power += CombatItemPassives::SupportBonus(A, HitSkill, SourceIndex == Index);
         }
     }
+    const float LinkedPower = HitSkill.Power;
     if (bDirectDamage) HitSkill.Power = ScaleTownDamage(SourceIndex, Index, HitSkill.Power, &HitSkill);
     const float Reflected = bDirectDamage && bPhysical ? MitigateNormalHit(Index, HitSkill, bEquipment ? Passives[SourceIndex].ArmorIgnore : 0.f) : 0.f;
+    // Marks and splash use only the unboosted hit. Keep the mitigated bonus on the original target.
+    // 표식과 주변 피해는 원래 타격으로만 계산하고 방어 적용을 마친 강화분은 본래 대상에게만 더합니다.
+    float ScaledBonus = Bonus > 0.f ? Bonus * HitSkill.Power / LinkedPower : 0.f;
+    HitSkill.Power -= ScaledBonus;
     if (bAutoBattle) CombatSkillVariants::BeforeHit(VariantStates, View, Source->UnitIndex, Index, HitSkill, SimulationTime);
     int32 Splash = INDEX_NONE;
     float SplashPower = 0.f;
@@ -132,9 +147,25 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             HitSkill.Power *= 0.85f;
         }
     }
-    if (bEquipment && bDirectDamage) ShareEquipmentDamage(Index, Source, HitSkill.Power);
+    if (bEquipment && bDirectDamage)
+    {
+        HitSkill.Power += ScaledBonus;
+        const float BeforeSharing = HitSkill.Power;
+        ShareEquipmentDamage(Index, Source, HitSkill.Power);
+        if (BeforeSharing > 0.f) ScaledBonus *= HitSkill.Power / BeforeSharing;
+    }
+    const float Unboosted = FMath::Max(0.f, HitSkill.Power - ScaledBonus);
     if (bDirectDamage) PreventFatal(Index, HitSkill.Power);
+    const float BeforeEffect = Bonus > 0.f ? Target->GetAttributeSet()->GetHP() + Target->GetAttributeSet()->GetShield() : 0.f;
     if (!CombatSkillExecution::ApplyEffect(Source, Target, HitSkill)) return;
+    if (Bonus > 0.f)
+    {
+        // Credit only the extra loss that reached shield or HP, excluding overkill and cancelled hits.
+        // 초과 피해와 무효화된 타격을 빼고 보호막이나 HP를 실제로 더 깎은 부분만 기록합니다.
+        const float Loss = BeforeEffect - Target->GetAttributeSet()->GetHP() - Target->GetAttributeSet()->GetShield();
+        const float Added = FMath::Clamp(Loss - Unboosted, 0.f, ScaledBonus);
+        for (const auto& Boost : Boosts) CombatReport.RecordLink(Boost.Giver, Boost.Recipient, ECombatLinkKind::BonusDamage, Added * Boost.Power / Bonus);
+    }
     const float Burst = bEquipment && bDirectDamage ? CombatItemPassives::ResolveBoltBurst(Passives[SourceIndex], HitSkill) : 0.f;
     if (bDirectDamage) CombatSkillExecution::ApplyHotSpringDamage(Source, Target);
     if (bDirectDamage) RevealTownUnit(Index);
@@ -242,6 +273,9 @@ void ACombatRoundCoordinator::DischargeShock(int32 Index, int32 SourceIndex, AUn
     FCombatRoundUnitView& Entry = View.Units[Index];
     // One discharge per shock: remove it first, then damage every captured unit once without recursion.
     // 감전 하나는 한 번만 방전하며 먼저 제거한 뒤 확보한 유닛마다 재귀 없이 한 번씩 피해를 줍니다.
+#if WITH_DEV_AUTOMATION_TESTS
+    Entry.ConsumedStatuses.FindOrAdd(ProjectACombatTags::Status_Shocked) += Shock.Power;
+#endif
     CombatStatusRules::Remove(Entry.Statuses, ProjectACombatTags::Status_Shocked);
     CombatStatusRules::SyncOwnedTags(Target, Entry.Statuses);
     float Damage = static_cast<float>(Shock.Power);

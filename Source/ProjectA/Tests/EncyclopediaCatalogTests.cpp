@@ -234,7 +234,8 @@ bool FEncyclopediaEquipmentTest::RunTest(const FString& Parameters)
     Check(TEXT("철테 방패"), TEXT("방패 가격"));
     Check(TEXT("몽유병자의 망토"), TEXT("첫 스턴이 끝나면"));
     Check(TEXT("몽유병자의 망토"), TEXT("2.5m"));
-    Check(TEXT("서리 군주의 망토"), TEXT("전투 효과 없음"));
+    Check(TEXT("서리 군주의 망토"), TEXT("새 냉각의 지속시간 +0.5초"));
+    Check(TEXT("서리 군주의 망토"), TEXT("전투 중 대상별 1회"));
     Check(TEXT("유리비단 법의"), TEXT("30%를 최대 30까지"));
     Check(TEXT("부동의 철가면"), TEXT("첫 스턴 무효화"));
     Check(TEXT("결투장의 대검"), TEXT("일기토"));

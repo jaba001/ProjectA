@@ -26,6 +26,7 @@
 #include "Game/Encounter/CombatArena.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownEffects.h"
+#include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunParticipationLibrary.h"
@@ -778,6 +779,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
     FActorSpawnParameters Params;
     Params.Owner = this;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    int32 OpponentIndex = 0;
     for (const FCombatCheckpointUnit& Saved : Checkpoint.Units)
     {
         ACombatGridTile* Tile = Saved.bHasTile ? Arena->Grid->GetTileAtCoord(Saved.GridCoord) : nullptr;
@@ -806,6 +808,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
                 return FailRestore();
             }
             Unit->OpeningPoison = Member->TownGrowth.OpeningPoison;
+            Unit->SetTacticSlots(Member->SlotIndex, RunItemAiRules::ResolveAllySlot(*Member, RunState->GetPartyMembers()));
         }
         else if (const TArray<FRunEquipmentVisual>* Visuals = OpponentEquipment.Find(Saved.RoundUnitId))
         {
@@ -814,6 +817,13 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
                 OutError = FText::FromString(TEXT("저장된 상대의 장비를 복구하지 못했습니다."));
                 return FailRestore();
             }
+        }
+        // Checkpoint validation compares opponents in snapshot order, including units that already died.
+        // 체크포인트 검증과 같은 순서로 사망한 유닛까지 포함해 복제 조의 슬롯을 복원합니다.
+        if (Saved.Team == ETeam::Enemy && Checkpoint.OpponentSnapshot.Members.IsValidIndex(OpponentIndex))
+        {
+            const FPartySnapshotMember& Opponent = Checkpoint.OpponentSnapshot.Members[OpponentIndex++];
+            Unit->SetTacticSlots(Opponent.FormationSlot, Opponent.TacticAllySlot);
         }
         Unit->SetTeam(Saved.Team);
         Unit->HealingItemCount = Saved.HealingItemCount;
@@ -1139,6 +1149,7 @@ bool AEncounterManager::SpawnPartyMember(const FRunPartyMember& Member, const FA
     Unit->OpeningPoison = Member.TownGrowth.OpeningPoison;
     Unit->SetTownEffects(Member.TownGrowth.Effects, Member.TownGrowth.Bond);
     Unit->SetSkillPriority(Member.SkillPriority);
+    Unit->SetTacticSlots(Member.SlotIndex, RunItemAiRules::ResolveAllySlot(Member, RunState->GetPartyMembers()));
     Unit->Consumables = Member.Consumables;
     Unit->SetTeam(ETeam::Player);
     Unit->SetCurrentTile(Tile);
@@ -1201,6 +1212,7 @@ bool AEncounterManager::SpawnEnemy(const FSpawnPlan& Plan, int32 Index, const FA
         Unit->RuntimeCharacterName = FText::FromString(Member->CharacterName);
         Unit->SetTownEffects(Member->TownEffects, Member->TownBond);
         Unit->SetSkillPriority(Member->SkillPriority);
+        Unit->SetTacticSlots(Member->FormationSlot, Member->TacticAllySlot);
         // Enemy item decisions are unsupported, so snapshot actors receive no implicit healing items.
         // 적 아이템 판단은 미지원이므로 스냅샷 액터에는 암묵적인 회복 아이템을 지급하지 않습니다.
         Unit->HealingItemCount = 0;
@@ -1430,10 +1442,23 @@ void AEncounterManager::ResolveQuestDecision()
 
 bool AEncounterManager::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision)
 {
+    TArray<FRunBagItemNotice> Notices;
+    return PurchaseShopOffer(BuyerAccountId, {CharacterId, OfferId, ExpectedShopRevision, FGuid()}, Notices, OutError);
+}
+
+bool AEncounterManager::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, const FRunShopPurchaseCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError)
+{
+    OutNotices.Reset();
     OutError = NSLOCTEXT("RunSkillShop", "Unavailable", "현재 상점에서 구매할 수 없습니다.");
-    if (!HasAuthority() || bShuttingDown || bPreparing || bPreparationAbortPending || PendingResult != ECombatResult::None || !RunState || (!RunState->UsesPersonalTown() && RunState->GetPhase() != ERunPhase::Shop)) return false;
-    if (!ValidateManagedExecution(OutError)) return false;
-    const bool bSucceeded = RunState->PurchaseShopOffer(BuyerAccountId, CharacterId, OfferId, OutError, ExpectedShopRevision);
+    if (!HasAuthority()
+        || bShuttingDown
+        || bPreparing
+        || bPreparationAbortPending
+        || PendingResult != ECombatResult::None
+        || !RunState
+        || (!RunState->UsesPersonalTown() && RunState->GetPhase() != ERunPhase::Shop)
+        || !ValidateManagedExecution(OutError)) return false;
+    const bool bSucceeded = RunState->PurchaseShopOffer(BuyerAccountId, Command, OutNotices, OutError);
     OnFlowChanged.Broadcast();
     return bSucceeded;
 }
@@ -1449,6 +1474,21 @@ bool AEncounterManager::ChangeEquipment(const FRunAccountId& AccountId, const FR
         || !RunState) return false;
     if (!ValidateManagedExecution(OutError)) return false;
     const bool bSucceeded = RunState->ChangeEquipment(AccountId, Command, OutError);
+    OnFlowChanged.Broadcast();
+    return bSucceeded;
+}
+
+bool AEncounterManager::ChangeTacticAlly(const FRunAccountId& AccountId, const FRunTacticAllyCommand& Command, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("지금은 전술 대상을 변경할 수 없습니다."));
+    if (!HasAuthority()
+        || bShuttingDown
+        || bPreparing
+        || bPreparationAbortPending
+        || PendingResult != ECombatResult::None
+        || !RunState
+        || !ValidateManagedExecution(OutError)) return false;
+    const bool bSucceeded = RunState->ChangeTacticAlly(AccountId, Command, OutError);
     OnFlowChanged.Broadcast();
     return bSucceeded;
 }

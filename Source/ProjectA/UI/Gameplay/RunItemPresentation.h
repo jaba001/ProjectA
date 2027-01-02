@@ -6,9 +6,21 @@
 
 class UImage;
 class USkillDefinitionDataAsset;
+struct FRunPartyMember;
 
 namespace RunItemPresentation
 {
+    struct FEquipmentComparison
+    {
+        FText Before;
+        FText After;
+        FText Warning;
+    };
+
+    // Compare a shop offer or the exact owned copy, including removal when TargetSlot is empty.
+    // 상점 상품이나 보유한 사본의 교체 결과를 비교하며 대상 칸이 비어 있으면 장착 해제를 비교합니다.
+    PROJECTA_API FEquipmentComparison CompareEquipment(const FRunPartyMember& Member, const FRunItemDefinition& Item, FGameplayTag TargetSlot, int32 ItemIndex = INDEX_NONE);
+
     struct FItemSkillDetails
     {
         FSoftObjectPath SkillAsset;

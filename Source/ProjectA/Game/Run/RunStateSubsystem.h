@@ -193,8 +193,10 @@ public:
     // 열린 건물을 닫고 PvP로 출발하며 받지 않은 퀘스트는 건너뜁니다.
     bool EndTownStay();
     bool PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision = INDEX_NONE);
+    bool PurchaseShopOffer(const FRunAccountId& BuyerAccountId, const FRunShopPurchaseCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError);
     bool CanChangeEquipment(const FRunAccountId& AccountId, FGuid CharacterId, FText& OutError) const;
     bool ChangeEquipment(const FRunAccountId& AccountId, const FRunEquipmentCommand& Command, FText& OutError);
+    bool ChangeTacticAlly(const FRunAccountId& AccountId, const FRunTacticAllyCommand& Command, FText& OutError);
     bool ChangeSkillPriority(const FRunAccountId& AccountId, const FRunSkillCommand& Command, FText& OutError);
     bool ChangeBagItem(const FRunAccountId& AccountId, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError);
     bool UseTownService(const FRunAccountId& AccountId, const FRunTownServiceCommand& Command, FText& OutError);
@@ -347,6 +349,7 @@ private:
     bool ValidateRecoverySave(const URunSaveGame* Save, FText& OutError) const;
     const FRunPartyMember* ResolveInventoryActor(const FRunAccountId& AccountId, FGuid CharacterId, FText& InOutError) const;
     bool ValidateEquipmentChange(const URunSaveGame& Save, FRunPartyMember& Member, bool bLoadMeshes, FText& OutError) const;
+    bool CommitBagItem(URunSaveGame& Save, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError);
     const FRunPartyMember* ResolveRecoveryActor(const FRunAccountId& AccountId, FGuid CharacterId, FText& OutError) const;
     FString SaveSlot = TEXT("ProjectA_Run");
     bool bCheckpointSaving = false;

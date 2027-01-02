@@ -118,6 +118,11 @@ bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapsho
             OutError = FText::FromString(TEXT("상대 파티원의 배치 위치가 전장 범위를 벗어났습니다."));
             return false;
         }
+        if (Member.bPartyMirror && Member.TacticAllySlot != SharedCatalog->ResolveMirrorAllySlot(Snapshot, Member))
+        {
+            OutError = FText::FromString(TEXT("복제 상대의 전술 대상이 원본과 같은 복제 조의 동료가 아닙니다."));
+            return false;
+        }
         FSnapshotResolvedBuild Build;
         if (!ResolveBuild(Member, Build, OutError, SharedCatalog, false))
         {

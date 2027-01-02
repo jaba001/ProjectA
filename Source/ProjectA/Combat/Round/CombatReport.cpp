@@ -1,5 +1,25 @@
 #include "Combat/Round/CombatReport.h"
 
+void FCombatReport::RecordLink(int32 Source, int32 Target, ECombatLinkKind Kind, float Amount)
+{
+    if (Source == Target || !Units.IsValidIndex(Source)
+        || !Units.IsValidIndex(Target) || Units[Source].bEnemy != Units[Target].bEnemy
+        || !FMath::IsFinite(Amount) || Amount <= 0.f) return;
+    FCombatPartyLink* Link = PartyLinks.FindByPredicate([=](const FCombatPartyLink& Entry)
+    {
+        return Entry.Source == Source && Entry.Target == Target
+            && Entry.Kind == Kind;
+    });
+    if (!Link)
+    {
+        Link = &PartyLinks.AddDefaulted_GetRef();
+        Link->Source = Source;
+        Link->Target = Target;
+        Link->Kind = Kind;
+    }
+    Link->Amount += Amount;
+}
+
 void FCombatReport::Record(int32 Source, int32 Target, const FString& Action, ECombatReportKind Kind, FCombatReportEvent Event, ECombatReportOrigin Origin, FName OriginId)
 {
     if (!Units.IsValidIndex(Target) || (Source != INDEX_NONE && !Units.IsValidIndex(Source))
